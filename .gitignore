@@ -7,6 +7,10 @@ env/
 **/venv/
 **/.venv/
 **/env/
+node_modules/
+**/node_modules/
+dist/
+**/dist/
 
 # ============================================================
 # Environment Variables & Secrets (BẢO MẬT: TUYỆT ĐỐI KHÔNG PUSH)

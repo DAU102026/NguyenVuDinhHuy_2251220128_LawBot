@@ -1,0 +1,102 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-primary: #0b0f19;
+  --bg-secondary: #131b2e;
+  --bg-surface: #172036;
+  --color-navy: #1B4D89;
+  --color-gold: #B8860B;
+}
+
+body {
+  background-color: #0b0f19;
+  background-image:
+    radial-gradient(circle at 15% 15%, rgba(27, 77, 137, 0.18) 0%, transparent 40%),
+    radial-gradient(circle at 85% 25%, rgba(184, 134, 11, 0.12) 0%, transparent 35%),
+    radial-gradient(circle at 50% 85%, rgba(37, 99, 235, 0.10) 0%, transparent 45%);
+  background-attachment: fixed;
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(11, 15, 25, 0.6);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(184, 134, 11, 0.4);
+}
+
+/* Blink Cursor for Streaming */
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+.cursor-blink {
+  display: inline-block;
+  width: 7px;
+  height: 16px;
+  background-color: #B8860B;
+  margin-left: 4px;
+  vertical-align: middle;
+  animation: blink 0.9s infinite;
+  border-radius: 2px;
+}
+
+/* Markdown styling inside assistant message */
+.markdown-body {
+  font-size: 0.95rem;
+  line-height: 1.65;
+  color: #f1f5f9;
+}
+.markdown-body p {
+  margin-bottom: 0.75rem;
+}
+.markdown-body p:last-child {
+  margin-bottom: 0;
+}
+.markdown-body strong {
+  color: #fbbf24;
+  font-weight: 600;
+}
+.markdown-body ul, .markdown-body ol {
+  margin-left: 1.25rem;
+  margin-bottom: 0.75rem;
+}
+.markdown-body li {
+  margin-bottom: 0.25rem;
+}
+.markdown-body blockquote {
+  border-left: 3px solid #B8860B;
+  padding-left: 0.85rem;
+  color: #cbd5e1;
+  font-style: italic;
+  margin: 0.75rem 0;
+  background: rgba(184, 134, 11, 0.05);
+  border-radius: 0 4px 4px 0;
+}
+.markdown-body code {
+  font-family: 'JetBrains Mono', monospace;
+  background: rgba(0, 0, 0, 0.35);
+  padding: 0.15rem 0.35rem;
+  border-radius: 4px;
+  font-size: 0.85em;
+  color: #38bdf8;
+}
+.markdown-body pre {
+  background: #070a12;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 0.85rem;
+  border-radius: 8px;
+  overflow-x: auto;
+  margin: 0.75rem 0;
+}
