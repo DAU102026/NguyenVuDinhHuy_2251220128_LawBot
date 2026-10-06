@@ -43,13 +43,58 @@ body {
 
 .cursor-blink {
   display: inline-block;
-  width: 7px;
-  height: 16px;
-  background-color: #B8860B;
-  margin-left: 4px;
-  vertical-align: middle;
-  animation: blink 0.9s infinite;
-  border-radius: 2px;
+  width: 2.5px;
+  height: 15px;
+  background-color: #fbbf24;
+  margin-left: 3px;
+  vertical-align: -2px;
+  animation: blink 0.8s infinite;
+  border-radius: 1px;
+  box-shadow: 0 0 6px rgba(251, 191, 36, 0.6);
+}
+
+/* Legal Sway & Pulse Animations for Assistant Reasoning */
+@keyframes scaleSway {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-7deg);
+  }
+  75% {
+    transform: rotate(7deg);
+  }
+}
+
+.animate-scale-sway {
+  animation: scaleSway 2.4s ease-in-out infinite;
+  transform-origin: 50% 15%;
+}
+
+@keyframes legalShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.animate-legal-shimmer {
+  animation: legalShimmer 2.2s infinite;
+}
+
+@keyframes legalPulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 8px rgba(184, 134, 11, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 18px rgba(184, 134, 11, 0.45);
+  }
+}
+
+.animate-legal-pulse {
+  animation: legalPulseGlow 2s infinite ease-in-out;
 }
 
 /* Markdown styling inside assistant message */

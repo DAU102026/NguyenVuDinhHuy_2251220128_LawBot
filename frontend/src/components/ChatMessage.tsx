@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Scale, User, Copy, Check, ThumbsUp, ThumbsDown } from 'lucide-react';
+import { Scale, User, Copy, Check, ThumbsUp, ThumbsDown, BookOpen } from 'lucide-react';
 import type { Message } from '../types';
 import { CitationCard } from './CitationCard';
 import { submitMessageFeedback } from '../services/api';
@@ -34,6 +34,8 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({ message, onSelectC
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const isLoadingAssistant = !isUser && !message.content && message.isStreaming;
+
   return (
     <div className={`flex gap-3 sm:gap-4 my-4 ${isUser ? 'justify-end' : 'justify-start'}`}>
       
@@ -49,14 +51,49 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({ message, onSelectC
 
         {/* Main Bubble */}
         <div
-          className={`p-4 sm:p-5 rounded-2xl text-sm leading-relaxed transition-all shadow-md ${
+          className={`rounded-2xl text-sm leading-relaxed transition-all shadow-md ${
             isUser
-              ? 'bg-navy-500 text-white rounded-br-xs border border-navy-400/30'
+              ? 'p-4 sm:p-5 bg-navy-500 text-white rounded-br-xs border border-navy-400/30'
               : 'bg-navy-800/90 text-slate-100 rounded-bl-xs border border-surface-border'
-          }`}
+          } ${isLoadingAssistant ? 'p-3.5 sm:p-4 border-gold-500/30 bg-navy-850 shadow-glow-navy' : !isUser ? 'p-4 sm:p-5' : ''}`}
         >
           {isUser ? (
             <p className="whitespace-pre-wrap">{message.content}</p>
+          ) : isLoadingAssistant ? (
+            /* Legal Research & Reasoning Loading State */
+            <div className="relative overflow-hidden rounded-xl">
+              {/* Shimmer highlight sweeping across */}
+              <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-gold-400/10 to-transparent animate-legal-shimmer pointer-events-none" />
+
+              <div className="relative flex items-center gap-3.5">
+                {/* Animated Swaying Scale of Justice */}
+                <div className="relative flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-navy-900 to-navy-950 border border-gold-500/40 animate-legal-pulse flex-shrink-0">
+                  <Scale className="w-5 h-5 text-gold-400 animate-scale-sway" />
+                  <span className="absolute -top-1 -right-1 flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-gold-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-gold-500" />
+                  </span>
+                </div>
+
+                {/* Status & Animated Indicator */}
+                <div className="space-y-1 pr-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-gold-400 tracking-wide">
+                      Đang tra cứu cơ sở dữ liệu pháp luật
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-gold-400 animate-bounce" style={{ animationDelay: '0ms' }} />
+                      <span className="w-1.5 h-1.5 rounded-full bg-gold-400 animate-bounce" style={{ animationDelay: '150ms' }} />
+                      <span className="w-1.5 h-1.5 rounded-full bg-gold-400 animate-bounce" style={{ animationDelay: '300ms' }} />
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-slate-400 flex items-center gap-1.5">
+                    <BookOpen className="w-3 h-3 text-gold-500/70 flex-shrink-0" />
+                    <span>Rà soát điều khoản, thủ tục & tổng hợp căn cứ...</span>
+                  </p>
+                </div>
+              </div>
+            </div>
           ) : (
             <div className="markdown-body">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>
@@ -67,8 +104,8 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({ message, onSelectC
           )}
         </div>
 
-        {/* Bot Message Footer: Citations & Feedback Actions */}
-        {!isUser && (
+        {/* Bot Message Footer: Citations & Feedback Actions (only shown once response has started) */}
+        {!isUser && (!message.isStreaming || Boolean(message.content && message.content.length > 0)) && (
           <div className="mt-2.5 w-full space-y-2">
             
             {/* Citations List */}

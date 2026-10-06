@@ -1,4 +1,4 @@
-import { Plus, MessageSquare, Trash2, Sparkles, Cpu, Layers } from 'lucide-react';
+import { Plus, MessageSquare, Trash2, Sparkles } from 'lucide-react';
 import type { ChatSession } from '../types';
 
 interface ChatSidebarProps {
@@ -27,7 +27,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
 }) => {
   return (
     <aside className="w-72 sm:w-80 flex-shrink-0 bg-navy-900 border-r border-surface-border flex flex-col h-[calc(100vh-4rem)]">
-      
+
       {/* Top action: New Chat Button */}
       <div className="p-4 border-b border-surface-border">
         <button
@@ -56,11 +56,10 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
               <div
                 key={sess.session_id}
                 onClick={() => onSelectSession(sess.session_id)}
-                className={`group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl cursor-pointer text-xs transition-all ${
-                  isActive
+                className={`group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl cursor-pointer text-xs transition-all ${isActive
                     ? 'bg-navy-750 text-white border border-gold-600/40 font-medium'
                     : 'text-slate-300 hover:bg-navy-800/80 hover:text-white border border-transparent'
-                }`}
+                  }`}
               >
                 <div className="flex items-center gap-2.5 truncate">
                   <MessageSquare className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? 'text-gold-400' : 'text-slate-500 group-hover:text-slate-400'}`} />
@@ -100,17 +99,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
         </div>
       </div>
 
-      {/* Bottom status badge */}
-      <div className="p-3 border-t border-surface-border text-[11px] text-slate-400 flex items-center justify-between bg-navy-950">
-        <div className="flex items-center gap-1.5">
-          <Layers className="w-3.5 h-3.5 text-navy-400" />
-          <span>BGE-M3 + Reranker v2</span>
-        </div>
-        <div className="flex items-center gap-1 text-gold-400 font-mono">
-          <Cpu className="w-3.5 h-3.5" />
-          <span>Gemini 2.5</span>
-        </div>
-      </div>
+
 
     </aside>
   );

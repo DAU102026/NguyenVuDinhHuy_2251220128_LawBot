@@ -10,7 +10,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onTabChange }) => {
   return (
     <header className="sticky top-0 z-40 border-b border-surface-border bg-navy-900/90 backdrop-blur-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-        
+
         {/* Brand Logo */}
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-navy-500 via-navy-600 to-gold-600 flex items-center justify-center shadow-glow-navy text-white">
@@ -31,11 +31,10 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onTabChange }) => {
         <div className="flex items-center bg-navy-800/80 p-1 rounded-xl border border-surface-border">
           <button
             onClick={() => onTabChange('chat')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all ${
-              currentTab === 'chat'
-                ? 'bg-navy-500 text-white shadow-glow-navy'
-                : 'text-slate-400 hover:text-white hover:bg-navy-700/50'
-            }`}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all ${currentTab === 'chat'
+              ? 'bg-navy-500 text-white shadow-glow-navy'
+              : 'text-slate-400 hover:text-white hover:bg-navy-700/50'
+              }`}
           >
             <MessageSquare className="w-4 h-4 text-gold-400" />
             <span>Trợ Lý Trò Chuyện</span>
@@ -43,14 +42,13 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onTabChange }) => {
 
           <button
             onClick={() => onTabChange('inspector')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all ${
-              currentTab === 'inspector'
-                ? 'bg-gradient-to-r from-navy-600 to-gold-700 text-white shadow-glow-gold'
-                : 'text-slate-400 hover:text-white hover:bg-navy-700/50'
-            }`}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all ${currentTab === 'inspector'
+              ? 'bg-gradient-to-r from-navy-600 to-gold-700 text-white shadow-glow-gold'
+              : 'text-slate-400 hover:text-white hover:bg-navy-700/50'
+              }`}
           >
             <Microscope className="w-4 h-4 text-gold-400" />
-            <span>Soi Luồng RAG (Demo Hội Đồng)</span>
+            <span>Soi Luồng RAG </span>
           </button>
         </div>
 
