@@ -22,3 +22,8 @@ urlpatterns = [
     path('', include('chatbot.urls')),
 ]
 
+# Tùy biến thương hiệu cho trang Quản trị Django
+admin.site.site_header = "⚖️ LawBot AI - Cổng Quản Trị Hệ Thống Trợ Lý Pháp Lý"
+admin.site.site_title = "LawBot AI Admin"
+admin.site.index_title = "Bảng Điều Khiển Quản Trị Tri Thức & Hệ Thống RAG"
+
