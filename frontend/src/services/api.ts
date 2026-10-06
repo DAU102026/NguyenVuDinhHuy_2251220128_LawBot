@@ -129,7 +129,7 @@ export async function streamChat(
       use_rewrite: params.use_rewrite ?? true,
       use_rerank: params.use_rerank ?? true,
       top_k: params.top_k ?? 5,
-      initial_k: params.initial_k ?? (params.use_rewrite ? 15 : 20),
+      initial_k: params.initial_k ?? (params.use_rewrite ? 20 : 35),
     }),
   });
 

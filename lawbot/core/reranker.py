@@ -16,8 +16,8 @@ from typing import List, Tuple, Any
 
 logger = logging.getLogger(__name__)
 
-# Ngưỡng trần ứng viên an toàn để tránh nghẽn CPU (Bottleneck Throttling)
-MAX_RERANK_CANDIDATES = 15
+# Ngưỡng trần ứng viên an toàn: Mặc định 40 (đảm bảo không bỏ sót chunk sâu ở rank #24)
+MAX_RERANK_CANDIDATES = 40
 DEFAULT_RERANK_BATCH_SIZE = 8
 DEFAULT_MAX_LENGTH = 256
 
@@ -93,10 +93,9 @@ def rerank(
         else:
             chunk_objs.append(item)
 
-    # 2. Áp dụng HARD CAP (Giới hạn trần ứng viên)
-    # Loại bỏ các ứng viên đứng sau ngưỡng max_candidates để bảo vệ CPU
-    if len(chunk_objs) > max_candidates:
-        logger.info(f"Áp dụng trần Reranker: cắt từ {len(chunk_objs)} xuống {max_candidates} chunks")
+    # 2. Giới hạn trần ứng viên (chỉ cắt nếu vượt quá max_candidates, mặc định 40)
+    if max_candidates is not None and len(chunk_objs) > max_candidates:
+        logger.info(f"Giới hạn ứng viên Reranker: cắt từ {len(chunk_objs)} xuống {max_candidates} chunks")
         chunk_objs = chunk_objs[:max_candidates]
 
     model, tokenizer = _get_reranker()

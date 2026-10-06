@@ -22,7 +22,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onSelectChunk })
   const [useLlm, setUseLlm] = useState(true);
   const [chunkType, setChunkType] = useState('all');
   const [topK, setTopK] = useState(5);
-  const [initialK, setInitialK] = useState(15);
+  const [initialK, setInitialK] = useState(35);
 
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<InspectorResponse | null>(null);
@@ -186,7 +186,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onSelectChunk })
             <input
               type="range"
               min={10}
-              max={25}
+              max={40}
               value={initialK}
               onChange={(e) => setInitialK(Number(e.target.value))}
               className="w-20 accent-gold-500"

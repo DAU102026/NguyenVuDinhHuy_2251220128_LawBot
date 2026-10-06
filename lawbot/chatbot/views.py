@@ -59,10 +59,10 @@ def query_api(request):
         top_k = 5
 
     try:
-        requested_init = int(data.get('initial_k', 12 if use_rewrite else 18))
-        initial_k = min(max(requested_init, top_k), 18)
+        requested_init = int(data.get('initial_k', 20 if use_rewrite else 35))
+        initial_k = min(max(requested_init, top_k), 40)
     except (ValueError, TypeError):
-        initial_k = 12 if use_rewrite else 18
+        initial_k = 20 if use_rewrite else 35
 
     chunk_type = data.get('chunk_type') or None
     if chunk_type == 'all':
@@ -419,10 +419,10 @@ def chat_stream_api(request):
         top_k = 5
 
     try:
-        requested_init = int(data.get('initial_k', 12 if use_rewrite else 18))
-        initial_k = min(max(requested_init, top_k), 18)
+        requested_init = int(data.get('initial_k', 20 if use_rewrite else 35))
+        initial_k = min(max(requested_init, top_k), 40)
     except (ValueError, TypeError):
-        initial_k = 12 if use_rewrite else 18
+        initial_k = 20 if use_rewrite else 35
 
     def event_stream():
         start_time = time.time()
