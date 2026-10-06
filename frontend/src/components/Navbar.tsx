@@ -50,7 +50,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onTabChange }) => {
             }`}
           >
             <Microscope className="w-4 h-4 text-gold-400" />
-            <span>Soi Luồng RAG (Inspector)</span>
+            <span>Soi Luồng RAG (Demo Hội Đồng)</span>
           </button>
         </div>
 
@@ -58,7 +58,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onTabChange }) => {
         <div className="flex items-center gap-3">
           <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-950/40 border border-emerald-500/30 text-xs text-emerald-400">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Supabase pgvector (Ready)</span>
+            <span>Hệ thống Trực tuyến</span>
           </div>
 
           <a

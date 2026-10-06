@@ -14,11 +14,6 @@ export function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [selectedChunkId, setSelectedChunkId] = useState<number | null>(null);
-
-  // Global RAG controls
-  const [useRewrite, setUseRewrite] = useState(true);
-  const [useRerank, setUseRerank] = useState(true);
-
   // Load initial sessions
   const loadSessions = useCallback(async () => {
     try {
@@ -135,8 +130,8 @@ export function App() {
         {
           session_id: activeSessionId || undefined,
           q: queryText,
-          use_rewrite: useRewrite,
-          use_rerank: useRerank,
+          use_rewrite: true,
+          use_rerank: true,
           top_k: 5,
         },
         {
@@ -237,10 +232,6 @@ export function App() {
               isStreaming={isStreaming}
               onSendMessage={handleSendMessage}
               onSelectChunk={setSelectedChunkId}
-              useRewrite={useRewrite}
-              setUseRewrite={setUseRewrite}
-              useRerank={useRerank}
-              setUseRerank={setUseRerank}
               onSelectSuggestion={handleSendMessage}
             />
           </div>

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Scale, User, Copy, Check, ThumbsUp, ThumbsDown, Sparkles, Clock, ShieldCheck, ShieldAlert } from 'lucide-react';
+import { Scale, User, Copy, Check, ThumbsUp, ThumbsDown } from 'lucide-react';
 import type { Message } from '../types';
 import { CitationCard } from './CitationCard';
 import { submitMessageFeedback } from '../services/api';
@@ -34,10 +34,6 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({ message, onSelectC
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const timing = message.timing;
-  const totalSeconds = timing?.total_ms ? (timing.total_ms / 1000).toFixed(1) : null;
-  const rerankMs = timing?.reranker_ms ? Math.round(timing.reranker_ms) : null;
-
   return (
     <div className={`flex gap-3 sm:gap-4 my-4 ${isUser ? 'justify-end' : 'justify-start'}`}>
       
@@ -50,16 +46,6 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({ message, onSelectC
 
       {/* Bubble Container */}
       <div className={`max-w-[88%] sm:max-w-[80%] flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
-        
-        {/* Rewritten Query Alert (if any) */}
-        {!isUser && message.rewritten_query && (
-          <div className="mb-2 px-3 py-1.5 rounded-lg bg-emerald-950/40 border border-emerald-500/30 text-xs text-emerald-300 flex items-center gap-2 max-w-full">
-            <Sparkles className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
-            <span className="truncate">
-              <strong>Đã chuẩn hóa:</strong> "{message.rewritten_query}"
-            </span>
-          </div>
-        )}
 
         {/* Main Bubble */}
         <div
@@ -81,7 +67,7 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({ message, onSelectC
           )}
         </div>
 
-        {/* Bot Message Footer: Citations, Badges & Actions */}
+        {/* Bot Message Footer: Citations & Feedback Actions */}
         {!isUser && (
           <div className="mt-2.5 w-full space-y-2">
             
@@ -103,39 +89,11 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({ message, onSelectC
               </div>
             )}
 
-            {/* Badges & Actions Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-slate-400">
-              
-              <div className="flex items-center gap-2">
-                {/* Grounding Badge */}
-                {message.grounding && (
-                  <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                      message.grounding === 'high'
-                        ? 'bg-emerald-950/60 text-emerald-400 border-emerald-500/30'
-                        : message.grounding === 'medium'
-                        ? 'bg-amber-950/60 text-amber-400 border-amber-500/30'
-                        : 'bg-slate-800 text-slate-400 border-slate-700'
-                    }`}
-                  >
-                    {message.grounding === 'high' ? (
-                      <ShieldCheck className="w-3 h-3" />
-                    ) : (
-                      <ShieldAlert className="w-3 h-3" />
-                    )}
-                    Grounding: {message.grounding === 'high' ? 'Cao' : message.grounding === 'medium' ? 'Khá' : 'Thấp'}
-                  </span>
-                )}
-
-                {/* Timing Badge */}
-                {totalSeconds && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 font-mono">
-                    <Clock className="w-3 h-3 text-gold-400" />
-                    <span>{totalSeconds}s</span>
-                    {rerankMs != null && <span className="text-slate-500">(Rerank: {rerankMs}ms)</span>}
-                  </span>
-                )}
-              </div>
+            {/* Actions Bar: Copy & Feedback */}
+            <div className="flex items-center justify-between pt-1 text-xs text-slate-400">
+              <span className="text-[11px] text-slate-500">
+                {message.sources && message.sources.length > 0 ? 'Nhấp vào căn cứ để xem toàn văn điều luật' : ''}
+              </span>
 
               {/* Action Buttons (Copy, Like, Dislike) */}
               <div className="flex items-center gap-1">

@@ -5,9 +5,10 @@ import type { CitationSource } from '../types';
 interface CitationCardProps {
   source: CitationSource;
   onClick: (chunkId: number) => void;
+  showScore?: boolean;
 }
 
-export const CitationCard: React.FC<CitationCardProps> = ({ source, onClick }) => {
+export const CitationCard: React.FC<CitationCardProps> = ({ source, onClick, showScore = false }) => {
   const isLaw = source.source_type === 'law';
   const scorePercent = source.score != null ? Math.round(source.score * 100) : null;
 
@@ -37,7 +38,7 @@ export const CitationCard: React.FC<CitationCardProps> = ({ source, onClick }) =
         </span>
       </div>
 
-      {scorePercent != null && (
+      {showScore && scorePercent != null && (
         <span className="ml-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-navy-900 text-gold-400 border border-surface-border">
           {scorePercent}%
         </span>

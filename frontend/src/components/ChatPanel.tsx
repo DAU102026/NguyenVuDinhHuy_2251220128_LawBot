@@ -8,10 +8,6 @@ interface ChatPanelProps {
   isStreaming: boolean;
   onSendMessage: (query: string) => void;
   onSelectChunk: (chunkId: number) => void;
-  useRewrite: boolean;
-  setUseRewrite: (val: boolean) => void;
-  useRerank: boolean;
-  setUseRerank: (val: boolean) => void;
   onSelectSuggestion: (question: string) => void;
 }
 
@@ -50,10 +46,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   isStreaming,
   onSendMessage,
   onSelectChunk,
-  useRewrite,
-  setUseRewrite,
-  useRerank,
-  setUseRerank,
   onSelectSuggestion,
 }) => {
   const [input, setInput] = useState('');
@@ -120,10 +112,10 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               ))}
             </div>
 
-            {/* Architecture guarantee pill */}
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-navy-900 border border-surface-border text-xs text-slate-400">
+            {/* Official source guarantee pill */}
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-navy-900 border border-surface-border text-xs text-slate-300">
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <span>Two-Stage RAG: BGE-M3 + BGE-Reranker-v2 + Strict Grounding</span>
+              <span>Nguồn chính thống: Cổng VBPL Quốc gia & Cổng Dịch vụ công Quốc gia</span>
             </div>
           </div>
 
@@ -168,32 +160,15 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       <div className="p-4 sm:p-5 border-t border-surface-border bg-navy-900/90 backdrop-blur-md">
         <div className="max-w-4xl mx-auto space-y-2.5">
           
-          {/* Controls Bar: Toggles for Query Rewriter & Reranker */}
+          {/* Status & Input Guide */}
           <div className="flex items-center justify-between text-xs text-slate-400 px-1">
-            <div className="flex items-center gap-4">
-              <label className="flex items-center gap-1.5 cursor-pointer hover:text-slate-200 transition">
-                <input
-                  type="checkbox"
-                  checked={useRewrite}
-                  onChange={(e) => setUseRewrite(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded text-gold-500 bg-navy-950 border-surface-border"
-                />
-                <span>Query Rewriter (Gemini)</span>
-              </label>
-
-              <label className="flex items-center gap-1.5 cursor-pointer hover:text-slate-200 transition">
-                <input
-                  type="checkbox"
-                  checked={useRerank}
-                  onChange={(e) => setUseRerank(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded text-gold-500 bg-navy-950 border-surface-border"
-                />
-                <span>BGE-Reranker v2 (Cross-Encoder)</span>
-              </label>
+            <div className="flex items-center gap-2 text-[11px] text-slate-400">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>Trợ lý sẵn sàng hỗ trợ tra cứu</span>
             </div>
 
             <span className="text-[11px] text-slate-500 hidden sm:inline">
-              Nhấn <kbd className="px-1.5 py-0.5 rounded bg-navy-800 border border-surface-border text-slate-300">Enter</kbd> để gửi
+              Nhấn <kbd className="px-1.5 py-0.5 rounded bg-navy-800 border border-surface-border text-slate-300">Enter</kbd> để gửi, <kbd className="px-1.5 py-0.5 rounded bg-navy-800 border border-surface-border text-slate-300">Shift + Enter</kbd> để xuống dòng
             </span>
           </div>
 

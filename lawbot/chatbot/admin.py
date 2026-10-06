@@ -8,6 +8,7 @@ Bao gồm:
 from django.contrib import admin
 from django.utils.html import format_html
 from django.urls import reverse
+from django.db import models
 import json
 from chatbot.models import ChatSession, ChatMessage
 
@@ -53,13 +54,18 @@ class ChatSessionAdmin(admin.ModelAdmin):
     search_fields = ('title', 'session_id')
     readonly_fields = ('session_id', 'message_count_badge', 'created_at', 'updated_at')
     inlines = [ChatMessageInline]
+    list_per_page = 25
+    show_full_result_count = False
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(msg_count=models.Count('messages'))
 
     def session_id_short(self, obj):
         return format_html(f'<code>{obj.session_id[:12]}...</code>')
     session_id_short.short_description = 'Mã phiên (UUID)'
 
     def message_count_badge(self, obj):
-        count = obj.messages.count()
+        count = getattr(obj, 'msg_count', 0)
         return format_html(
             f'<span style="background:#e0e7ff; color:#3730a3; padding:2px 8px; border-radius:10px; font-weight:bold; font-size:11px;">'
             f'{count} tin nhắn</span>'
@@ -82,6 +88,9 @@ class ChatMessageAdmin(admin.ModelAdmin):
     )
     list_filter = ('sender', 'rating', 'created_at')
     search_fields = ('content', 'rewritten_query', 'feedback_comment')
+    list_select_related = ('session',)
+    list_per_page = 25
+    show_full_result_count = False
     readonly_fields = (
         'session_link',
         'sender_badge',
