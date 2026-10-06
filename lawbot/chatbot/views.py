@@ -17,9 +17,20 @@ logger = logging.getLogger(__name__)
 
 
 def index_view(request):
-    """Giao diện tra cứu kép: Trợ lý AI Thông minh (Chatbot) + Soi luồng RAG (Inspector)."""
+    """API Root & Health Check cho LawBot AI Backend."""
     total_chunks = DocumentChunk.objects.count()
-    return render(request, 'chatbot/index.html', {'total_chunks': total_chunks})
+    return JsonResponse({
+        'service': 'LawBot AI - Vietnamese Legal Assistant Backend',
+        'status': 'online',
+        'total_chunks': total_chunks,
+        'frontend_url': 'http://localhost:5173/',
+        'admin_url': '/admin/',
+        'endpoints': {
+            'chat_stream': '/api/chat/stream/',
+            'query_inspector': '/api/query/',
+            'sessions': '/api/chat/sessions/',
+        }
+    })
 
 
 # =====================================================================

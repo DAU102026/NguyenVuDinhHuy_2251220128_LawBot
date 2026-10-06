@@ -4,7 +4,7 @@ from chatbot import views
 app_name = 'chatbot'
 
 urlpatterns = [
-    # Giao diện chính (Dual-mode: Chat AI + RAG Inspector)
+    # Root API endpoint (Health check & Service info)
     path('', views.index_view, name='index'),
     
     # API tra cứu chi tiết (Dành cho Inspector & Soi luồng RAG)
