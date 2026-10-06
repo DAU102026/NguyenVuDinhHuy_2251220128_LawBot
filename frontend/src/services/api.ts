@@ -203,3 +203,24 @@ export async function streamChat(
     throw err;
   }
 }
+
+export async function submitMessageFeedback(
+  messageId: number | string,
+  rating: number | null,
+  comment?: string
+): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/api/chat/messages/${messageId}/feedback/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating, comment: comment || '' }),
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return !!data.success;
+  } catch (err) {
+    console.error('Lỗi gửi feedback:', err);
+    return false;
+  }
+}
+

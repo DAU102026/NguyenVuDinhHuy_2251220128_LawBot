@@ -41,6 +41,8 @@ export interface Message {
   sources?: CitationSource[];
   timing?: Partial<TimingBreakdown>;
   grounding?: 'high' | 'medium' | 'low';
+  rating?: number | null;
+  feedback_comment?: string;
   created_at?: string;
   isStreaming?: boolean;
 }

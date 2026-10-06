@@ -285,6 +285,8 @@ def session_detail_api(request, session_id):
         'rewritten_query': m.rewritten_query,
         'sources': m.sources or [],
         'timing': m.timing or {},
+        'rating': m.rating,
+        'feedback_comment': m.feedback_comment,
         'created_at': m.created_at.strftime('%H:%M %d/%m/%Y'),
     } for m in messages]
 
@@ -296,6 +298,46 @@ def session_detail_api(request, session_id):
             'created_at': session.created_at.strftime('%H:%M %d/%m/%Y'),
         },
         'messages': msg_data,
+    })
+
+
+@csrf_exempt
+def message_feedback_api(request, message_id):
+    """Ghi nhận đánh giá (Like/Dislike) và nhận xét của người dùng cho tin nhắn."""
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
+
+    msg = ChatMessage.objects.filter(id=message_id).first()
+    if not msg:
+        return JsonResponse({'success': False, 'error': 'Không tìm thấy tin nhắn'}, status=404)
+
+    data = {}
+    if request.body:
+        try:
+            data = json.loads(request.body.decode('utf-8'))
+        except Exception:
+            pass
+
+    rating = data.get('rating')
+    comment = data.get('comment', '')
+
+    if rating is not None:
+        try:
+            msg.rating = int(rating)
+        except (ValueError, TypeError):
+            msg.rating = None
+    else:
+        msg.rating = None
+
+    if comment is not None:
+        msg.feedback_comment = str(comment).strip()
+
+    msg.save(update_fields=['rating', 'feedback_comment'])
+    return JsonResponse({
+        'success': True,
+        'message_id': msg.id,
+        'rating': msg.rating,
+        'feedback_comment': msg.feedback_comment,
     })
 
 

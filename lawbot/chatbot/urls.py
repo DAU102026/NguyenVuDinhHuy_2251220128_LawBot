@@ -21,4 +21,7 @@ urlpatterns = [
     
     # API Lấy chi tiết căn cứ pháp lý (Citation Drawer)
     path('api/chat/chunks/<int:chunk_id>/', views.chunk_detail_api, name='chunk_detail_api'),
+    
+    # API Đánh giá phản hồi (Like/Dislike Message Feedback)
+    path('api/chat/messages/<int:message_id>/feedback/', views.message_feedback_api, name='message_feedback_api'),
 ]

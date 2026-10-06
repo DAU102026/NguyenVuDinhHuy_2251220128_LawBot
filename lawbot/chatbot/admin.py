@@ -77,10 +77,11 @@ class ChatMessageAdmin(admin.ModelAdmin):
         'rewritten_badge',
         'timing_summary',
         'sources_count_badge',
+        'rating_badge',
         'created_at',
     )
-    list_filter = ('sender', 'created_at')
-    search_fields = ('content', 'rewritten_query')
+    list_filter = ('sender', 'rating', 'created_at')
+    search_fields = ('content', 'rewritten_query', 'feedback_comment')
     readonly_fields = (
         'session_link',
         'sender_badge',
@@ -88,12 +89,14 @@ class ChatMessageAdmin(admin.ModelAdmin):
         'rewritten_query',
         'formatted_sources',
         'formatted_timing',
+        'rating_badge',
+        'feedback_comment',
         'created_at',
     )
 
     fieldsets = (
         ('Thông tin chung', {
-            'fields': (('session_link', 'sender_badge'), 'created_at')
+            'fields': (('session_link', 'sender_badge'), ('rating_badge', 'feedback_comment'), 'created_at')
         }),
         ('Nội dung tin nhắn & Tiền xử lý', {
             'fields': ('content', 'rewritten_query')
@@ -150,6 +153,14 @@ class ChatMessageAdmin(admin.ModelAdmin):
             )
         return "—"
     sources_count_badge.short_description = 'Căn cứ pháp lý'
+
+    def rating_badge(self, obj):
+        if obj.rating == 1:
+            return format_html('<span style="background:#dcfce7; color:#15803d; padding:2px 8px; border-radius:10px; font-weight:bold; font-size:11px;">👍 Hữu ích</span>')
+        elif obj.rating == -1:
+            return format_html('<span style="background:#fee2e2; color:#b91c1c; padding:2px 8px; border-radius:10px; font-weight:bold; font-size:11px;">👎 Chưa chuẩn</span>')
+        return format_html('<span style="color:#94a3b8; font-size:11px;">Chưa đánh giá</span>')
+    rating_badge.short_description = 'Phản hồi (Feedback)'
 
     def formatted_sources(self, obj):
         sources = obj.sources or []

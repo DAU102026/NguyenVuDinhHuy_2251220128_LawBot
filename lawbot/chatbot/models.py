@@ -38,6 +38,11 @@ class ChatMessage(models.Model):
     rewritten_query = models.TextField('Truy vấn chuẩn hóa', blank=True, null=True)
     sources = models.JSONField('Danh sách căn cứ pháp lý', default=list, blank=True)
     timing = models.JSONField('Thời gian xử lý (ms)', default=dict, blank=True)
+    rating = models.SmallIntegerField(
+        'Đánh giá phản hồi', null=True, blank=True,
+        choices=[(1, 'Hữu ích / Like'), (-1, 'Chưa chính xác / Dislike')]
+    )
+    feedback_comment = models.TextField('Ý kiến đóng góp', blank=True, default='')
     created_at = models.DateTimeField('Thời điểm gửi', auto_now_add=True)
 
     class Meta:

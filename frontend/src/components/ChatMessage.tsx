@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import { Scale, User, Copy, Check, ThumbsUp, ThumbsDown, Sparkles, Clock, ShieldCheck, ShieldAlert } from 'lucide-react';
 import type { Message } from '../types';
 import { CitationCard } from './CitationCard';
+import { submitMessageFeedback } from '../services/api';
 
 interface ChatMessageProps {
   message: Message;
@@ -13,7 +14,18 @@ interface ChatMessageProps {
 export const ChatMessageItem: React.FC<ChatMessageProps> = ({ message, onSelectChunk }) => {
   const isUser = message.sender === 'user';
   const [copied, setCopied] = useState(false);
-  const [feedback, setFeedback] = useState<'like' | 'dislike' | null>(null);
+  const [feedback, setFeedback] = useState<'like' | 'dislike' | null>(
+    message.rating === 1 ? 'like' : message.rating === -1 ? 'dislike' : null
+  );
+
+  const handleRating = (type: 'like' | 'dislike') => {
+    const nextVal = feedback === type ? null : type;
+    setFeedback(nextVal);
+    if (message.id) {
+      const numRating = nextVal === 'like' ? 1 : nextVal === 'dislike' ? -1 : null;
+      submitMessageFeedback(message.id, numRating);
+    }
+  };
 
   const handleCopy = () => {
     if (!message.content) return;
@@ -136,9 +148,9 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({ message, onSelectC
                 </button>
 
                 <button
-                  onClick={() => setFeedback(feedback === 'like' ? null : 'like')}
+                  onClick={() => handleRating('like')}
                   className={`p-1.5 rounded-md hover:bg-navy-750 transition ${
-                    feedback === 'like' ? 'text-emerald-400 bg-navy-750' : 'text-slate-400 hover:text-white'
+                    feedback === 'like' ? 'text-emerald-400 bg-navy-750 shadow-sm' : 'text-slate-400 hover:text-white'
                   }`}
                   title="Hữu ích"
                 >
@@ -146,9 +158,9 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({ message, onSelectC
                 </button>
 
                 <button
-                  onClick={() => setFeedback(feedback === 'dislike' ? null : 'dislike')}
+                  onClick={() => handleRating('dislike')}
                   className={`p-1.5 rounded-md hover:bg-navy-750 transition ${
-                    feedback === 'dislike' ? 'text-rose-400 bg-navy-750' : 'text-slate-400 hover:text-white'
+                    feedback === 'dislike' ? 'text-rose-400 bg-navy-750 shadow-sm' : 'text-slate-400 hover:text-white'
                   }`}
                   title="Chưa chính xác"
                 >
