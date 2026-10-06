@@ -61,37 +61,28 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({ message, onSelectC
             <p className="whitespace-pre-wrap">{message.content}</p>
           ) : isLoadingAssistant ? (
             /* Legal Research & Reasoning Loading State */
-            <div className="relative overflow-hidden rounded-xl">
-              {/* Shimmer highlight sweeping across */}
-              <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-gold-400/10 to-transparent animate-legal-shimmer pointer-events-none" />
+            <div className="flex items-center gap-3.5 py-0.5">
+              {/* Scale of Justice Emblem */}
+              <div className="flex items-center justify-center w-9 h-9 rounded-xl bg-navy-900 border border-gold-500/30 flex-shrink-0">
+                <Scale className="w-4.5 h-4.5 text-gold-400 animate-scale-sway" />
+              </div>
 
-              <div className="relative flex items-center gap-3.5">
-                {/* Animated Swaying Scale of Justice */}
-                <div className="relative flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-navy-900 to-navy-950 border border-gold-500/40 animate-legal-pulse flex-shrink-0">
-                  <Scale className="w-5 h-5 text-gold-400 animate-scale-sway" />
-                  <span className="absolute -top-1 -right-1 flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-gold-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-gold-500" />
+              {/* Status & 3 Bouncing Dots */}
+              <div className="space-y-0.5 pr-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-gold-400 tracking-wide">
+                    Đang tra cứu cơ sở dữ liệu pháp luật
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-gold-400 animate-bounce" style={{ animationDelay: '0ms' }} />
+                    <span className="w-1.5 h-1.5 rounded-full bg-gold-400 animate-bounce" style={{ animationDelay: '150ms' }} />
+                    <span className="w-1.5 h-1.5 rounded-full bg-gold-400 animate-bounce" style={{ animationDelay: '300ms' }} />
                   </span>
                 </div>
-
-                {/* Status & Animated Indicator */}
-                <div className="space-y-1 pr-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-gold-400 tracking-wide">
-                      Đang tra cứu cơ sở dữ liệu pháp luật
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-gold-400 animate-bounce" style={{ animationDelay: '0ms' }} />
-                      <span className="w-1.5 h-1.5 rounded-full bg-gold-400 animate-bounce" style={{ animationDelay: '150ms' }} />
-                      <span className="w-1.5 h-1.5 rounded-full bg-gold-400 animate-bounce" style={{ animationDelay: '300ms' }} />
-                    </span>
-                  </div>
-                  <p className="text-[11.5px] text-slate-400 flex items-center gap-1.5">
-                    <BookOpen className="w-3 h-3 text-gold-500/70 flex-shrink-0" />
-                    <span>Rà soát điều khoản, thủ tục & tổng hợp căn cứ...</span>
-                  </p>
-                </div>
+                <p className="text-[11.5px] text-slate-400 flex items-center gap-1.5">
+                  <BookOpen className="w-3 h-3 text-gold-500/70 flex-shrink-0" />
+                  <span>Rà soát điều khoản, thủ tục & tổng hợp căn cứ...</span>
+                </p>
               </div>
             </div>
           ) : (
