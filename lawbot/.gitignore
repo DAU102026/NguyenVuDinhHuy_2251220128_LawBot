@@ -1,0 +1,31 @@
+# Python & Virtualenv
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+env/
+.venv/
+
+# Environment Variables & Secrets (BẢO MẬT: Tuyệt đối không commit)
+.env
+.env.local
+
+# Databases
+*.sqlite3
+*.db
+
+# Django local media & logs
+media/
+staticfiles/
+*.log
+
+# IDE & Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store

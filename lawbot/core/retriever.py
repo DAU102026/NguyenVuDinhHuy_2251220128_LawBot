@@ -1,0 +1,208 @@
+"""
+Retriever module: Truy vấn ngữ nghĩa (semantic search) trên pgvector.
+
+Quy trình:
+1. Nhận câu hỏi từ người dùng
+2. Chuyển câu hỏi thành vector (embedding)
+3. Tìm Top-K chunks gần nhất trong DB (cosine distance)
+4. (Tùy chọn) Rerank bằng cross-encoder để lọc chính xác hơn
+5. Trả về danh sách chunks liên quan nhất
+"""
+
+import logging
+from pgvector.django import CosineDistance
+from core.models import DocumentChunk
+from core.embedding import get_embedding
+
+logger = logging.getLogger(__name__)
+
+
+def retrieve_chunks(
+    question: str,
+    top_k: int = 10,
+    chunk_type: str = None,
+    category: str = None,
+) -> list[DocumentChunk]:
+    """
+    Tìm Top-K chunks liên quan nhất với câu hỏi.
+
+    Args:
+        question: Câu hỏi của người dùng (tiếng Việt)
+        top_k: Số lượng chunks trả về (mặc định 10)
+        chunk_type: Lọc theo loại — 'law' hoặc 'procedure' (None = tất cả)
+        category: Lọc theo lĩnh vực — 'Hộ tịch', 'Đất đai', 'Lao động' (None = tất cả)
+
+    Returns:
+        List[DocumentChunk] — danh sách chunks, sắp xếp theo độ liên quan giảm dần
+    """
+    # 1. Embedding câu hỏi
+    q_embedding = get_embedding(question)
+
+    # 2. Xây dựng queryset
+    queryset = DocumentChunk.objects.filter(
+        embedding__isnull=False
+    )
+
+    # Lọc theo loại chunk
+    if chunk_type:
+        queryset = queryset.filter(chunk_type=chunk_type)
+
+    # Lọc theo lĩnh vực (category) — chỉ áp dụng cho procedure
+    if category:
+        queryset = queryset.filter(
+            procedure__category=category
+        )
+
+    # 3. Tìm kiếm cosine distance — khoảng cách nhỏ = giống nhất
+    results = queryset.select_related(
+        'legal_document', 'procedure'
+    ).order_by(
+        CosineDistance('embedding', q_embedding)
+    )[:top_k]
+
+    return list(results)
+
+
+def retrieve_with_scores(
+    question: str,
+    top_k: int = 10,
+    chunk_type: str = None,
+) -> list[tuple[DocumentChunk, float]]:
+    """
+    Tìm Top-K chunks + kèm điểm tương đồng (similarity score).
+
+    Returns:
+        List[Tuple[DocumentChunk, float]] — (chunk, similarity_score)
+        Score từ 0.0 (không giống) đến 1.0 (giống hoàn toàn)
+    """
+    q_embedding = get_embedding(question)
+
+    queryset = DocumentChunk.objects.filter(
+        embedding__isnull=False
+    )
+
+    if chunk_type:
+        queryset = queryset.filter(chunk_type=chunk_type)
+
+    # Annotate cosine distance
+    results = queryset.select_related(
+        'legal_document', 'procedure'
+    ).annotate(
+        distance=CosineDistance('embedding', q_embedding)
+    ).order_by('distance')[:top_k]
+
+    # Chuyển distance → similarity score (1 - distance)
+    return [(chunk, round(1 - chunk.distance, 4)) for chunk in results]
+
+
+def format_context_for_llm(chunks: list[DocumentChunk]) -> str:
+    """
+    Format danh sách chunks thành context string để gửi cho LLM (Gemini).
+    Hỗ trợ phân biệt rõ chunk chính và chunk được nạp thêm qua tham chiếu chéo.
+
+    Returns:
+        Chuỗi text chứa nội dung các chunks, có đánh số và ghi nguồn.
+    """
+    if not chunks:
+        return "Không tìm thấy thông tin liên quan trong cơ sở dữ liệu."
+
+    context_parts = []
+    primary_idx = 1
+    ref_idx = 1
+
+    for chunk in chunks:
+        is_ref = getattr(chunk, 'is_cross_reference', False)
+
+        # Xác định nguồn
+        if chunk.legal_document:
+            source = f"{chunk.legal_document.document_number} — {chunk.legal_document.title}"
+        elif chunk.procedure:
+            source = f"Thủ tục: {chunk.procedure.name}"
+        else:
+            source = "Nguồn không xác định"
+
+        if is_ref:
+            tag = f"[Tham chiếu #{ref_idx} - ĐIỀU ĐƯỢC DẪN CHIẾU LIÊN QUAN]"
+            ref_idx += 1
+        else:
+            tag = f"[{primary_idx}]"
+            primary_idx += 1
+
+        context_parts.append(
+            f"{tag} {chunk.reference} ({source}):\n"
+            f"{chunk.content}\n"
+        )
+
+    return "\n---\n".join(context_parts)
+
+
+def retrieve_and_rerank(
+    question: str,
+    initial_top_k: int = 15,
+    final_top_n: int = 5,
+    chunk_type: str = None,
+    category: str = None,
+    enrich_references: bool = True,
+    max_extra_refs: int = 4,
+) -> list[tuple[DocumentChunk, float]]:
+    """
+    Pipeline tìm kiếm 2 tầng hoàn chỉnh + Tự động giải quyết tham chiếu chéo:
+    1. Tầng 1: Bi-Encoder (BGE-M3 + pgvector) quét nhanh lấy initial_top_k chunks ứng viên
+    2. Tầng 2: Cross-Encoder (bge-reranker-v2-m3) đọc kỹ lại và xếp hạng lại lấy final_top_n chunks chuẩn nhất
+    3. Tầng 3 (Cross-ref): Tự động nạp thêm các Điều luật được dẫn chiếu trong các chunk được chọn
+
+    Args:
+        question: Câu hỏi người dùng
+        initial_top_k: Số chunks lấy ở bước 1 (mặc định: 20)
+        final_top_n: Số chunks giữ lại sau khi rerank (mặc định: 5)
+        chunk_type: Lọc 'law' hoặc 'procedure' (tùy chọn)
+        category: Lọc theo lĩnh vực (tùy chọn)
+        enrich_references: Có tự động nạp thêm các Điều được tham chiếu chéo không (mặc định: True)
+        max_extra_refs: Số lượng chunk tham chiếu bổ sung tối đa (mặc định: 4)
+
+    Returns:
+        List[Tuple[DocumentChunk, float]] — danh sách (chunk, rerank_score).
+        Các chunk được nạp thêm qua tham chiếu có thuộc tính is_cross_reference = True.
+    """
+    from core.reranker import rerank
+
+    # Tầng 1: Lấy các ứng viên tiềm năng bằng cosine similarity
+    candidates = retrieve_chunks(
+        question=question,
+        top_k=initial_top_k,
+        chunk_type=chunk_type,
+        category=category,
+    )
+
+    if not candidates:
+        return []
+
+    # Tầng 2: Đọc sâu và chấm điểm lại bằng Cross-Encoder
+    reranked = rerank(
+        question=question,
+        chunks=candidates,
+        top_n=final_top_n,
+    )
+
+    if not enrich_references or not reranked:
+        for c, _ in reranked:
+            setattr(c, 'is_cross_reference', False)
+        return reranked
+
+    # Tầng 3: Tự động nạp thêm các Điều được dẫn chiếu
+    from core.cross_reference import enrich_chunks_with_references
+    primary_chunks = [c for c, _ in reranked]
+    all_chunks, _ = enrich_chunks_with_references(primary_chunks, max_total_extra=max_extra_refs)
+
+    results = []
+    for c in all_chunks:
+        if getattr(c, 'is_cross_reference', False):
+            # Chunk tham chiếu bổ sung
+            results.append((c, 0.0))
+        else:
+            # Chunk chính
+            score = next(s for mc, s in reranked if mc.id == c.id)
+            results.append((c, score))
+
+    return results
+

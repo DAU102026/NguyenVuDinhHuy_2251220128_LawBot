@@ -1,0 +1,2660 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LawBot AI — Trợ Lý Tư Vấn Pháp Luật Thông Minh</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
+        rel="stylesheet">
+    <!-- Marked.js Markdown Parser & DOMPurify -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.6/dist/purify.min.js"></script>
+
+    <style>
+        :root {
+            --bg-primary: #0b0f19;
+            --bg-secondary: #131b2e;
+            --bg-surface: #172036;
+            --bg-card: rgba(23, 32, 54, 0.75);
+            --bg-card-hover: rgba(28, 40, 68, 0.9);
+            --border-color: rgba(255, 255, 255, 0.08);
+            --border-focus: #6366f1;
+            --text-primary: #f8fafc;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            --accent-primary: #6366f1;
+            --accent-secondary: #8b5cf6;
+            --accent-gradient: linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #ec4899 100%);
+            --accent-blue: #38bdf8;
+            --accent-green: #10b981;
+            --accent-amber: #f59e0b;
+            --accent-rose: #f43f5e;
+            --radius-sm: 8px;
+            --radius-md: 14px;
+            --radius-lg: 20px;
+            --shadow-glow: 0 0 25px rgba(99, 102, 241, 0.25);
+            --transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Outfit', sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            background-image:
+                radial-gradient(circle at 15% 15%, rgba(99, 102, 241, 0.12) 0%, transparent 40%),
+                radial-gradient(circle at 85% 25%, rgba(236, 72, 153, 0.08) 0%, transparent 35%),
+                radial-gradient(circle at 50% 85%, rgba(56, 189, 248, 0.08) 0%, transparent 40%);
+            background-attachment: fixed;
+            overflow-x: hidden;
+        }
+
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* ==========================================
+           HEADER & NAVIGATION (DUAL MODE SWITCHER)
+           ========================================== */
+        header {
+            border-bottom: 1px solid var(--border-color);
+            background: rgba(11, 15, 25, 0.85);
+            backdrop-filter: blur(16px);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .navbar {
+            max-width: 1560px;
+            margin: 0 auto;
+            padding: 0.8rem 1.8rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            text-decoration: none;
+            color: var(--text-primary);
+        }
+
+        .brand-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: var(--radius-md);
+            background: var(--accent-gradient);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.3rem;
+            box-shadow: var(--shadow-glow);
+        }
+
+        .brand-title {
+            font-size: 1.25rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+
+        .brand-tag {
+            font-size: 0.7rem;
+            font-weight: 600;
+            padding: 3px 8px;
+            border-radius: 20px;
+            background: rgba(99, 102, 241, 0.15);
+            color: #a5b4fc;
+            border: 1px solid rgba(99, 102, 241, 0.3);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        /* Mode Switcher Tabs */
+        .mode-switcher {
+            display: flex;
+            background: rgba(255, 255, 255, 0.05);
+            padding: 4px;
+            border-radius: 30px;
+            border: 1px solid var(--border-color);
+        }
+
+        .mode-tab {
+            padding: 7px 18px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            border-radius: 24px;
+            cursor: pointer;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: var(--transition);
+        }
+
+        .mode-tab:hover {
+            color: var(--text-primary);
+        }
+
+        .mode-tab.active {
+            background: var(--accent-gradient);
+            color: white;
+            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.35);
+        }
+
+        .nav-stats {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .badge-pill {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 14px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border-color);
+            border-radius: 30px;
+            font-size: 0.82rem;
+            color: var(--text-secondary);
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--accent-green);
+            box-shadow: 0 0 10px var(--accent-green);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(1.1); }
+        }
+
+        /* ==========================================
+           MODE 1: CHATBOT AI CONVERSATION VIEW
+           ========================================== */
+        #chatModeView {
+            display: flex;
+            flex: 1;
+            height: calc(100vh - 66px);
+            max-width: 1560px;
+            margin: 0 auto;
+            width: 100%;
+            overflow: hidden;
+        }
+
+        /* Chat Sidebar */
+        .chat-sidebar {
+            width: 320px;
+            background: rgba(15, 23, 42, 0.7);
+            border-right: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            backdrop-filter: blur(12px);
+        }
+
+        .sidebar-header {
+            padding: 1.2rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .btn-new-chat {
+            width: 100%;
+            background: var(--accent-gradient);
+            color: white;
+            border: none;
+            border-radius: var(--radius-md);
+            padding: 10px 16px;
+            font-size: 0.92rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            transition: var(--transition);
+            box-shadow: 0 4px 14px rgba(99, 102, 241, 0.3);
+        }
+
+        .btn-new-chat:hover {
+            opacity: 0.93;
+            transform: translateY(-1px);
+            box-shadow: var(--shadow-glow);
+        }
+
+        .sidebar-section-title {
+            font-size: 0.72rem;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--text-muted);
+            font-weight: 700;
+            padding: 1rem 1.2rem 0.5rem;
+        }
+
+        .session-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 0.4rem 0.8rem;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .session-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 12px;
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            transition: var(--transition);
+            border: 1px solid transparent;
+            color: var(--text-secondary);
+        }
+
+        .session-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-primary);
+        }
+
+        .session-item.active {
+            background: rgba(99, 102, 241, 0.15);
+            border-color: rgba(99, 102, 241, 0.35);
+            color: #c7d2fe;
+            font-weight: 500;
+        }
+
+        .session-info {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            overflow: hidden;
+            flex: 1;
+        }
+
+        .session-title {
+            font-size: 0.88rem;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .btn-delete-session {
+            opacity: 0;
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            cursor: pointer;
+            padding: 4px;
+            border-radius: 4px;
+            transition: var(--transition);
+        }
+
+        .session-item:hover .btn-delete-session {
+            opacity: 0.7;
+        }
+
+        .btn-delete-session:hover {
+            opacity: 1 !important;
+            color: var(--accent-rose);
+        }
+
+        /* Quick Topics Accordion / Shortcuts */
+        .sidebar-topics {
+            border-top: 1px solid var(--border-color);
+            padding: 0.8rem 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .topic-shortcut {
+            font-size: 0.82rem;
+            padding: 6px 10px;
+            border-radius: var(--radius-sm);
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--border-color);
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: var(--transition);
+            text-align: left;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .topic-shortcut:hover {
+            background: rgba(99, 102, 241, 0.12);
+            border-color: rgba(99, 102, 241, 0.35);
+            color: #e0e7ff;
+            transform: translateX(2px);
+        }
+
+        /* Quick Engine Toggles in Sidebar */
+        .sidebar-settings {
+            border-top: 1px solid var(--border-color);
+            padding: 0.8rem 1rem;
+            font-size: 0.82rem;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            background: rgba(11, 15, 25, 0.4);
+        }
+
+        .setting-toggle-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        /* Main Chat Area */
+        .chat-main {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            background: rgba(11, 15, 25, 0.4);
+            position: relative;
+        }
+
+        .chat-header {
+            padding: 0.8rem 1.8rem;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(15, 23, 42, 0.4);
+        }
+
+        .chat-title-group h2 {
+            font-size: 1.05rem;
+            font-weight: 600;
+        }
+
+        .chat-subtitle {
+            font-size: 0.78rem;
+            color: var(--text-muted);
+        }
+
+        .chat-messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 1.8rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+            scroll-behavior: smooth;
+        }
+
+        /* Welcome Screen inside Chat */
+        .chat-welcome {
+            max-width: 680px;
+            margin: auto;
+            text-align: center;
+            padding: 2.5rem 1.5rem;
+            animation: fadeIn 0.4s ease;
+        }
+
+        .welcome-icon {
+            width: 64px;
+            height: 64px;
+            border-radius: var(--radius-lg);
+            background: var(--accent-gradient);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            margin: 0 auto 1.25rem;
+            box-shadow: var(--shadow-glow);
+        }
+
+        .chat-welcome h3 {
+            font-size: 1.7rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+            background: linear-gradient(135deg, #ffffff, #cbd5e1);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .chat-welcome p {
+            color: var(--text-secondary);
+            font-size: 0.95rem;
+            line-height: 1.6;
+            margin-bottom: 1.8rem;
+        }
+
+        .welcome-features {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            margin-bottom: 2rem;
+        }
+
+        .welcome-feat-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            padding: 1rem 0.8rem;
+            border-radius: var(--radius-md);
+            text-align: left;
+            font-size: 0.84rem;
+        }
+
+        .welcome-feat-card .feat-icon {
+            font-size: 1.3rem;
+            margin-bottom: 6px;
+        }
+
+        .welcome-feat-card strong {
+            display: block;
+            color: var(--text-primary);
+            margin-bottom: 4px;
+        }
+
+        .welcome-feat-card span {
+            color: var(--text-muted);
+            line-height: 1.4;
+        }
+
+        .welcome-prompts {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            text-align: left;
+        }
+
+        .prompt-card {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--border-color);
+            padding: 10px 16px;
+            border-radius: var(--radius-md);
+            cursor: pointer;
+            transition: var(--transition);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+
+        .prompt-card:hover {
+            background: rgba(99, 102, 241, 0.12);
+            border-color: rgba(99, 102, 241, 0.4);
+            color: #c7d2fe;
+            transform: translateX(4px);
+        }
+
+        /* Message Bubbles */
+        .message-row {
+            display: flex;
+            gap: 14px;
+            animation: fadeIn 0.3s ease;
+            max-width: 900px;
+            width: 100%;
+        }
+
+        .message-row.user {
+            align-self: flex-end;
+            flex-direction: row-reverse;
+        }
+
+        .message-row.bot {
+            align-self: flex-start;
+        }
+
+        .msg-avatar {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.05rem;
+            flex-shrink: 0;
+            margin-top: 2px;
+        }
+
+        .msg-avatar.user-avatar {
+            background: #334155;
+            color: #f1f5f9;
+        }
+
+        .msg-avatar.bot-avatar {
+            background: var(--accent-gradient);
+            color: white;
+            box-shadow: 0 0 14px rgba(99, 102, 241, 0.3);
+        }
+
+        .msg-bubble {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-width: calc(100% - 50px);
+        }
+
+        .msg-content {
+            padding: 14px 18px;
+            border-radius: var(--radius-md);
+            font-size: 0.96rem;
+            line-height: 1.65;
+            word-break: break-word;
+        }
+
+        .message-row.user .msg-content {
+            background: #3730a3;
+            color: #f8fafc;
+            border-top-right-radius: 4px;
+        }
+
+        .message-row.bot .msg-content {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            border-top-left-radius: 4px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+        }
+
+        /* Markdown Styles in Bot Content */
+        .msg-content h2, .msg-content h3, .msg-content h4 {
+            margin: 12px 0 6px;
+            color: #f1f5f9;
+            font-weight: 600;
+        }
+
+        .msg-content h2 { font-size: 1.15rem; }
+        .msg-content h3 { font-size: 1.05rem; color: #a5b4fc; }
+
+        .msg-content p {
+            margin-bottom: 8px;
+        }
+
+        .msg-content p:last-child {
+            margin-bottom: 0;
+        }
+
+        .msg-content ul, .msg-content ol {
+            margin: 6px 0 10px 22px;
+        }
+
+        .msg-content li {
+            margin-bottom: 4px;
+        }
+
+        .msg-content strong {
+            color: #cbd5e1;
+        }
+
+        .msg-content blockquote {
+            border-left: 3px solid var(--accent-primary);
+            background: rgba(99, 102, 241, 0.08);
+            padding: 8px 12px;
+            margin: 8px 0;
+            border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+            color: #cbd5e1;
+        }
+
+        /* Rewritten Query Info Pill */
+        .msg-rewritten-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            background: rgba(56, 189, 248, 0.1);
+            border: 1px solid rgba(56, 189, 248, 0.3);
+            border-radius: 20px;
+            font-size: 0.78rem;
+            color: #7dd3fc;
+            margin-bottom: 4px;
+        }
+
+        /* Interactive Legal Citation Badges */
+        .msg-sources-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 6px;
+            padding-top: 8px;
+            border-top: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        .citation-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 0.78rem;
+            font-weight: 500;
+            background: rgba(99, 102, 241, 0.12);
+            border: 1px solid rgba(99, 102, 241, 0.3);
+            color: #c7d2fe;
+            cursor: pointer;
+            transition: var(--transition);
+        }
+
+        .citation-badge:hover {
+            background: rgba(99, 102, 241, 0.28);
+            border-color: var(--accent-primary);
+            color: #ffffff;
+            transform: translateY(-1px);
+            box-shadow: 0 2px 8px rgba(99, 102, 241, 0.35);
+        }
+
+        .citation-badge.is-crossref {
+            background: rgba(245, 158, 11, 0.12);
+            border-color: rgba(245, 158, 11, 0.35);
+            color: #fde68a;
+        }
+
+        .citation-badge.is-procedure {
+            background: rgba(16, 185, 129, 0.12);
+            border-color: rgba(16, 185, 129, 0.35);
+            color: #a7f3d0;
+        }
+
+        /* Message Timing Pill */
+        .msg-meta-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 0.74rem;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+
+        .cursor-blink {
+            display: inline-block;
+            width: 6px;
+            height: 15px;
+            background: var(--accent-primary);
+            margin-left: 2px;
+            vertical-align: middle;
+            animation: blink 0.8s infinite;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0; }
+        }
+
+        /* Chat Input Bar */
+        .chat-input-area {
+            padding: 1rem 1.8rem 1.4rem;
+            background: rgba(15, 23, 42, 0.6);
+            border-top: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .quick-followups {
+            display: flex;
+            gap: 8px;
+            overflow-x: auto;
+            padding-bottom: 2px;
+        }
+
+        .followup-chip {
+            white-space: nowrap;
+            font-size: 0.8rem;
+            padding: 4px 12px;
+            border-radius: 20px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border-color);
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: var(--transition);
+        }
+
+        .followup-chip:hover {
+            background: rgba(99, 102, 241, 0.15);
+            border-color: rgba(99, 102, 241, 0.4);
+            color: #e0e7ff;
+        }
+
+        .input-box-wrapper {
+            display: flex;
+            align-items: flex-end;
+            gap: 10px;
+            background: rgba(11, 15, 25, 0.8);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 8px 12px;
+            transition: var(--transition);
+        }
+
+        .input-box-wrapper:focus-within {
+            border-color: var(--accent-primary);
+            box-shadow: 0 0 16px rgba(99, 102, 241, 0.25);
+        }
+
+        .chat-textarea {
+            flex: 1;
+            background: transparent;
+            border: none;
+            outline: none;
+            color: var(--text-primary);
+            font-size: 0.98rem;
+            line-height: 1.5;
+            resize: none;
+            max-height: 140px;
+            min-height: 24px;
+            padding: 4px 6px;
+        }
+
+        .chat-textarea::placeholder {
+            color: var(--text-muted);
+        }
+
+        .btn-send {
+            width: 38px;
+            height: 38px;
+            border-radius: var(--radius-sm);
+            background: var(--accent-gradient);
+            color: white;
+            border: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: var(--transition);
+            flex-shrink: 0;
+        }
+
+        .btn-send:hover {
+            opacity: 0.9;
+            transform: scale(1.05);
+        }
+
+        .btn-send:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .input-footer-note {
+            font-size: 0.74rem;
+            color: var(--text-muted);
+            text-align: center;
+        }
+
+        /* ==========================================
+           SLIDE-OVER CITATION DRAWER
+           ========================================== */
+        .drawer-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.65);
+            backdrop-filter: blur(4px);
+            z-index: 1000;
+            opacity: 0;
+            visibility: hidden;
+            transition: var(--transition);
+        }
+
+        .drawer-overlay.open {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .citation-drawer {
+            position: fixed;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            width: 520px;
+            max-width: 90vw;
+            background: #111827;
+            border-left: 1px solid var(--border-color);
+            z-index: 1001;
+            box-shadow: -10px 0 35px rgba(0, 0, 0, 0.6);
+            display: flex;
+            flex-direction: column;
+            transform: translateX(100%);
+            transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .citation-drawer.open {
+            transform: translateX(0);
+        }
+
+        .drawer-header {
+            padding: 1.2rem 1.5rem;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(17, 24, 39, 0.95);
+        }
+
+        .drawer-title-group h3 {
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+
+        .drawer-close {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border-color);
+            color: var(--text-secondary);
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: var(--transition);
+        }
+
+        .drawer-close:hover {
+            background: rgba(255, 255, 255, 0.12);
+            color: var(--text-primary);
+        }
+
+        .drawer-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 1.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1.25rem;
+        }
+
+        .drawer-meta-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85rem;
+            background: rgba(255, 255, 255, 0.02);
+            border-radius: var(--radius-sm);
+            overflow: hidden;
+            border: 1px solid var(--border-color);
+        }
+
+        .drawer-meta-table td {
+            padding: 8px 12px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+        }
+
+        .drawer-meta-table td.label {
+            color: var(--text-muted);
+            width: 35%;
+            font-weight: 500;
+        }
+
+        .drawer-meta-table td.value {
+            color: var(--text-primary);
+        }
+
+        .drawer-full-text {
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 1.25rem;
+            font-size: 0.92rem;
+            line-height: 1.7;
+            color: #cbd5e1;
+            white-space: pre-wrap;
+        }
+
+        .drawer-source-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 18px;
+            background: var(--accent-gradient);
+            color: white;
+            text-decoration: none;
+            border-radius: var(--radius-sm);
+            font-size: 0.88rem;
+            font-weight: 600;
+            transition: var(--transition);
+            justify-content: center;
+            margin-top: 0.5rem;
+        }
+
+        .drawer-source-link:hover {
+            opacity: 0.92;
+            transform: translateY(-1px);
+        }
+
+        /* ==========================================
+           MODE 2: RAG INSPECTOR VIEW (EXISTING REFINED)
+           ========================================== */
+        #inspectorModeView {
+            display: none;
+            max-width: 1560px;
+            margin: 0 auto;
+            padding: 2rem 1.8rem 4rem;
+            width: 100%;
+        }
+
+        .hero {
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+
+        .hero h1 {
+            font-size: 2.2rem;
+            font-weight: 800;
+            letter-spacing: -0.03em;
+            margin-bottom: 0.5rem;
+            background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 50%, #94a3b8 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .hero p {
+            color: var(--text-secondary);
+            font-size: 1rem;
+            max-width: 720px;
+            margin: 0 auto;
+            line-height: 1.5;
+        }
+
+        .search-wrapper {
+            max-width: 960px;
+            margin: 0 auto 2rem;
+            background: var(--bg-card);
+            backdrop-filter: blur(20px);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 1.4rem;
+            box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.5);
+            transition: var(--transition);
+        }
+
+        .search-box {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            background: rgba(11, 15, 25, 0.6);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 8px 12px 8px 18px;
+            transition: var(--transition);
+        }
+
+        .search-box:focus-within {
+            border-color: var(--accent-primary);
+            background: rgba(11, 15, 25, 0.9);
+        }
+
+        .search-icon {
+            font-size: 1.25rem;
+            color: var(--text-muted);
+        }
+
+        .search-input {
+            flex: 1;
+            background: transparent;
+            border: none;
+            outline: none;
+            color: var(--text-primary);
+            font-size: 1.05rem;
+        }
+
+        .search-input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .btn-search {
+            background: var(--accent-gradient);
+            color: white;
+            border: none;
+            border-radius: var(--radius-sm);
+            padding: 10px 20px;
+            font-size: 0.92rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: var(--transition);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+        }
+
+        .btn-search:hover {
+            opacity: 0.92;
+            transform: translateY(-1px);
+        }
+
+        .btn-search:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .controls-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 14px;
+            margin-top: 1rem;
+            padding-top: 1rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .switch-label {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+            user-select: none;
+            font-size: 0.88rem;
+            font-weight: 500;
+        }
+
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 44px;
+            height: 24px;
+        }
+
+        .switch input { opacity: 0; width: 0; height: 0; }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #334155;
+            transition: .3s;
+            border-radius: 24px;
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px; width: 18px;
+            left: 3px; bottom: 3px;
+            background-color: white;
+            transition: .3s;
+            border-radius: 50%;
+        }
+
+        input:checked + .slider {
+            background: linear-gradient(135deg, #6366f1, #8b5cf6);
+        }
+
+        input:checked + .slider:before {
+            transform: translateX(20px);
+        }
+
+        .custom-select {
+            background: rgba(11, 15, 25, 0.6);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            padding: 6px 12px;
+            border-radius: var(--radius-sm);
+            font-size: 0.86rem;
+            outline: none;
+            cursor: pointer;
+        }
+
+        .suggestions {
+            max-width: 960px;
+            margin: 0 auto 2.5rem;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .suggestions-title {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            font-weight: 600;
+            margin-right: 4px;
+        }
+
+        .chip {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--border-color);
+            padding: 5px 12px;
+            border-radius: 30px;
+            font-size: 0.82rem;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: var(--transition);
+        }
+
+        .chip:hover {
+            background: rgba(99, 102, 241, 0.12);
+            border-color: rgba(99, 102, 241, 0.4);
+            color: #c7d2fe;
+            transform: translateY(-1px);
+        }
+
+        /* Metrics banner */
+        .metrics-banner {
+            max-width: 960px;
+            margin: 0 auto 1.8rem;
+            display: none;
+            background: rgba(99, 102, 241, 0.08);
+            border: 1px solid rgba(99, 102, 241, 0.25);
+            border-radius: var(--radius-md);
+            padding: 0.8rem 1.4rem;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 0.88rem;
+            animation: fadeIn 0.3s ease;
+        }
+
+        .metrics-items {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .metric-badge strong {
+            color: #a5b4fc;
+        }
+
+        /* AI Answer Card */
+        .ai-answer-card {
+            max-width: 960px;
+            margin: 0 auto 2.5rem;
+            display: none;
+            background: linear-gradient(145deg, rgba(30, 27, 75, 0.6) 0%, rgba(17, 24, 39, 0.85) 100%);
+            border: 1px solid rgba(99, 102, 241, 0.4);
+            border-radius: var(--radius-lg);
+            padding: 1.6rem;
+            box-shadow: 0 12px 30px -10px rgba(99, 102, 241, 0.25);
+            position: relative;
+            overflow: hidden;
+            animation: fadeIn 0.4s ease;
+        }
+
+        .ai-answer-card::before {
+            content: "";
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 3px;
+            background: var(--accent-gradient);
+        }
+
+        .ai-answer-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 1rem;
+            padding-bottom: 0.8rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .ai-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 700;
+            font-size: 1rem;
+            background: var(--accent-gradient);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .ai-answer-body {
+            font-size: 0.98rem;
+            line-height: 1.7;
+            color: #f1f5f9;
+        }
+
+        /* 2-Column Inspector Results */
+        .results-container {
+            display: none;
+            animation: fadeIn 0.4s ease;
+        }
+
+        .comparison-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+        }
+
+        .comparison-column {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .column-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 18px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+        }
+
+        .column-title {
+            font-size: 1.05rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .column-badge {
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 3px 10px;
+            border-radius: 20px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid var(--border-color);
+        }
+
+        /* Chunk Cards */
+        .chunk-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 1.25rem;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            transition: var(--transition);
+        }
+
+        .chunk-card:hover {
+            background: var(--bg-card-hover);
+            border-color: rgba(99, 102, 241, 0.35);
+        }
+
+        .chunk-card.promoted {
+            border-color: rgba(16, 185, 129, 0.4);
+            box-shadow: 0 4px 20px -8px rgba(16, 185, 129, 0.2);
+        }
+
+        .chunk-card.demoted {
+            border-color: rgba(244, 63, 94, 0.25);
+            opacity: 0.85;
+        }
+
+        .card-top {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        .card-badges {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .rank-badge {
+            font-size: 0.85rem;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid var(--border-color);
+        }
+
+        .rank-diff-badge {
+            font-size: 0.75rem;
+            font-weight: 700;
+            padding: 2px 7px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            gap: 3px;
+        }
+
+        .diff-up { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
+        .diff-down { background: rgba(244, 63, 94, 0.15); color: #fb7185; border: 1px solid rgba(244, 63, 94, 0.3); }
+        .diff-same { background: rgba(148, 163, 184, 0.15); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3); }
+
+        .type-badge {
+            font-size: 0.72rem;
+            font-weight: 600;
+            padding: 2px 8px;
+            border-radius: 12px;
+            text-transform: uppercase;
+        }
+
+        .type-law { background: rgba(56, 189, 248, 0.12); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.25); }
+        .type-procedure { background: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.25); }
+
+        .score-box {
+            text-align: right;
+            min-width: 90px;
+        }
+
+        .score-val {
+            font-size: 1.15rem;
+            font-weight: 700;
+        }
+
+        .score-label {
+            font-size: 0.68rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+        }
+
+        .score-meter {
+            height: 4px;
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 4px;
+            margin-top: 4px;
+            overflow: hidden;
+        }
+
+        .score-fill {
+            height: 100%;
+            border-radius: 4px;
+            transition: width 0.5s ease;
+        }
+
+        .card-ref {
+            font-size: 0.98rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .card-source {
+            font-size: 0.82rem;
+            color: var(--text-secondary);
+        }
+
+        .card-content {
+            font-size: 0.88rem;
+            line-height: 1.6;
+            color: #cbd5e1;
+            white-space: pre-wrap;
+            position: relative;
+        }
+
+        .card-content.clamped {
+            display: -webkit-box;
+            -webkit-line-clamp: 4;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        .btn-expand {
+            background: none;
+            border: none;
+            color: var(--accent-primary);
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            align-self: flex-start;
+            padding: 2px 0;
+        }
+
+        .btn-expand:hover { text-decoration: underline; }
+
+        /* Cross Reference Accordion inside Card */
+        .ref-accordion {
+            margin-top: 8px;
+            border: 1px solid rgba(245, 158, 11, 0.25);
+            background: rgba(245, 158, 11, 0.05);
+            border-radius: var(--radius-sm);
+            overflow: hidden;
+        }
+
+        .ref-accordion-header {
+            padding: 7px 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            cursor: pointer;
+            font-size: 0.8rem;
+            color: #fbbf24;
+            user-select: none;
+        }
+
+        .ref-accordion-body {
+            display: none;
+            padding: 10px 12px;
+            border-top: 1px solid rgba(245, 158, 11, 0.15);
+            background: rgba(11, 15, 25, 0.6);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .ref-accordion-body.open { display: flex; }
+
+        .ref-sub-item {
+            padding: 6px 10px;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 4px;
+            border-left: 2px solid #fbbf24;
+        }
+
+        .ref-sub-title {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: #fde68a;
+        }
+
+        /* Loading skeleton spinner */
+        .loading-state {
+            display: none;
+            text-align: center;
+            padding: 3rem 0;
+            animation: fadeIn 0.3s ease;
+        }
+
+        .spinner {
+            width: 44px;
+            height: 44px;
+            border: 3px solid rgba(99, 102, 241, 0.2);
+            border-top-color: var(--accent-primary);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin: 0 auto 16px;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        @media (max-width: 992px) {
+            .comparison-grid { grid-template-columns: 1fr; }
+            #chatModeView { height: calc(100vh - 66px); }
+            .chat-sidebar { width: 260px; }
+            .welcome-features { grid-template-columns: 1fr; }
+        }
+
+        @media (max-width: 768px) {
+            .navbar { padding: 0.8rem 1rem; flex-wrap: wrap; }
+            .mode-switcher { order: 3; width: 100%; justify-content: center; }
+            .chat-sidebar { display: none; } /* On small mobile */
+            .citation-drawer { width: 100vw; }
+        }
+    </style>
+</head>
+
+<body>
+    <!-- HEADER -->
+    <header>
+        <div class="navbar">
+            <a href="/" class="brand">
+                <div class="brand-icon">⚖️</div>
+                <div>
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <span class="brand-title">LawBot AI</span>
+                        <span class="brand-tag">v2.0 Legal RAG</span>
+                    </div>
+                </div>
+            </a>
+
+            <!-- Mode Switcher -->
+            <div class="mode-switcher">
+                <button class="mode-tab active" id="tabChatMode" onclick="switchAppMode('chat')">
+                    <span>💬 Trò Chuyện Trợ Lý AI</span>
+                </button>
+                <button class="mode-tab" id="tabInspectorMode" onclick="switchAppMode('inspector')">
+                    <span>🔬 Soi Luồng RAG (Inspector)</span>
+                </button>
+            </div>
+
+            <!-- Stats & Status -->
+            <div class="nav-stats">
+                <div class="badge-pill">
+                    <span class="status-dot"></span>
+                    <span>Gemini 3.5 Flash Lite</span>
+                </div>
+                <div class="badge-pill">
+                    <span class="mono" style="color: #a5b4fc; font-weight: 600;">{{ total_chunks|default:"5,740" }}</span>
+                    <span>Chunks</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- =============================================================
+         MODE 1: CHATBOT AI CONVERSATION VIEW (DEFAULT)
+         ============================================================= -->
+    <main id="chatModeView">
+        <!-- Sidebar -->
+        <aside class="chat-sidebar">
+            <div class="sidebar-header">
+                <button class="btn-new-chat" onclick="createNewChatSession()">
+                    <span>+ Cuộc trò chuyện mới</span>
+                </button>
+            </div>
+
+            <div class="sidebar-section-title">Lịch sử cuộc gọi tư vấn</div>
+            <div class="session-list" id="sessionListContainer">
+                <!-- Dynamically loaded sessions -->
+            </div>
+
+            <!-- Quick Topics -->
+            <div class="sidebar-section-title">Tình huống pháp lý mẫu</div>
+            <div class="sidebar-topics">
+                <button class="topic-shortcut" onclick="selectQuickPrompt('Nghỉ việc chốt sổ bảo hiểm xã hội thế nào?')">
+                    👷 Nghỉ việc chốt sổ BHXH
+                </button>
+                <button class="topic-shortcut" onclick="selectQuickPrompt('Đăng ký kết hôn có yếu tố nước ngoài cần giấy tờ gì?')">
+                    🏛️ Đăng ký kết hôn nước ngoài
+                </button>
+                <button class="topic-shortcut" onclick="selectQuickPrompt('Thủ tục sang tên sổ đỏ khi tặng cho con cái')">
+                    📜 Sang tên sổ đỏ tặng cho con
+                </button>
+                <button class="topic-shortcut" onclick="selectQuickPrompt('Hợp đồng lao động vô hiệu giải quyết thế nào?')">
+                    ⚖️ Hợp đồng lao động vô hiệu
+                </button>
+            </div>
+
+            <!-- Sidebar Fast Engine Toggles -->
+            <div class="sidebar-settings">
+                <div class="setting-toggle-row">
+                    <span style="color: var(--text-secondary);">Query Rewriter</span>
+                    <label class="switch">
+                        <input type="checkbox" id="chatRewriteToggle" checked>
+                        <span class="slider"></span>
+                    </label>
+                </div>
+                <div class="setting-toggle-row">
+                    <span style="color: var(--text-secondary);">Reranker BGE-M3</span>
+                    <label class="switch">
+                        <input type="checkbox" id="chatRerankToggle" checked>
+                        <span class="slider"></span>
+                    </label>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Chat Area -->
+        <section class="chat-main">
+            <!-- Chat Header -->
+            <div class="chat-header">
+                <div class="chat-title-group">
+                    <h2 id="currentSessionTitle">Cuộc trò chuyện mới</h2>
+                    <span class="chat-subtitle">Hệ thống RAG đảm bảo căn cứ pháp lý — Giảm thiểu tối đa ảo giác</span>
+                </div>
+                <div>
+                    <button class="chip" onclick="createNewChatSession()" style="font-size:0.8rem;">🧹 Làm mới hội thoại</button>
+                </div>
+            </div>
+
+            <!-- Chat Messages Container -->
+            <div class="chat-messages" id="chatMessagesContainer">
+                <!-- Welcome greeting when empty -->
+                <div class="chat-welcome" id="chatWelcomeCard">
+                    <div class="welcome-icon">⚖️</div>
+                    <h3>Xin chào! Tôi là LawBot AI</h3>
+                    <p>Trợ lý pháp lý thông minh được huấn luyện trên <strong>5,740 đoạn trích</strong> văn bản luật và quy trình thủ tục hành chính Việt Nam.</p>
+                    
+                    <div class="welcome-features">
+                        <div class="welcome-feat-card">
+                            <div class="feat-icon">🎯</div>
+                            <strong>Chính xác & Minh bạch</strong>
+                            <span>Chỉ trả lời dựa trên luật thực tế, luôn trích dẫn nguồn Điều, Khoản cụ thể.</span>
+                        </div>
+                        <div class="welcome-feat-card">
+                            <div class="feat-icon">🔗</div>
+                            <strong>Tự động Dẫn chiếu</strong>
+                            <span>Liên kết chéo các văn bản hướng dẫn và nghị định thi hành liên quan.</span>
+                        </div>
+                        <div class="welcome-feat-card">
+                            <div class="feat-icon">⚡</div>
+                            <strong>Hội thoại Tiếp nối</strong>
+                            <span>Nhớ ngữ cảnh câu hỏi trước, hiểu câu hỏi tắt hoặc đại từ thay thế.</span>
+                        </div>
+                    </div>
+
+                    <div class="welcome-prompts">
+                        <div class="prompt-card" onclick="selectQuickPrompt('Người lao động nghỉ việc thì cần làm gì để chốt sổ bảo hiểm xã hội?')">
+                            <span>"Người lao động nghỉ việc thì cần làm gì để chốt sổ bảo hiểm xã hội?"</span>
+                            <span>➔</span>
+                        </div>
+                        <div class="prompt-card" onclick="selectQuickPrompt('Đăng ký kết hôn có yếu tố nước ngoài nộp hồ sơ ở đâu và lệ phí bao nhiêu?')">
+                            <span>"Đăng ký kết hôn có yếu tố nước ngoài nộp hồ sơ ở đâu và lệ phí bao nhiêu?"</span>
+                            <span>➔</span>
+                        </div>
+                        <div class="prompt-card" onclick="selectQuickPrompt('Sang tên sổ đỏ cho con trai cần điều kiện gì và có được miễn thuế không?')">
+                            <span>"Sang tên sổ đỏ cho con trai cần điều kiện gì và có được miễn thuế không?"</span>
+                            <span>➔</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chat Input Area -->
+            <div class="chat-input-area">
+                <div class="quick-followups">
+                    <button class="followup-chip" onclick="selectQuickPrompt('Thời hạn giải quyết thủ tục này là bao lâu?')">⏱️ Thời hạn giải quyết?</button>
+                    <button class="followup-chip" onclick="selectQuickPrompt('Hồ sơ cần chuẩn bị gồm những giấy tờ gì?')">📁 Hồ sơ gồm giấy tờ gì?</button>
+                    <button class="followup-chip" onclick="selectQuickPrompt('Mức thu lệ phí là bao nhiêu và nộp ở đâu?')">💰 Lệ phí nộp ở đâu?</button>
+                    <button class="followup-chip" onclick="selectQuickPrompt('Cơ quan nào có thẩm quyền tiếp nhận?')">🏛️ Cơ quan có thẩm quyền?</button>
+                </div>
+
+                <div class="input-box-wrapper">
+                    <textarea 
+                        id="chatInput" 
+                        class="chat-textarea" 
+                        rows="1" 
+                        placeholder="Đặt câu hỏi pháp luật (VD: thủ tục chốt sổ BHXH, cấp đổi căn cước, sang tên sổ đỏ...)..."></textarea>
+                    <button class="btn-send" id="btnSendChat" onclick="handleSendChat()" title="Gửi câu hỏi (Enter)">
+                        <span>➤</span>
+                    </button>
+                </div>
+                <div class="input-footer-note">
+                    LawBot AI phản hồi theo thời gian thực (Streaming) dựa trên cơ sở dữ liệu VBPL.vn & Cổng Dịch vụ công Quốc gia.
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- =============================================================
+         MODE 2: RAG INSPECTOR VIEW (FOR BENCHMARK & THESIS DEFENSE)
+         ============================================================= -->
+    <main id="inspectorModeView">
+        <section class="hero">
+            <h1>Soi Luồng Truy Vấn & Reranker</h1>
+            <p>Phân tích trực quan luồng xử lý: Câu hỏi đời thường ➔ Query Rewriting ➔ Bi-Encoder (BGE-M3) ➔ Cross-Encoder Reranker ➔ Nạp tham chiếu chéo ➔ Gemini AI.</p>
+        </section>
+
+        <!-- Search Box -->
+        <section class="search-wrapper">
+            <div class="search-box">
+                <span class="search-icon">🔍</span>
+                <input type="text" id="inspectorQueryInput" class="search-input"
+                    placeholder="Nhập câu hỏi đời thường (VD: nghỉ việc chốt sổ thế nào?)"
+                    value="nghỉ việc chốt sổ thế nào"
+                    onkeydown="if(event.key === 'Enter') executeInspectorQuery()">
+                <button class="btn-search" id="btnInspectorSearch" onclick="executeInspectorQuery()">
+                    <span>Phân Tích RAG</span>
+                </button>
+            </div>
+
+            <!-- Controls row -->
+            <div class="controls-row">
+                <div class="control-group">
+                    <label class="switch-label">
+                        <label class="switch">
+                            <input type="checkbox" id="inspectorRewriteToggle" checked>
+                            <span class="slider"></span>
+                        </label>
+                        <span>1. Query Rewriter</span>
+                    </label>
+                    <label class="switch-label">
+                        <label class="switch">
+                            <input type="checkbox" id="inspectorRerankToggle" checked>
+                            <span class="slider"></span>
+                        </label>
+                        <span>2. Reranker (bge-reranker-v2-m3)</span>
+                    </label>
+                    <label class="switch-label">
+                        <label class="switch">
+                            <input type="checkbox" id="inspectorLlmToggle" checked>
+                            <span class="slider"></span>
+                        </label>
+                        <span>3. Gemini LLM (Sinh tư vấn)</span>
+                    </label>
+                </div>
+
+                <div class="control-group">
+                    <select id="inspectorChunkType" class="custom-select">
+                        <option value="all">Tất cả dữ liệu</option>
+                        <option value="law">Văn bản Pháp luật</option>
+                        <option value="procedure">Thủ tục Hành chính</option>
+                    </select>
+                    <select id="inspectorTopK" class="custom-select">
+                        <option value="5">Top 5 kết quả</option>
+                        <option value="10">Top 10 kết quả</option>
+                    </select>
+                </div>
+            </div>
+        </section>
+
+        <!-- Suggestions Chips -->
+        <div class="suggestions">
+            <span class="suggestions-title">Câu hỏi mẫu:</span>
+            <div class="chip" onclick="setInspectorQuery('nghỉ việc chốt sổ thế nào')">Nghỉ việc chốt sổ</div>
+            <div class="chip" onclick="setInspectorQuery('đăng ký kết hôn có yếu tố nước ngoài')">Kết hôn nước ngoài</div>
+            <div class="chip" onclick="setInspectorQuery('sang tên sổ đỏ cần những gì')">Sang tên sổ đỏ</div>
+            <div class="chip" onclick="setInspectorQuery('hợp đồng lao động vô hiệu giải quyết thế nào')">Hợp đồng lao động vô hiệu</div>
+        </div>
+
+        <!-- Metrics Banner -->
+        <div class="metrics-banner" id="inspectorMetricsBanner">
+            <div class="metrics-items">
+                <div class="metric-badge">
+                    <span>⏱️ Tổng thời gian:</span>
+                    <strong class="mono" id="valTotalTime">0 ms</strong>
+                </div>
+                <div class="metric-badge" id="badgeRewriteTime">
+                    <span>🔍 Rewriter:</span>
+                    <strong class="mono" id="valRewriteTime">0 ms</strong>
+                </div>
+                <div class="metric-badge">
+                    <span>🎯 Retriever:</span>
+                    <strong class="mono" id="valRetrieverTime">0 ms</strong>
+                </div>
+                <div class="metric-badge" id="badgeRerankerTime">
+                    <span>⚡ Reranker:</span>
+                    <strong class="mono" id="valRerankerTime">0 ms</strong>
+                </div>
+                <div class="metric-badge" id="badgeLlmTime">
+                    <span>🤖 LLM:</span>
+                    <strong class="mono" id="valLlmTime">0 ms</strong>
+                </div>
+            </div>
+            <div style="font-size:0.85rem; color:var(--text-muted);" id="valQueryResolved"></div>
+        </div>
+
+        <!-- Loading state -->
+        <div class="loading-state" id="inspectorLoadingState">
+            <div class="spinner"></div>
+            <div style="font-size: 1.05rem; font-weight: 600; color: #a5b4fc;">Đang phân tích truy vấn qua Pipeline RAG...</div>
+            <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 6px;">
+                Đang gọi Query Rewriter, pgvector, Cross-Encoder reranker và Gemini API.
+            </div>
+        </div>
+
+        <!-- AI Answer Card in Inspector -->
+        <div class="ai-answer-card" id="inspectorAiCard">
+            <div class="ai-answer-header">
+                <div class="ai-badge">
+                    <span>🤖</span>
+                    <span>Tư Vấn Pháp Lý (Gemini Sinh Từ Context RAG)</span>
+                </div>
+                <div class="column-badge" style="background: rgba(99, 102, 241, 0.2); color:#a5b4fc;">
+                    Căn cứ nghiêm ngặt vào Ngữ cảnh
+                </div>
+            </div>
+            <div class="ai-answer-body" id="inspectorAiBody"></div>
+        </div>
+
+        <!-- 2-Column Comparison Layout -->
+        <div class="results-container" id="inspectorResultsSection">
+            <div class="comparison-grid">
+                <!-- Column 1: Initial Retriever -->
+                <div class="comparison-column" id="colInitial">
+                    <div class="column-header">
+                        <div class="column-title">
+                            <span>🔍</span>
+                            <span>Tầng 1: Retriever (Bi-Encoder)</span>
+                        </div>
+                        <span class="column-badge mono" id="initialCountBadge">BGE-M3 + pgvector</span>
+                    </div>
+                    <div id="initialList" class="comparison-column"></div>
+                </div>
+
+                <!-- Column 2: Reranked -->
+                <div class="comparison-column" id="colReranked">
+                    <div class="column-header">
+                        <div class="column-title">
+                            <span>⚡</span>
+                            <span>Tầng 2: Reranker (Cross-Encoder)</span>
+                        </div>
+                        <span class="column-badge mono" id="rerankCountBadge" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border-color: rgba(16, 185, 129, 0.3);">
+                            bge-reranker-v2-m3
+                        </span>
+                    </div>
+                    <div id="rerankedList" class="comparison-column"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- =============================================================
+         INTERACTIVE CITATION DRAWER (SLIDE-OVER MODAL)
+         ============================================================= -->
+    <div class="drawer-overlay" id="citationOverlay" onclick="closeCitationDrawer()"></div>
+    <div class="citation-drawer" id="citationDrawer">
+        <div class="drawer-header">
+            <div class="drawer-title-group">
+                <span style="font-size:0.75rem; text-transform:uppercase; color:#a5b4fc; font-weight:700; letter-spacing:0.05em;">Căn cứ pháp lý đối chiếu</span>
+                <h3 id="drawerReferenceTitle">Điều ...</h3>
+            </div>
+            <button class="drawer-close" onclick="closeCitationDrawer()">✕</button>
+        </div>
+        <div class="drawer-body" id="drawerBody">
+            <!-- Dynamically populated -->
+        </div>
+    </div>
+
+    <!-- =============================================================
+         SCRIPTS: CHAT STATE, STREAMING SSE, CITATION DRAWER & INSPECTOR
+         ============================================================= -->
+    <script>
+        // Global App State
+        let currentAppMode = 'chat';
+        let currentSessionId = null;
+        let isGenerating = false;
+        let abortController = null;
+
+        // Auto resize textarea
+        const chatInput = document.getElementById('chatInput');
+        chatInput.addEventListener('input', function () {
+            this.style.height = 'auto';
+            this.style.height = (this.scrollHeight) + 'px';
+            if (this.value.trim() === '') this.style.height = '24px';
+        });
+
+        chatInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSendChat();
+            }
+        });
+
+        // ESC to close drawer
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') closeCitationDrawer();
+        });
+
+        // Initialize on DOM load
+        document.addEventListener('DOMContentLoaded', function () {
+            loadSessionsList();
+        });
+
+        // Switch View Modes
+        function switchAppMode(mode) {
+            currentAppMode = mode;
+            const chatView = document.getElementById('chatModeView');
+            const inspView = document.getElementById('inspectorModeView');
+            const tabChat = document.getElementById('tabChatMode');
+            const tabInsp = document.getElementById('tabInspectorMode');
+
+            if (mode === 'chat') {
+                chatView.style.display = 'flex';
+                inspView.style.display = 'none';
+                tabChat.classList.add('active');
+                tabInsp.classList.remove('active');
+            } else {
+                chatView.style.display = 'none';
+                inspView.style.display = 'block';
+                tabChat.classList.remove('active');
+                tabInsp.classList.add('active');
+            }
+        }
+
+        // ==========================================
+        // CHAT SESSIONS & MEMORY MANAGEMENT
+        // ==========================================
+        async function loadSessionsList() {
+            try {
+                const res = await fetch('/api/chat/sessions/');
+                const data = await res.json();
+                if (data.success && data.sessions) {
+                    renderSessions(data.sessions);
+                    if (!currentSessionId && data.sessions.length > 0) {
+                        loadSessionMessages(data.sessions[0].session_id, data.sessions[0].title);
+                    }
+                }
+            } catch (err) {
+                console.error("Không thể nạp danh sách phiên chat:", err);
+            }
+        }
+
+        function renderSessions(sessions) {
+            const container = document.getElementById('sessionListContainer');
+            container.innerHTML = '';
+            sessions.forEach(s => {
+                const item = document.createElement('div');
+                item.className = `session-item ${s.session_id === currentSessionId ? 'active' : ''}`;
+                item.id = `session_item_${s.session_id}`;
+                item.onclick = () => loadSessionMessages(s.session_id, s.title);
+
+                item.innerHTML = `
+                    <div class="session-info">
+                        <span>💬</span>
+                        <div class="session-title" title="${escapeHtml(s.title)}">${escapeHtml(s.title)}</div>
+                    </div>
+                    <button class="btn-delete-session" onclick="deleteSession('${s.session_id}', event)" title="Xóa phiên">🗑</button>
+                `;
+                container.appendChild(item);
+            });
+        }
+
+        async function createNewChatSession() {
+            try {
+                const res = await fetch('/api/chat/sessions/new/', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ title: 'Cuộc trò chuyện mới' })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    currentSessionId = data.session_id;
+                    document.getElementById('currentSessionTitle').textContent = data.title;
+                    clearChatMessages();
+                    await loadSessionsList();
+                }
+            } catch (err) {
+                console.error("Lỗi tạo phiên mới:", err);
+            }
+        }
+
+        async function loadSessionMessages(sessionId, title) {
+            if (isGenerating) return;
+            currentSessionId = sessionId;
+            document.getElementById('currentSessionTitle').textContent = title || 'Cuộc trò chuyện';
+
+            // Cập nhật active class ở sidebar
+            document.querySelectorAll('.session-item').forEach(el => el.classList.remove('active'));
+            const activeEl = document.getElementById(`session_item_${sessionId}`);
+            if (activeEl) activeEl.classList.add('active');
+
+            try {
+                const res = await fetch(`/api/chat/sessions/${sessionId}/`);
+                const data = await res.json();
+                if (data.success) {
+                    renderMessageHistory(data.messages);
+                }
+            } catch (err) {
+                console.error("Lỗi nạp tin nhắn phiên:", err);
+            }
+        }
+
+        async function deleteSession(sessionId, e) {
+            e.stopPropagation();
+            if (!confirm('Bạn có chắc muốn xóa cuộc trò chuyện này?')) return;
+            try {
+                await fetch(`/api/chat/sessions/${sessionId}/delete/`, { method: 'DELETE' });
+                if (currentSessionId === sessionId) {
+                    currentSessionId = null;
+                    clearChatMessages();
+                }
+                await loadSessionsList();
+            } catch (err) {
+                console.error("Lỗi xóa phiên:", err);
+            }
+        }
+
+        function clearChatMessages() {
+            const container = document.getElementById('chatMessagesContainer');
+            container.innerHTML = `
+                <div class="chat-welcome" id="chatWelcomeCard">
+                    <div class="welcome-icon">⚖️</div>
+                    <h3>Xin chào! Tôi là LawBot AI</h3>
+                    <p>Trợ lý pháp lý thông minh được huấn luyện trên <strong>5,740 đoạn trích</strong> văn bản luật và quy trình thủ tục hành chính Việt Nam.</p>
+                    <div class="welcome-prompts">
+                        <div class="prompt-card" onclick="selectQuickPrompt('Người lao động nghỉ việc thì cần làm gì để chốt sổ bảo hiểm xã hội?')">
+                            <span>"Người lao động nghỉ việc thì cần làm gì để chốt sổ bảo hiểm xã hội?"</span>
+                            <span>➔</span>
+                        </div>
+                        <div class="prompt-card" onclick="selectQuickPrompt('Đăng ký kết hôn có yếu tố nước ngoài nộp hồ sơ ở đâu và lệ phí bao nhiêu?')">
+                            <span>"Đăng ký kết hôn có yếu tố nước ngoài nộp hồ sơ ở đâu và lệ phí bao nhiêu?"</span>
+                            <span>➔</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function selectQuickPrompt(text) {
+            chatInput.value = text;
+            chatInput.style.height = 'auto';
+            chatInput.style.height = (chatInput.scrollHeight) + 'px';
+            handleSendChat();
+        }
+
+        // ==========================================
+        // CHAT MESSAGE HISTORY RENDERING
+        // ==========================================
+        function renderMessageHistory(messages) {
+            const container = document.getElementById('chatMessagesContainer');
+            container.innerHTML = '';
+
+            if (!messages || messages.length === 0) {
+                clearChatMessages();
+                return;
+            }
+
+            messages.forEach(m => {
+                if (m.sender === 'user') {
+                    appendUserMessage(m.content, m.created_at);
+                } else {
+                    appendBotMessage(m.content, m.rewritten_query, m.sources, m.timing, m.created_at);
+                }
+            });
+
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function appendUserMessage(text, timeStr) {
+            const container = document.getElementById('chatMessagesContainer');
+            const welcome = document.getElementById('chatWelcomeCard');
+            if (welcome) welcome.remove();
+
+            const row = document.createElement('div');
+            row.className = 'message-row user';
+            row.innerHTML = `
+                <div class="msg-avatar user-avatar">👤</div>
+                <div class="msg-bubble">
+                    <div class="msg-content">${escapeHtml(text)}</div>
+                    <div class="msg-meta-row" style="justify-content: flex-end;">
+                        <span>${timeStr || new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
+                    </div>
+                </div>
+            `;
+            container.appendChild(row);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function appendBotMessage(content, rewrittenQuery, sources, timing, timeStr) {
+            const container = document.getElementById('chatMessagesContainer');
+            const welcome = document.getElementById('chatWelcomeCard');
+            if (welcome) welcome.remove();
+
+            const row = document.createElement('div');
+            row.className = 'message-row bot';
+
+            let rewrittenHtml = '';
+            if (rewrittenQuery) {
+                rewrittenHtml = `
+                    <div class="msg-rewritten-pill" title="Query Rewriter chuẩn hóa câu hỏi sang thuật ngữ pháp lý">
+                        <span>🔍 Đã chuẩn hóa:</span>
+                        <strong>"${escapeHtml(rewrittenQuery)}"</strong>
+                    </div>
+                `;
+            }
+
+            let sourcesHtml = '';
+            if (sources && sources.length > 0) {
+                let pills = sources.map(s => {
+                    const badgeClass = s.is_cross_reference ? 'is-crossref' : (s.source_type === 'procedure' ? 'is-procedure' : '');
+                    const label = s.reference || s.source_title;
+                    const docNum = s.source_number ? `(${s.source_number})` : '';
+                    return `
+                        <div class="citation-badge ${badgeClass}" onclick="openCitationDrawer(${s.id})" title="Nhấn để xem toàn văn căn cứ">
+                            <span>📜</span>
+                            <span>${escapeHtml(label)} ${escapeHtml(docNum)}</span>
+                            ${s.score ? `<span style="opacity:0.8; font-size:0.72rem;">${(s.score*100).toFixed(0)}%</span>` : ''}
+                        </div>
+                    `;
+                }).join('');
+
+                sourcesHtml = `
+                    <div class="msg-sources-bar">
+                        <span style="font-size:0.75rem; color:var(--text-muted); align-self:center; margin-right:4px;">Căn cứ tra cứu:</span>
+                        ${pills}
+                    </div>
+                `;
+            }
+
+            let timingHtml = '';
+            if (timing && timing.total_ms) {
+                timingHtml = `
+                    <div class="msg-meta-row">
+                        <span>⏱️ Tổng: <strong>${timing.total_ms}ms</strong></span>
+                        ${timing.rewrite_ms ? `<span>| Rewriter: ${timing.rewrite_ms}ms</span>` : ''}
+                        ${timing.retriever_ms ? `<span>| Retriever: ${timing.retriever_ms}ms</span>` : ''}
+                        ${timing.reranker_ms ? `<span>| Reranker: ${timing.reranker_ms}ms</span>` : ''}
+                        ${timing.llm_ms ? `<span>| LLM: ${timing.llm_ms}ms</span>` : ''}
+                    </div>
+                `;
+            }
+
+            const parsedHtml = DOMPurify.sanitize(marked.parse(content || ''));
+
+            row.innerHTML = `
+                <div class="msg-avatar bot-avatar">⚖️</div>
+                <div class="msg-bubble">
+                    ${rewrittenHtml}
+                    <div class="msg-content">${parsedHtml}</div>
+                    ${sourcesHtml}
+                    ${timingHtml}
+                </div>
+            `;
+            container.appendChild(row);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        // ==========================================
+        // REAL-TIME STREAMING CHAT (SSE VIA FETCH)
+        // ==========================================
+        async function handleSendChat() {
+            const query = chatInput.value.trim();
+            if (!query || isGenerating) return;
+
+            // Clear input
+            chatInput.value = '';
+            chatInput.style.height = '24px';
+
+            // Show user message
+            appendUserMessage(query);
+
+            // Prepare bot placeholder
+            const container = document.getElementById('chatMessagesContainer');
+            const botRow = document.createElement('div');
+            botRow.className = 'message-row bot';
+            const botMsgId = `bot_stream_${Date.now()}`;
+
+            botRow.innerHTML = `
+                <div class="msg-avatar bot-avatar">⚖️</div>
+                <div class="msg-bubble" id="${botMsgId}">
+                    <div class="msg-rewritten-box" style="display:none;"></div>
+                    <div class="msg-content">
+                        <span class="bot-loading-text" style="color:var(--text-muted);">
+                            <span class="spinner" style="width:16px; height:16px; display:inline-block; vertical-align:middle; margin-right:6px;"></span>
+                            Đang phân tích và tra cứu cơ sở dữ liệu luật...
+                        </span>
+                        <span class="cursor-blink"></span>
+                    </div>
+                    <div class="msg-sources-bar" style="display:none;"></div>
+                    <div class="msg-timing-box" style="display:none;"></div>
+                </div>
+            `;
+            container.appendChild(botRow);
+            container.scrollTop = container.scrollHeight;
+
+            const bubbleEl = document.getElementById(botMsgId);
+            const contentEl = bubbleEl.querySelector('.msg-content');
+            const rewriteBox = bubbleEl.querySelector('.msg-rewritten-box');
+            const sourcesBox = bubbleEl.querySelector('.msg-sources-bar');
+            const timingBox = bubbleEl.querySelector('.msg-timing-box');
+
+            isGenerating = true;
+            document.getElementById('btnSendChat').disabled = true;
+
+            const useRewrite = document.getElementById('chatRewriteToggle').checked;
+            const useRerank = document.getElementById('chatRerankToggle').checked;
+
+            let accumulatedText = "";
+
+            try {
+                const response = await fetch('/api/chat/stream/', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        session_id: currentSessionId,
+                        q: query,
+                        use_rewrite: useRewrite,
+                        use_rerank: useRerank,
+                        top_k: 5,
+                        initial_k: useRewrite ? 15 : 25
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder('utf-8');
+                let buffer = '';
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+
+                    buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split('\n\n');
+                    buffer = lines.pop(); // giữ lại phần chưa hoàn chỉnh
+
+                    for (const block of lines) {
+                        if (!block.trim()) continue;
+
+                        let eventType = 'message';
+                        let eventData = null;
+
+                        const rawLines = block.split('\n');
+                        for (const line of rawLines) {
+                            if (line.startsWith('event:')) {
+                                eventType = line.substring(6).trim();
+                            } else if (line.startsWith('data:')) {
+                                try {
+                                    eventData = JSON.parse(line.substring(5).trim());
+                                } catch (e) {}
+                            }
+                        }
+
+                        if (!eventData) continue;
+
+                        // Xử lý các loại Event
+                        if (eventType === 'session') {
+                            currentSessionId = eventData.session_id;
+                            if (eventData.is_new) {
+                                document.getElementById('currentSessionTitle').textContent = eventData.title;
+                                loadSessionsList();
+                            }
+                        } else if (eventType === 'rewrite') {
+                            if (eventData.rewritten) {
+                                rewriteBox.style.display = 'block';
+                                rewriteBox.innerHTML = `
+                                    <div class="msg-rewritten-pill" title="Query Rewriter chuẩn hóa câu hỏi">
+                                        <span>🔍 Đã chuẩn hóa:</span>
+                                        <strong>"${escapeHtml(eventData.rewritten)}"</strong>
+                                        <span style="opacity:0.7; font-size:0.7rem;">(${eventData.duration_ms}ms)</span>
+                                    </div>
+                                `;
+                            }
+                        } else if (eventType === 'sources') {
+                            if (eventData.sources && eventData.sources.length > 0) {
+                                sourcesBox.style.display = 'flex';
+                                const pills = eventData.sources.map(s => {
+                                    const badgeClass = s.is_cross_reference ? 'is-crossref' : (s.source_type === 'procedure' ? 'is-procedure' : '');
+                                    const label = s.reference || s.source_title;
+                                    const docNum = s.source_number ? `(${s.source_number})` : '';
+                                    return `
+                                        <div class="citation-badge ${badgeClass}" onclick="openCitationDrawer(${s.id})" title="Nhấn để xem toàn văn căn cứ">
+                                            <span>📜</span>
+                                            <span>${escapeHtml(label)} ${escapeHtml(docNum)}</span>
+                                            ${s.score ? `<span style="opacity:0.8; font-size:0.72rem;">${(s.score*100).toFixed(0)}%</span>` : ''}
+                                        </div>
+                                    `;
+                                }).join('');
+
+                                sourcesBox.innerHTML = `
+                                    <span style="font-size:0.75rem; color:var(--text-muted); align-self:center; margin-right:4px;">Căn cứ tra cứu:</span>
+                                    ${pills}
+                                `;
+                            }
+                        } else if (eventType === 'token') {
+                            // Xóa text loading ban đầu
+                            const loadingSpan = contentEl.querySelector('.bot-loading-text');
+                            if (loadingSpan) loadingSpan.remove();
+
+                            accumulatedText += eventData.text;
+                            contentEl.innerHTML = DOMPurify.sanitize(marked.parse(accumulatedText)) + '<span class="cursor-blink"></span>';
+                            container.scrollTop = container.scrollHeight;
+                        } else if (eventType === 'done') {
+                            // Xóa con trỏ nhấp nháy
+                            const blinker = contentEl.querySelector('.cursor-blink');
+                            if (blinker) blinker.remove();
+
+                            if (eventData.timing) {
+                                timingBox.style.display = 'block';
+                                const t = eventData.timing;
+                                timingBox.innerHTML = `
+                                    <div class="msg-meta-row">
+                                        <span>⏱️ Tổng: <strong>${t.total_ms}ms</strong></span>
+                                        ${t.rewrite_ms ? `<span>| Rewriter: ${t.rewrite_ms}ms</span>` : ''}
+                                        ${t.retriever_ms ? `<span>| Retriever: ${t.retriever_ms}ms</span>` : ''}
+                                        ${t.reranker_ms ? `<span>| Reranker: ${t.reranker_ms}ms</span>` : ''}
+                                        ${t.llm_ms ? `<span>| LLM: ${t.llm_ms}ms</span>` : ''}
+                                    </div>
+                                `;
+                            }
+                        }
+                    }
+                }
+            } catch (err) {
+                console.error("Lỗi khi stream chat:", err);
+                contentEl.innerHTML += `<div style="color:var(--accent-rose); font-size:0.88rem; margin-top:6px;">⚠️ Lỗi kết nối AI: ${escapeHtml(err.message)}</div>`;
+            } finally {
+                isGenerating = false;
+                document.getElementById('btnSendChat').disabled = false;
+                const blinker = contentEl.querySelector('.cursor-blink');
+                if (blinker) blinker.remove();
+            }
+        }
+
+        // ==========================================
+        // CITATION DRAWER (SLIDE-OVER PANEL)
+        // ==========================================
+        async function openCitationDrawer(chunkId) {
+            const drawer = document.getElementById('citationDrawer');
+            const overlay = document.getElementById('citationOverlay');
+            const body = document.getElementById('drawerBody');
+            const titleEl = document.getElementById('drawerReferenceTitle');
+
+            titleEl.textContent = 'Đang tải căn cứ...';
+            body.innerHTML = `
+                <div style="text-align:center; padding: 3rem 0;">
+                    <div class="spinner"></div>
+                    <div style="color:var(--text-muted); font-size:0.88rem;">Đang tra cứu cơ sở dữ liệu luật...</div>
+                </div>
+            `;
+
+            drawer.classList.add('open');
+            overlay.classList.add('open');
+
+            try {
+                const res = await fetch(`/api/chat/chunks/${chunkId}/`);
+                const data = await res.json();
+                if (!data.success || !data.chunk) {
+                    body.innerHTML = `<div style="color:var(--accent-rose);">Không tìm thấy thông tin căn cứ pháp lý này.</div>`;
+                    return;
+                }
+
+                const chunk = data.chunk;
+                titleEl.textContent = chunk.reference;
+
+                let metaRows = '';
+                let sourceLinkHtml = '';
+
+                if (chunk.legal_document) {
+                    const doc = chunk.legal_document;
+                    metaRows = `
+                        <tr><td class="label">Văn bản</td><td class="value"><strong>${escapeHtml(doc.title)}</strong></td></tr>
+                        <tr><td class="label">Số hiệu</td><td class="value mono">${escapeHtml(doc.document_number)}</td></tr>
+                        <tr><td class="label">Loại văn bản</td><td class="value">${escapeHtml(doc.document_type || 'Luật')}</td></tr>
+                        <tr><td class="label">Hiệu lực</td><td class="value"><span class="badge-pill" style="display:inline-flex; padding:2px 8px; font-size:0.75rem; background:rgba(16,185,129,0.15); color:#34d399;">${escapeHtml(doc.status || 'Còn hiệu lực')}</span></td></tr>
+                        ${doc.effective_date ? `<tr><td class="label">Ngày hiệu lực</td><td class="value">${doc.effective_date}</td></tr>` : ''}
+                    `;
+                    if (doc.source_url) {
+                        sourceLinkHtml = `<a href="${doc.source_url}" target="_blank" class="drawer-source-link">🔗 Xem văn bản gốc trên CSDL Quốc gia (VBPL)</a>`;
+                    }
+                } else if (chunk.procedure) {
+                    const proc = chunk.procedure;
+                    metaRows = `
+                        <tr><td class="label">Tên thủ tục</td><td class="value"><strong>${escapeHtml(proc.name)}</strong></td></tr>
+                        <tr><td class="label">Mã TTHC</td><td class="value mono">${escapeHtml(proc.code || 'Chưa cập nhật')}</td></tr>
+                        <tr><td class="label">Lĩnh vực</td><td class="value">${escapeHtml(proc.category || '')}</td></tr>
+                        <tr><td class="label">Cơ quan thực hiện</td><td class="value">${escapeHtml(proc.submission_place || 'UBND cấp xã/huyện')}</td></tr>
+                        <tr><td class="label">Thời hạn</td><td class="value">${escapeHtml(proc.processing_time || 'Theo quy định')}</td></tr>
+                        <tr><td class="label">Lệ phí</td><td class="value">${escapeHtml(proc.fee || 'Miễn phí')}</td></tr>
+                    `;
+                    if (proc.source_url) {
+                        sourceLinkHtml = `<a href="${proc.source_url}" target="_blank" class="drawer-source-link">🔗 Xem thủ tục trên Cổng Dịch vụ công Quốc gia</a>`;
+                    }
+                }
+
+                let crossRefsHtml = '';
+                if (chunk.cross_references && chunk.cross_references.length > 0) {
+                    const refsList = chunk.cross_references.map(r => `<li>📌 <strong>${escapeHtml(r.raw_text || r)}</strong></li>`).join('');
+                    crossRefsHtml = `
+                        <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: var(--radius-sm); padding: 10px 14px; font-size: 0.85rem; color:#fde68a;">
+                            <strong style="display:block; margin-bottom:6px;">Dẫn chiếu chéo bên trong điều này:</strong>
+                            <ul style="margin-left: 18px;">${refsList}</ul>
+                        </div>
+                    `;
+                }
+
+                body.innerHTML = `
+                    <table class="drawer-meta-table">
+                        ${metaRows}
+                    </table>
+
+                    <div>
+                        <div style="font-size:0.8rem; text-transform:uppercase; color:var(--text-muted); font-weight:700; margin-bottom:6px;">Toàn văn nội dung quy định:</div>
+                        <div class="drawer-full-text">${escapeHtml(chunk.content)}</div>
+                    </div>
+
+                    ${crossRefsHtml}
+                    ${sourceLinkHtml}
+                `;
+            } catch (err) {
+                console.error("Lỗi xem chi tiết căn cứ:", err);
+                body.innerHTML = `<div style="color:var(--accent-rose);">Lỗi kết nối máy chủ khi tra cứu chi tiết căn cứ.</div>`;
+            }
+        }
+
+        function closeCitationDrawer() {
+            document.getElementById('citationDrawer').classList.remove('open');
+            document.getElementById('citationOverlay').classList.remove('open');
+        }
+
+        // ==========================================
+        // MODE 2: INSPECTOR & BENCHMARK LOGIC
+        // ==========================================
+        function setInspectorQuery(text) {
+            document.getElementById('inspectorQueryInput').value = text;
+            executeInspectorQuery();
+        }
+
+        async function executeInspectorQuery() {
+            const query = document.getElementById('inspectorQueryInput').value.trim();
+            if (!query) return;
+
+            const useRerank = document.getElementById('inspectorRerankToggle').checked;
+            const useLlm = document.getElementById('inspectorLlmToggle').checked;
+            const useRewrite = document.getElementById('inspectorRewriteToggle').checked;
+            const chunkType = document.getElementById('inspectorChunkType').value;
+            const topK = document.getElementById('inspectorTopK').value;
+
+            document.getElementById('btnInspectorSearch').disabled = true;
+            document.getElementById('inspectorLoadingState').style.display = 'block';
+            document.getElementById('inspectorResultsSection').style.display = 'none';
+            document.getElementById('inspectorMetricsBanner').style.display = 'none';
+            document.getElementById('inspectorAiCard').style.display = 'none';
+
+            try {
+                const res = await fetch('/api/query/', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        q: query,
+                        rerank: useRerank,
+                        use_llm: useLlm,
+                        use_rewrite: useRewrite,
+                        chunk_type: chunkType,
+                        top_k: topK,
+                        initial_k: useRewrite ? 15 : 30
+                    })
+                });
+
+                const data = await res.json();
+                if (!data.success) {
+                    alert(data.error || 'Lỗi tra cứu');
+                    return;
+                }
+
+                renderInspectorResults(data);
+            } catch (err) {
+                console.error("Lỗi tra cứu Inspector:", err);
+                alert("Lỗi kết nối máy chủ");
+            } finally {
+                document.getElementById('btnInspectorSearch').disabled = false;
+                document.getElementById('inspectorLoadingState').style.display = 'none';
+            }
+        }
+
+        function renderInspectorResults(data) {
+            // Timing banner
+            document.getElementById('valTotalTime').textContent = `${data.timing.total_ms} ms`;
+            document.getElementById('valRetrieverTime').textContent = `${data.timing.retriever_ms} ms`;
+
+            if (data.use_rewrite && data.timing.rewrite_ms) {
+                document.getElementById('badgeRewriteTime').style.display = 'flex';
+                document.getElementById('valRewriteTime').textContent = `${data.timing.rewrite_ms} ms`;
+            } else {
+                document.getElementById('badgeRewriteTime').style.display = 'none';
+            }
+
+            if (data.use_rerank && data.timing.reranker_ms) {
+                document.getElementById('badgeRerankerTime').style.display = 'flex';
+                document.getElementById('valRerankerTime').textContent = `${data.timing.reranker_ms} ms`;
+            } else {
+                document.getElementById('badgeRerankerTime').style.display = 'none';
+            }
+
+            if (data.use_llm && data.timing.llm_ms) {
+                document.getElementById('badgeLlmTime').style.display = 'flex';
+                document.getElementById('valLlmTime').textContent = `${data.timing.llm_ms} ms`;
+            } else {
+                document.getElementById('badgeLlmTime').style.display = 'none';
+            }
+
+            const resolvedEl = document.getElementById('valQueryResolved');
+            if (data.rewritten_query) {
+                resolvedEl.innerHTML = `🔍 <strong>Truy vấn sau chuẩn hóa:</strong> "${escapeHtml(data.rewritten_query)}"`;
+            } else {
+                resolvedEl.innerHTML = `🔍 Truy vấn gốc: "${escapeHtml(data.query)}"`;
+            }
+            document.getElementById('inspectorMetricsBanner').style.display = 'flex';
+
+            // AI Answer Card
+            const aiCard = document.getElementById('inspectorAiCard');
+            if (data.use_llm && data.ai_answer) {
+                document.getElementById('inspectorAiBody').innerHTML = DOMPurify.sanitize(marked.parse(data.ai_answer));
+                aiCard.style.display = 'block';
+            } else {
+                aiCard.style.display = 'none';
+            }
+
+            // Two columns
+            const initialList = document.getElementById('initialList');
+            const rerankedList = document.getElementById('rerankedList');
+            initialList.innerHTML = '';
+            rerankedList.innerHTML = '';
+
+            document.getElementById('initialCountBadge').textContent = `${data.initial_results.length} chunks`;
+
+            data.initial_results.forEach(item => {
+                initialList.appendChild(createInspectorCard(item, false));
+            });
+
+            if (data.use_rerank && data.reranked_results.length > 0) {
+                document.getElementById('colReranked').style.display = 'flex';
+                document.getElementById('rerankCountBadge').textContent = `${data.reranked_results.length} chunks đã lọc`;
+                data.reranked_results.forEach(item => {
+                    rerankedList.appendChild(createInspectorCard(item, true));
+                });
+            } else {
+                document.getElementById('colReranked').style.display = 'none';
+            }
+
+            document.getElementById('inspectorResultsSection').style.display = 'block';
+        }
+
+        function createInspectorCard(item, isReranked) {
+            const card = document.createElement('div');
+            card.className = 'chunk-card';
+
+            const score = isReranked ? item.rerank_score : item.score;
+            const currentRank = isReranked ? item.new_rank : item.rank;
+
+            let rankDiffHtml = '';
+            if (isReranked) {
+                if (item.rank_diff > 0) {
+                    card.classList.add('promoted');
+                    rankDiffHtml = `<span class="rank-diff-badge diff-up">▲ +${item.rank_diff}</span>`;
+                } else if (item.rank_diff < 0) {
+                    card.classList.add('demoted');
+                    rankDiffHtml = `<span class="rank-diff-badge diff-down">▼ ${item.rank_diff}</span>`;
+                } else {
+                    rankDiffHtml = `<span class="rank-diff-badge diff-same">— 0</span>`;
+                }
+            }
+
+            const isLaw = item.source_type === 'law';
+            const typeBadgeClass = isLaw ? 'type-law' : 'type-procedure';
+            const typeLabel = item.source_type_label;
+
+            let scorePercent = Math.min(100, Math.max(0, score * 100));
+            let scoreColor = '#38bdf8';
+            if (score >= 0.7) scoreColor = '#10b981';
+            else if (score >= 0.4) scoreColor = '#6366f1';
+            else scoreColor = '#f59e0b';
+
+            let referencedChunksHtml = '';
+            if (item.referenced_chunks && item.referenced_chunks.length > 0) {
+                const count = item.referenced_chunks.length;
+                let subItemsHtml = item.referenced_chunks.map(rc => `
+                    <div class="ref-sub-item">
+                        <div class="ref-sub-title">📌 ${escapeHtml(rc.reference)} — ${escapeHtml(rc.source_number || rc.source_title)}</div>
+                        <div style="font-size:0.84rem; color:#cbd5e1; margin-top:3px; line-height:1.5;">${escapeHtml(rc.content)}</div>
+                    </div>
+                `).join('');
+
+                const accordionId = `ref_acc_${item.id}_${isReranked}`;
+                referencedChunksHtml = `
+                    <div class="ref-accordion">
+                        <div class="ref-accordion-header" onclick="toggleRefAccordion('${accordionId}', this)">
+                            <span>⚡ <strong>Tự động nạp ${count} Điều dẫn chiếu vào ngữ cảnh RAG</strong></span>
+                            <span class="acc-arrow" style="font-size:0.9rem;">▾</span>
+                        </div>
+                        <div class="ref-accordion-body" id="${accordionId}">
+                            ${subItemsHtml}
+                        </div>
+                    </div>
+                `;
+            }
+
+            card.innerHTML = `
+                <div class="card-top">
+                    <div class="card-badges">
+                        <span class="rank-badge mono">#${currentRank}</span>
+                        ${rankDiffHtml}
+                        <span class="type-badge ${typeBadgeClass}">${typeLabel}</span>
+                        ${item.category ? `<span class="column-badge">${item.category}</span>` : ''}
+                    </div>
+                    <div class="score-box">
+                        <div class="score-val mono" style="color: ${scoreColor}">${(score * 100).toFixed(1)}%</div>
+                        <div class="score-label">${isReranked ? 'Rerank Score' : 'Cosine Score'}</div>
+                        <div class="score-meter">
+                            <div class="score-fill" style="width: ${scorePercent}%; background: ${scoreColor}"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card-ref" style="cursor:pointer;" onclick="openCitationDrawer(${item.id})">
+                    <span>${item.reference}</span>
+                    <span style="font-size:0.75rem; color:#a5b4fc; margin-left:6px;">[Xem chi tiết ↗]</span>
+                </div>
+                <div class="card-source">
+                    <strong>Nguồn:</strong> ${item.source_number ? `<strong>${item.source_number}</strong> — ` : ''}${item.source_title}
+                </div>
+
+                <div class="card-content clamped" id="insp_content_${item.id}_${isReranked}">
+                    ${escapeHtml(item.content)}
+                </div>
+                <button class="btn-expand" onclick="toggleExpand('insp_content_${item.id}_${isReranked}', this)">
+                    <span>Xem thêm toàn văn</span> ▾
+                </button>
+
+                ${referencedChunksHtml}
+            `;
+            return card;
+        }
+
+        function toggleRefAccordion(id, headerEl) {
+            const body = document.getElementById(id);
+            if (!body) return;
+            const arrow = headerEl.querySelector('.acc-arrow');
+            if (body.classList.contains('open')) {
+                body.classList.remove('open');
+                if (arrow) arrow.textContent = '▾';
+            } else {
+                body.classList.add('open');
+                if (arrow) arrow.textContent = '▴';
+            }
+        }
+
+        function toggleExpand(id, btn) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            if (el.classList.contains('clamped')) {
+                el.classList.remove('clamped');
+                btn.innerHTML = '<span>Thu gọn</span> ▴';
+            } else {
+                el.classList.add('clamped');
+                btn.innerHTML = '<span>Xem thêm toàn văn</span> ▾';
+            }
+        }
+
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+
+</html>

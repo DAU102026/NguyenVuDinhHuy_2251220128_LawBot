@@ -1,0 +1,135 @@
+"""
+Reranker module: Tái xếp hạng (re-ranking) các chunks bằng mô hình Cross-Encoder.
+
+Tối ưu hóa hiệu năng cao cho CPU / GPU:
+1. Batch Inference (batch_size=8) với torch.inference_mode() thay vì nạp cả khối 35-40 items.
+2. Dynamic Truncation (max_length=256) giúp giảm độ phức tạp Attention O(L^2) gấp 4 lần.
+3. Hard Cap ngưỡng ứng viên (tối đa 15-20 chunks) tránh bùng nổ thời gian khi truy vấn phức tạp.
+4. Tương thích 100% với Windows Smart App Control (dùng pure transformers, không phụ thuộc sklearn).
+"""
+
+import os
+import math
+import torch
+import logging
+from typing import List, Tuple, Any
+
+logger = logging.getLogger(__name__)
+
+# Ngưỡng trần ứng viên an toàn để tránh nghẽn CPU (Bottleneck Throttling)
+MAX_RERANK_CANDIDATES = 15
+DEFAULT_RERANK_BATCH_SIZE = 8
+DEFAULT_MAX_LENGTH = 256
+
+# ============================================================
+# Lazy-load model (chỉ tải khi cần)
+# ============================================================
+
+_reranker_model = None
+_reranker_tokenizer = None
+
+
+def _get_reranker():
+    """Lazy-load mô hình Cross-Encoder qua transformers. Chỉ tải 1 lần duy nhất."""
+    global _reranker_model, _reranker_tokenizer
+    if _reranker_model is None:
+        from transformers import AutoTokenizer, AutoModelForSequenceClassification
+        model_name = os.getenv('RERANKER_MODEL', 'BAAI/bge-reranker-v2-m3')
+        logger.info(f'Đang tải mô hình reranker: {model_name}...')
+        _reranker_tokenizer = AutoTokenizer.from_pretrained(model_name)
+        _reranker_model = AutoModelForSequenceClassification.from_pretrained(model_name)
+        _reranker_model.eval()
+
+        # Tối ưu hóa số luồng CPU để tránh nghẽn thread pool trên Windows
+        cpu_cores = os.cpu_count() or 4
+        optimal_threads = min(4, cpu_cores)
+        torch.set_num_threads(optimal_threads)
+
+        logger.info(f'Tải xong mô hình reranker BGE-Reranker-v2-m3 (threads={optimal_threads})!')
+    return _reranker_model, _reranker_tokenizer
+
+
+def _sigmoid(x: float) -> float:
+    """Chuyển đổi logit điểm số thành xác suất từ 0.0 đến 1.0."""
+    try:
+        return 1.0 / (1.0 + math.exp(-float(x)))
+    except OverflowError:
+        return 0.0 if x < 0 else 1.0
+
+
+def rerank(
+    question: str,
+    chunks: list,
+    top_n: int = 5,
+    use_sigmoid: bool = True,
+    max_candidates: int = MAX_RERANK_CANDIDATES,
+    batch_size: int = DEFAULT_RERANK_BATCH_SIZE,
+    max_length: int = DEFAULT_MAX_LENGTH,
+) -> List[Tuple[Any, float]]:
+    """
+    Chấm điểm lại và xếp hạng danh sách chunks ứng viên bằng Cross-Encoder theo cơ chế Batching tối ưu.
+
+    Args:
+        question: Câu hỏi từ người dùng
+        chunks: Danh sách DocumentChunk (hoặc danh sách tuple (chunk, score))
+        top_n: Số lượng chunks lấy sau khi xếp hạng lại (mặc định: 5)
+        use_sigmoid: Chuyển điểm raw logit về thang [0, 1]
+        max_candidates: Giới hạn trần ứng viên tối đa đưa vào Reranker (chống bottleneck CPU)
+        batch_size: Kích thước mini-batch inference (mặc định: 8)
+        max_length: Chiều dài tối đa của cặp (Câu hỏi, Đoạn trích) (mặc định: 256)
+
+    Returns:
+        List[Tuple[DocumentChunk, float]] — danh sách (chunk, rerank_score)
+        đã sắp xếp giảm dần theo độ liên quan.
+    """
+    if not chunks:
+        return []
+
+    # 1. Chuẩn hóa đầu vào (hỗ trợ cả list DocumentChunk lẫn list tuple (chunk, old_score))
+    chunk_objs = []
+    for item in chunks:
+        if isinstance(item, (tuple, list)):
+            chunk_objs.append(item[0])
+        else:
+            chunk_objs.append(item)
+
+    # 2. Áp dụng HARD CAP (Giới hạn trần ứng viên)
+    # Loại bỏ các ứng viên đứng sau ngưỡng max_candidates để bảo vệ CPU
+    if len(chunk_objs) > max_candidates:
+        logger.info(f"Áp dụng trần Reranker: cắt từ {len(chunk_objs)} xuống {max_candidates} chunks")
+        chunk_objs = chunk_objs[:max_candidates]
+
+    model, tokenizer = _get_reranker()
+
+    # 3. Tạo các cặp [câu hỏi, nội dung đoạn trích]
+    pairs = [[question, chunk.content] for chunk in chunk_objs]
+
+    # 4. Batch Inference với torch.inference_mode()
+    all_raw_scores = []
+    with torch.inference_mode():
+        for i in range(0, len(pairs), batch_size):
+            batch_pairs = pairs[i:i + batch_size]
+            inputs = tokenizer(
+                batch_pairs,
+                padding=True,
+                truncation=True,
+                max_length=max_length,
+                return_tensors='pt'
+            )
+            outputs = model(**inputs)
+            batch_scores = outputs.logits.view(-1).float().cpu().numpy()
+            if batch_scores.ndim == 0:
+                all_raw_scores.append(float(batch_scores))
+            else:
+                all_raw_scores.extend(batch_scores.tolist())
+
+    # 5. Gán điểm và chuyển đổi Sigmoid
+    results = []
+    for chunk, raw_score in zip(chunk_objs, all_raw_scores):
+        score = round(_sigmoid(raw_score), 4) if use_sigmoid else round(float(raw_score), 4)
+        results.append((chunk, score))
+
+    # 6. Sắp xếp giảm dần theo điểm reranker
+    results.sort(key=lambda x: x[1], reverse=True)
+
+    return results[:top_n]
