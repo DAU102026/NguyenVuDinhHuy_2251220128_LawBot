@@ -23,32 +23,32 @@ export const ChunkCard: React.FC<ChunkCardProps> = ({ chunk, isReranked = false,
   return (
     <div className={`p-4 rounded-xl border transition-all ${
       isReranked
-        ? 'bg-navy-800/80 border-surface-border hover:border-gold-600/50'
-        : 'bg-navy-850/70 border-surface-border hover:border-navy-400/40'
+        ? 'bg-paper-pure border-paper-border hover:border-gold/50 shadow-subtle'
+        : 'bg-paper-card border-paper-border/80 hover:border-navy/50'
     }`}>
       
       {/* Top row: Rank, Differences & Scores */}
-      <div className="flex items-center justify-between gap-2 mb-2.5">
+      <div className="flex items-center justify-between gap-2 mb-2">
         <div className="flex items-center gap-2">
           {/* Rank Badge */}
-          <span className={`w-6 h-6 rounded-lg flex items-center justify-center font-bold text-xs ${
+          <span className={`w-6 h-6 rounded-md flex items-center justify-center font-bold text-xs ${
             rank === 1
-              ? 'bg-gold-500 text-navy-950 font-black shadow-glow-gold'
+              ? 'bg-navy text-white font-bold'
               : rank && rank <= 3
-              ? 'bg-navy-600 text-white'
-              : 'bg-navy-800 text-slate-300'
+              ? 'bg-paper text-white font-semibold border border-paper-border'
+              : 'bg-paper-subtle text-ink-muted'
           }`}>
             #{rank}
           </span>
 
           {/* Rank Diff (for Reranked) */}
           {isReranked && oldRank != null && (
-            <span className={`flex items-center gap-0.5 text-[11px] font-semibold px-1.5 py-0.5 rounded ${
+            <span className={`flex items-center gap-0.5 text-[11px] font-medium px-1.5 py-0.5 rounded border ${
               rankDiff > 0
-                ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-500/30'
+                ? 'bg-emerald-950/60 text-emerald-400 border-emerald-500/30'
                 : rankDiff < 0
-                ? 'bg-rose-950/60 text-rose-400 border border-rose-500/30'
-                : 'bg-slate-800 text-slate-400'
+                ? 'bg-rose-950/60 text-rose-400 border-rose-500/30'
+                : 'bg-paper text-ink-muted border-paper-border'
             }`}>
               {rankDiff > 0 ? (
                 <>
@@ -70,8 +70,8 @@ export const ChunkCard: React.FC<ChunkCardProps> = ({ chunk, isReranked = false,
           )}
 
           {/* Type Badge */}
-          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-            isLaw ? 'bg-blue-950 text-blue-300 border border-blue-500/30' : 'bg-teal-950 text-teal-300 border border-teal-500/30'
+          <span className={`text-[10px] font-medium px-2 py-0.5 rounded ${
+            isLaw ? 'bg-navy/20 text-navy-300 border border-navy-border/40' : 'bg-teal-950/50 text-teal-300 border border-teal-600/30'
           }`}>
             {chunk.category || chunk.source_type_label}
           </span>
@@ -79,10 +79,10 @@ export const ChunkCard: React.FC<ChunkCardProps> = ({ chunk, isReranked = false,
 
         {/* Score Pill */}
         <div className="text-right">
-          <span className="text-[10px] text-slate-500 block uppercase font-mono">
-            {isReranked ? 'Rerank Score' : 'Cosine Sim'}
+          <span className="text-[10px] text-ink-muted block uppercase">
+            {isReranked ? 'Xác suất Rerank' : 'Cosine sim'}
           </span>
-          <span className={`text-xs font-bold font-mono ${isReranked ? 'text-gold-400' : 'text-navy-300'}`}>
+          <span className={`text-xs font-semibold font-mono ${isReranked ? 'text-gold' : 'text-navy-300'}`}>
             {scoreDisplay}
           </span>
         </div>
@@ -90,18 +90,18 @@ export const ChunkCard: React.FC<ChunkCardProps> = ({ chunk, isReranked = false,
 
       {/* Title & Reference */}
       <div className="mb-2">
-        <h4 className="font-bold text-sm text-slate-100 flex items-center gap-1.5">
-          {isLaw ? <BookOpen className="w-4 h-4 text-gold-400" /> : <FileText className="w-4 h-4 text-teal-400" />}
+        <h4 className="font-sans font-bold text-sm text-white flex items-center gap-1.5">
+          {isLaw ? <BookOpen className="w-3.5 h-3.5 text-navy-300" /> : <FileText className="w-3.5 h-3.5 text-teal-400" />}
           <span>{chunk.reference || 'Đoạn trích'}</span>
         </h4>
-        <p className="text-xs text-slate-400 truncate mt-0.5">
+        <p className="text-xs text-ink-muted truncate mt-0.5">
           {chunk.source_number ? `${chunk.source_number} • ` : ''}
           {chunk.source_title}
         </p>
       </div>
 
       {/* Snippet / Content */}
-      <div className="text-xs text-slate-300 leading-relaxed bg-navy-950/70 p-3 rounded-lg border border-surface-border font-sans">
+      <div className="text-xs text-ink leading-relaxed bg-paper/80 p-3 rounded-lg border border-paper-border font-sans">
         {expanded ? (
           <p className="whitespace-pre-wrap">{chunk.content}</p>
         ) : (
@@ -112,10 +112,10 @@ export const ChunkCard: React.FC<ChunkCardProps> = ({ chunk, isReranked = false,
       </div>
 
       {/* Card actions: Expand & Drawer Detail */}
-      <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-surface-border text-xs">
+      <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-paper-border text-xs">
         <button
           onClick={() => setExpanded(!expanded)}
-          className="flex items-center gap-1 text-slate-400 hover:text-white transition"
+          className="flex items-center gap-1 text-ink-muted hover:text-white transition"
         >
           {expanded ? (
             <>
@@ -133,24 +133,31 @@ export const ChunkCard: React.FC<ChunkCardProps> = ({ chunk, isReranked = false,
         {chunk.id && onSelectChunk && (
           <button
             onClick={() => onSelectChunk(chunk.id!)}
-            className="flex items-center gap-1 text-gold-400 hover:text-gold-300 transition"
+            className="flex items-center gap-1 text-gold hover:text-gold-300 transition font-medium"
           >
             <Eye className="w-3.5 h-3.5" />
-            <span>Mở Drawer</span>
+            <span>Mở tra cứu</span>
           </button>
         )}
       </div>
 
       {/* Cross references tags */}
       {chunk.cross_references && chunk.cross_references.length > 0 && (
-        <div className="mt-2 pt-2 border-t border-surface-border/50 flex flex-wrap items-center gap-1.5">
-          <Share2 className="w-3 h-3 text-amber-400 flex-shrink-0" />
-          <span className="text-[10px] text-slate-500">Dẫn chiếu:</span>
-          {chunk.cross_references.map((ref, idx) => (
-            <span key={idx} className="text-[10px] px-1.5 py-0.5 rounded bg-navy-900 text-amber-300 border border-amber-600/20 font-mono">
-              {ref}
-            </span>
-          ))}
+        <div className="mt-2 pt-2 border-t border-paper-border/60 flex flex-wrap items-center gap-1.5">
+          <Share2 className="w-3 h-3 text-gold flex-shrink-0" />
+          <span className="text-[10px] text-ink-muted">Dẫn chiếu:</span>
+          {chunk.cross_references.map((ref, idx) => {
+            const label = typeof ref === 'string'
+              ? ref
+              : (ref && typeof ref === 'object')
+              ? ((ref as any).reference || [(ref as any).clause ? `Khoản ${(ref as any).clause}` : '', (ref as any).article ? `Điều ${(ref as any).article}` : ''].filter(Boolean).join(' ') || (ref as any).raw_text?.slice(0, 40) || 'Dẫn chiếu')
+              : String(ref || '');
+            return (
+              <span key={idx} className="text-[10px] px-1.5 py-0.5 rounded bg-paper-pure text-ink border border-paper-border">
+                {label}
+              </span>
+            );
+          })}
         </div>
       )}
 

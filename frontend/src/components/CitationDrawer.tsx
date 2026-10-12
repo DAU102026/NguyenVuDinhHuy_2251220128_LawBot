@@ -38,120 +38,124 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({ chunkId, onClose
   if (!chunkId) return null;
 
   const isLaw = detail?.source_type === 'law' || !!detail?.document_info;
+  const hasMetadata = Boolean(detail?.document_info || detail?.procedure_info);
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden flex justify-end">
-      {/* Backdrop */}
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 md:p-8 overflow-y-auto">
+      {/* Dark Dim Backdrop */}
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
+        className="fixed inset-0 bg-black/80 backdrop-blur-sm transition-opacity"
         onClick={onClose}
       />
 
-      {/* Slide-over panel */}
-      <div className="relative w-full max-w-xl bg-navy-900 border-l border-surface-border shadow-2xl flex flex-col h-full z-10 animate-in slide-in-from-right duration-300">
+      {/* Centered Modal Card */}
+      <div className="relative w-full max-w-2xl max-h-[88vh] bg-[#161E2A] border border-white/10 rounded-2xl shadow-2xl flex flex-col z-10 overflow-hidden text-[#F0EDE6] animate-in fade-in zoom-in-95 duration-200">
         
-        {/* Header */}
-        <div className="p-4 sm:p-6 border-b border-surface-border flex items-center justify-between gap-4 bg-navy-850">
+        {/* Modal Header */}
+        <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between gap-4 bg-[#111722] flex-shrink-0">
           <div className="flex items-center gap-3">
-            <div className={`p-2 rounded-xl ${isLaw ? 'bg-blue-900/40 text-blue-400' : 'bg-teal-900/40 text-teal-400'}`}>
-              {isLaw ? <BookOpen className="w-5 h-5" /> : <FileText className="w-5 h-5" />}
+            <div className={`p-2 rounded-lg ${isLaw ? 'bg-navy/30 text-navy-300' : 'bg-teal-950/60 text-teal-300'}`}>
+              {isLaw ? <BookOpen className="w-5 h-5 text-gold" /> : <FileText className="w-5 h-5 text-teal-300" />}
             </div>
             <div>
-              <h3 className="font-bold text-base text-white">
+              <h3 className="font-sans font-bold text-base sm:text-lg text-white tracking-tight">
                 {detail?.reference || 'Căn Cứ Pháp Lý'}
               </h3>
-              <p className="text-xs text-slate-400">
-                {isLaw ? 'Văn bản quy phạm pháp luật' : 'Thủ tục hành chính dịch vụ công'}
+              <p className="text-xs text-ink-muted">
+                {isLaw ? 'Văn bản quy phạm pháp luật' : 'Thủ tục hành chính công trực tuyến'}
               </p>
             </div>
           </div>
 
           <button
             onClick={onClose}
-            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-navy-750 transition"
+            className="p-1.5 rounded-lg text-ink-subtle hover:text-white hover:bg-white/10 transition"
+            title="Đóng cửa sổ"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Content body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+        {/* Modal Body */}
+        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
           {loading ? (
-            <div className="h-64 flex flex-col items-center justify-center gap-3 text-slate-400">
-              <Loader2 className="w-8 h-8 text-gold-400 animate-spin" />
-              <span className="text-sm">Đang tải toàn văn điều luật từ Supabase...</span>
+            <div className="h-56 flex flex-col items-center justify-center gap-3 text-ink-muted">
+              <Loader2 className="w-7 h-7 text-gold animate-spin" />
+              <span className="text-xs">Đang nạp toàn văn điều luật từ cơ sở dữ liệu...</span>
             </div>
           ) : detail ? (
             <>
-              {/* Metadata Card */}
-              <div className="p-4 rounded-xl bg-navy-800/80 border border-surface-border space-y-3">
-                {detail.document_info && (
-                  <>
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="text-xs font-semibold text-gold-400 uppercase tracking-wider">
-                          {detail.document_info.document_type || 'Luật'}
-                        </div>
-                        <h4 className="font-semibold text-sm text-slate-100 mt-0.5">
-                          {detail.document_info.title}
-                        </h4>
-                      </div>
-
-                      {detail.document_info.status && (
-                        <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
-                          detail.document_info.status.includes('Còn')
-                            ? 'bg-emerald-950/60 text-emerald-400 border-emerald-600/30'
-                            : 'bg-rose-950/60 text-rose-400 border-rose-600/30'
-                        }`}>
-                          <CheckCircle2 className="w-3 h-3" />
-                          {detail.document_info.status}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 text-xs text-slate-400 pt-2 border-t border-surface-border">
-                      <div>
-                        <span className="text-slate-500">Số hiệu:</span>{' '}
-                        <span className="font-medium text-slate-300">{detail.document_info.document_number}</span>
-                      </div>
-                      {detail.document_info.effective_date && (
+              {/* Metadata Box - Only rendered if document_info or procedure_info actually has data */}
+              {hasMetadata && (
+                <div className="p-4 rounded-xl bg-[#0F151F] border border-white/10 space-y-2.5">
+                  {detail.document_info && (
+                    <>
+                      <div className="flex items-start justify-between gap-3">
                         <div>
-                          <span className="text-slate-500">Hiệu lực:</span>{' '}
-                          <span className="font-medium text-slate-300">{detail.document_info.effective_date}</span>
+                          <div className="text-xs font-semibold text-gold uppercase tracking-wider">
+                            {detail.document_info.document_type || 'Văn bản'}
+                          </div>
+                          <h4 className="font-sans font-bold text-sm text-white mt-0.5 leading-snug">
+                            {detail.document_info.title}
+                          </h4>
                         </div>
-                      )}
-                    </div>
-                  </>
-                )}
 
-                {detail.procedure_info && (
-                  <>
-                    <div className="text-xs font-semibold text-teal-400 uppercase tracking-wider">
-                      Lĩnh vực: {detail.procedure_info.category}
-                    </div>
-                    <h4 className="font-semibold text-sm text-slate-100">
-                      {detail.procedure_info.name}
-                    </h4>
-                    <div className="grid grid-cols-2 gap-2 text-xs text-slate-400 pt-2 border-t border-surface-border">
-                      <div>
-                        <span className="text-slate-500">Mã thủ tục:</span>{' '}
-                        <span className="font-medium text-slate-300">{detail.procedure_info.code || 'Chưa cấp'}</span>
+                        {detail.document_info.status && (
+                          <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border flex-shrink-0 ${
+                            detail.document_info.status.includes('Còn')
+                              ? 'bg-emerald-950/60 text-emerald-400 border-emerald-500/30'
+                              : 'bg-rose-950/60 text-rose-400 border-rose-500/30'
+                          }`}>
+                            <CheckCircle2 className="w-3 h-3" />
+                            {detail.document_info.status}
+                          </span>
+                        )}
                       </div>
-                      <div>
-                        <span className="text-slate-500">Lệ phí:</span>{' '}
-                        <span className="font-medium text-gold-400">{detail.procedure_info.fee || 'Miễn phí'}</span>
+
+                      <div className="grid grid-cols-2 gap-2 text-xs text-ink-muted pt-2 border-t border-white/5">
+                        <div>
+                          <span className="text-ink-subtle">Số hiệu:</span>{' '}
+                          <span className="font-medium text-white">{detail.document_info.document_number}</span>
+                        </div>
+                        {detail.document_info.effective_date && (
+                          <div>
+                            <span className="text-ink-subtle">Hiệu lực:</span>{' '}
+                            <span className="font-medium text-white">{detail.document_info.effective_date}</span>
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  </>
-                )}
-              </div>
+                    </>
+                  )}
+
+                  {detail.procedure_info && (
+                    <>
+                      <div className="text-xs font-semibold text-teal-400 uppercase tracking-wider">
+                        Lĩnh vực: {detail.procedure_info.category}
+                      </div>
+                      <h4 className="font-sans font-bold text-sm text-white leading-snug">
+                        {detail.procedure_info.name}
+                      </h4>
+                      <div className="grid grid-cols-2 gap-2 text-xs text-ink-muted pt-2 border-t border-white/5">
+                        <div>
+                          <span className="text-ink-subtle">Mã thủ tục:</span>{' '}
+                          <span className="font-medium text-white">{detail.procedure_info.code || 'Chưa cấp'}</span>
+                        </div>
+                        <div>
+                          <span className="text-ink-subtle">Lệ phí:</span>{' '}
+                          <span className="font-medium text-gold">{detail.procedure_info.fee || 'Miễn phí'}</span>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
 
               {/* Full Content */}
               <div>
-                <h5 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
-                  Nguyên văn nội dung đoạn trích:
+                <h5 className="text-xs font-semibold text-ink-muted mb-2">
+                  Toàn văn điều khoản trích xuất:
                 </h5>
-                <div className="p-4 rounded-xl bg-navy-950 border border-surface-border text-slate-200 text-sm leading-relaxed whitespace-pre-wrap font-sans">
+                <div className="p-4 rounded-xl bg-[#0B0F17] border border-white/10 text-[#F0EDE6] text-sm leading-relaxed whitespace-pre-wrap font-sans select-text shadow-inner">
                   {detail.content}
                 </div>
               </div>
@@ -159,48 +163,64 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({ chunkId, onClose
               {/* Cross references */}
               {detail.cross_references && detail.cross_references.length > 0 && (
                 <div>
-                  <h5 className="text-xs font-bold uppercase tracking-wider text-gold-400 flex items-center gap-1.5 mb-2">
-                    <Share2 className="w-3.5 h-3.5" />
-                    Điều khoản được dẫn chiếu chéo (Cross-references):
+                  <h5 className="text-xs font-semibold text-ink-muted flex items-center gap-1.5 mb-2">
+                    <Share2 className="w-3.5 h-3.5 text-gold" />
+                    Điều khoản được dẫn chiếu chéo:
                   </h5>
-                  <div className="flex flex-wrap gap-2">
-                    {detail.cross_references.map((ref, idx) => (
-                      <span
-                        key={idx}
-                        className="text-xs px-2.5 py-1 rounded-lg bg-navy-800 text-slate-300 border border-surface-border font-mono"
-                      >
-                        {ref}
-                      </span>
-                    ))}
+                  <div className="flex flex-wrap gap-1.5">
+                    {detail.cross_references.map((ref, idx) => {
+                      const label = typeof ref === 'string'
+                        ? ref
+                        : (ref && typeof ref === 'object')
+                        ? ((ref as any).reference || [(ref as any).clause ? `Khoản ${(ref as any).clause}` : '', (ref as any).article ? `Điều ${(ref as any).article}` : ''].filter(Boolean).join(' ') || (ref as any).raw_text?.slice(0, 40) || 'Dẫn chiếu')
+                        : String(ref || '');
+                      return (
+                        <span
+                          key={idx}
+                          className="text-xs px-2.5 py-1 rounded bg-[#0F151F] text-ink border border-white/10 font-sans"
+                        >
+                          {label}
+                        </span>
+                      );
+                    })}
                   </div>
                 </div>
               )}
             </>
           ) : (
-            <div className="text-center py-12 text-slate-500">
-              <AlertCircle className="w-8 h-8 mx-auto mb-2 text-slate-600" />
+            <div className="text-center py-12 text-ink-muted">
+              <AlertCircle className="w-6 h-6 mx-auto mb-2 text-ink-subtle" />
               Không tìm thấy thông tin căn cứ pháp lý này.
             </div>
           )}
         </div>
 
-        {/* Footer */}
-        <div className="p-4 border-t border-surface-border bg-navy-850 flex items-center justify-between">
-          <span className="text-xs text-slate-500">
-            Vector ID: #{chunkId} (1024d)
+        {/* Modal Footer (No technical Vector ID) */}
+        <div className="p-4 border-t border-white/10 bg-[#111722] flex items-center justify-between flex-shrink-0">
+          <span className="text-xs text-ink-muted hidden sm:inline">
+            Cơ sở dữ liệu VBPL & TTHC Quốc gia
           </span>
 
-          {(detail?.document_info?.source_url || detail?.procedure_info?.source_url) && (
-            <a
-              href={detail?.document_info?.source_url || detail?.procedure_info?.source_url}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-navy-750 hover:bg-navy-700 text-gold-400 hover:text-gold-300 border border-gold-600/30 text-xs font-medium transition"
+          <div className="flex items-center gap-2 ml-auto">
+            {(detail?.document_info?.source_url || detail?.procedure_info?.source_url) && (
+              <a
+                href={detail?.document_info?.source_url || detail?.procedure_info?.source_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-navy hover:bg-navy-hover text-white text-xs font-medium transition shadow-subtle"
+              >
+                <span>Xem văn bản gốc (VBPL/DVC)</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+
+            <button
+              onClick={onClose}
+              className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-medium transition"
             >
-              <span>Xem văn bản gốc (VBPL/DVC)</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-          )}
+              Đóng
+            </button>
+          </div>
         </div>
 
       </div>

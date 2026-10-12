@@ -1,7 +1,10 @@
-import { Plus, MessageSquare, Trash2, Sparkles } from 'lucide-react';
+import React from 'react';
+import { Plus, MessageSquare, Trash2, PanelLeftClose, Scale } from 'lucide-react';
 import type { ChatSession } from '../types';
 
 interface ChatSidebarProps {
+  isOpen: boolean;
+  onToggle: () => void;
   sessions: ChatSession[];
   activeSessionId: string | null;
   onSelectSession: (sessionId: string) => void;
@@ -18,6 +21,8 @@ const QUICK_SUGGESTIONS = [
 ];
 
 export const ChatSidebar: React.FC<ChatSidebarProps> = ({
+  isOpen,
+  onToggle,
   sessions,
   activeSessionId,
   onSelectSession,
@@ -26,28 +31,56 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
   onSelectSuggestion,
 }) => {
   return (
-    <aside className="w-72 sm:w-80 flex-shrink-0 bg-navy-900 border-r border-surface-border flex flex-col h-[calc(100vh-4rem)]">
+    <aside
+      className={`transition-all duration-300 ease-in-out flex-shrink-0 bg-paper-subtle border-r border-paper-border flex flex-col h-screen select-none z-30 ${
+        isOpen ? 'w-72 sm:w-80 opacity-100' : 'w-0 opacity-0 overflow-hidden border-r-0 pointer-events-none'
+      }`}
+    >
+      <div className="w-72 sm:w-80 h-full flex flex-col">
+        {/* Sidebar Brand Header with Collapse Toggle */}
+        <div className="h-14 min-h-[56px] px-4 border-b border-[#205CA5]/20 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 truncate">
+            <div className="w-6 h-6 rounded-md bg-navy/80 flex items-center justify-center flex-shrink-0">
+              <Scale className="w-3.5 h-3.5 text-gold" />
+            </div>
+            <div className="flex items-center gap-1.5 truncate">
+              <span className="font-sans font-bold text-sm text-ink tracking-tight">LawBot</span>
+              <span className="text-[10px] font-normal tracking-wide px-1.5 py-0.2 rounded-full bg-white/[0.03] text-ink-subtle border border-white/[0.07]">
+                Pháp luật VN
+              </span>
+            </div>
+          </div>
 
-      {/* Top action: New Chat Button */}
-      <div className="p-4 border-b border-surface-border">
-        <button
-          onClick={onNewSession}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-navy-500 to-navy-600 hover:from-navy-400 hover:to-navy-500 text-white font-semibold text-sm shadow-glow-navy transition-all border border-navy-400/30"
-        >
-          <Plus className="w-4 h-4 text-gold-400" />
-          <span>Cuộc Trò Chuyện Mới</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={onToggle}
+            className="p-1.5 rounded-md text-ink-subtle hover:text-white hover:bg-white/[0.06] transition-colors"
+            title="Thu gọn thanh bên"
+          >
+            <PanelLeftClose className="w-4.5 h-4.5" strokeWidth={1.75} />
+          </button>
+        </div>
+
+        {/* Action: New Chat Button */}
+        <div className="p-3 border-b border-paper-border/70">
+          <button
+            onClick={onNewSession}
+            className="w-full flex items-center justify-center gap-2 py-2 px-3.5 rounded-lg bg-navy hover:bg-navy-hover text-white font-medium text-xs transition shadow-subtle"
+          >
+            <Plus className="w-4 h-4 text-white" />
+            <span>Hội thoại mới</span>
+          </button>
+        </div>
 
       {/* Middle: Sessions History */}
       <div className="flex-1 overflow-y-auto p-3 space-y-1">
-        <div className="px-2 py-1 text-xs font-bold uppercase tracking-wider text-slate-400">
+        <div className="px-2 py-1 text-xs font-semibold text-ink-muted">
           Lịch sử trò chuyện ({sessions.length})
         </div>
 
         {sessions.length === 0 ? (
-          <div className="text-center py-8 text-xs text-slate-500 px-4">
-            Chưa có lịch sử hội thoại. Bắt đầu bằng cách hỏi một câu hỏi pháp lý!
+          <div className="text-left py-6 text-xs text-ink-muted px-3 leading-relaxed">
+            Chưa có lịch sử. Bạn có thể đặt câu hỏi về luật lao động, đất đai, hôn nhân hoặc mức xử phạt.
           </div>
         ) : (
           sessions.map((sess) => {
@@ -56,19 +89,20 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
               <div
                 key={sess.session_id}
                 onClick={() => onSelectSession(sess.session_id)}
-                className={`group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl cursor-pointer text-xs transition-all ${isActive
-                    ? 'bg-navy-750 text-white border border-gold-600/40 font-medium'
-                    : 'text-slate-300 hover:bg-navy-800/80 hover:text-white border border-transparent'
-                  }`}
+                className={`group flex items-center justify-between gap-2 px-3 py-2 rounded-lg cursor-pointer text-xs transition-all ${
+                  isActive
+                    ? 'bg-paper-pure text-ink font-semibold shadow-subtle border border-navy/50'
+                    : 'text-ink-muted hover:text-ink hover:bg-paper-pure/60'
+                }`}
               >
-                <div className="flex items-center gap-2.5 truncate">
-                  <MessageSquare className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? 'text-gold-400' : 'text-slate-500 group-hover:text-slate-400'}`} />
+                <div className="flex items-center gap-2 truncate">
+                  <MessageSquare className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? 'text-gold' : 'text-ink-subtle'}`} />
                   <span className="truncate">{sess.title || 'Cuộc trò chuyện mới'}</span>
                 </div>
 
                 <button
                   onClick={(e) => onDeleteSession(sess.session_id, e)}
-                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-rose-950/60 hover:text-rose-400 text-slate-500 transition"
+                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-rose-950/40 text-ink-subtle hover:text-rose-400 transition"
                   title="Xóa phiên này"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -80,17 +114,16 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
       </div>
 
       {/* Quick Suggestions Box */}
-      <div className="p-3 border-t border-surface-border bg-navy-950/50">
-        <div className="flex items-center gap-1.5 px-1 mb-2 text-xs font-semibold text-gold-400">
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>Gợi ý câu hỏi thực tế</span>
+      <div className="p-3.5 border-t border-paper-border bg-paper-subtle/80">
+        <div className="text-xs font-semibold text-ink-muted mb-2 px-1">
+          Chủ đề thường gặp
         </div>
-        <div className="space-y-1.5">
+        <div className="space-y-1">
           {QUICK_SUGGESTIONS.map((q, idx) => (
             <button
               key={idx}
               onClick={() => onSelectSuggestion(q)}
-              className="w-full text-left px-2.5 py-1.5 rounded-lg bg-navy-800/60 hover:bg-navy-750 text-slate-300 hover:text-gold-300 text-[11px] truncate border border-surface-border transition"
+              className="w-full text-left px-2.5 py-1.5 rounded-lg bg-paper-pure/40 hover:bg-paper-pure text-ink-muted hover:text-ink text-xs truncate transition border border-paper-border/60"
               title={q}
             >
               {q}
@@ -98,9 +131,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
           ))}
         </div>
       </div>
-
-
-
+      </div>
     </aside>
   );
 };

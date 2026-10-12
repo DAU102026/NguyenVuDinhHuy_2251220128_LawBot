@@ -10,6 +10,7 @@ Quy trình:
 """
 
 import logging
+from django.db.models import Q
 from pgvector.django import CosineDistance
 from core.models import DocumentChunk
 from core.embedding import get_embedding
@@ -38,9 +39,11 @@ def retrieve_chunks(
     # 1. Embedding câu hỏi
     q_embedding = get_embedding(question)
 
-    # 2. Xây dựng queryset
+    # 2. Xây dựng queryset (Tự động loại bỏ các điều khoản đã bị bãi bỏ)
     queryset = DocumentChunk.objects.filter(
         embedding__isnull=False
+    ).filter(
+        ~Q(metadata__contains={'validity_status': 'repealed'})
     )
 
     # Lọc theo loại chunk
@@ -79,6 +82,8 @@ def retrieve_with_scores(
 
     queryset = DocumentChunk.objects.filter(
         embedding__isnull=False
+    ).filter(
+        ~Q(metadata__contains={'validity_status': 'repealed'})
     )
 
     if chunk_type:
@@ -112,10 +117,18 @@ def format_context_for_llm(chunks: list[DocumentChunk]) -> str:
 
     for chunk in chunks:
         is_ref = getattr(chunk, 'is_cross_reference', False)
+        meta = chunk.metadata or {}
+        validity_status = meta.get('validity_status')
+        amended_note = ""
+        if validity_status == 'amended':
+            amended_by = meta.get('amended_by', '')
+            amended_note = f" [LƯU Ý: Điều khoản này đã được sửa đổi, bổ sung bởi {amended_by}]" if amended_by else " [LƯU Ý: Điều khoản này đã có văn bản sửa đổi, bổ sung]"
 
-        # Xác định nguồn
+        # Xác định nguồn kèm trạng thái hiệu lực văn bản (nếu không phải Còn hiệu lực)
         if chunk.legal_document:
-            source = f"{chunk.legal_document.document_number} — {chunk.legal_document.title}"
+            doc_status = chunk.legal_document.status
+            status_suffix = f" — Hiệu lực: {doc_status}" if doc_status and doc_status != 'Còn hiệu lực' else ""
+            source = f"{chunk.legal_document.document_number} — {chunk.legal_document.title}{status_suffix}"
         elif chunk.procedure:
             source = f"Thủ tục: {chunk.procedure.name}"
         else:
@@ -129,7 +142,7 @@ def format_context_for_llm(chunks: list[DocumentChunk]) -> str:
             primary_idx += 1
 
         context_parts.append(
-            f"{tag} {chunk.reference} ({source}):\n"
+            f"{tag} {chunk.reference}{amended_note} ({source}):\n"
             f"{chunk.content}\n"
         )
 

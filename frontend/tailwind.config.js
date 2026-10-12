@@ -8,40 +8,68 @@ export default {
   theme: {
     extend: {
       colors: {
+        paper: {
+          DEFAULT: '#11161F', // Nền chính: Navy-đen sâu (không phải đen tuyền)
+          pure: '#18202C',    // Nền ô nội dung: chênh nhẹ 2-3% độ sáng
+          subtle: '#0D121A',  // Nền sidebar / thanh bên
+          card: '#151D28',    // Nền thẻ
+          border: 'rgba(255, 255, 255, 0.08)',
+          'border-subtle': 'rgba(255, 255, 255, 0.04)',
+        },
+        ink: {
+          DEFAULT: '#F0EDE6', // Chữ chính: Trắng ngà sáng, tương phản sắc nét
+          muted: '#BAC5D1',   // Chữ phụ: Bạc mềm, rõ ràng không bị mờ
+          subtle: '#8291A2',  // Chú thích, placeholder (dễ đọc)
+          faint: '#546374',
+        },
         navy: {
+          DEFAULT: '#205CA5', // Điểm nhấn duy nhất: Xanh navy đĩnh đạc
+          hover: '#296BBF',
+          active: '#194A85',
+          subtle: 'rgba(32, 92, 165, 0.22)',
+          border: 'rgba(32, 92, 165, 0.45)',
+          // Giữ các thang độ cho backward compatibility
           950: '#070a12',
-          900: '#0b0f19',
-          850: '#0f1626',
-          800: '#131b2e',
-          750: '#172036',
-          700: '#1c2844',
-          600: '#233355',
-          500: '#1B4D89', // Navy accent chính
-          400: '#2a69b7',
-          300: '#488bd9',
+          900: '#11161F',
+          850: '#151D28',
+          800: '#18202C',
+          750: '#222D3D',
+          700: '#2C3A4D',
+          600: '#205CA5',
+          500: '#205CA5',
+          400: '#3577C7',
+          300: '#5A94DC',
         },
         gold: {
-          700: '#8c6508',
-          600: '#B8860B', // Vàng đồng accent
-          500: '#D4AF37', // Vàng gold sáng
-          400: '#e5c158',
-          300: '#f3d98b',
-          100: '#fef9e7',
+          DEFAULT: '#D4AF37', // Điểm nhấn phụ cực hạn chế: Vàng đồng / thau
+          hover: '#BFA032',
+          subtle: 'rgba(212, 175, 55, 0.15)',
+          border: 'rgba(212, 175, 55, 0.35)',
+          600: '#B8860B',
+          500: '#D4AF37',
+          400: '#E2C45E',
+          300: '#F0DA8A',
+        },
+        seal: {
+          DEFAULT: '#A83232', // Đỏ son triện pháp lý
+          subtle: 'rgba(168, 50, 50, 0.18)',
+          border: 'rgba(168, 50, 50, 0.35)',
         },
         surface: {
-          DEFAULT: '#172036',
-          hover: '#1c2844',
+          DEFAULT: '#18202C',
+          hover: '#202A3A',
           border: 'rgba(255, 255, 255, 0.08)',
-          card: 'rgba(23, 32, 54, 0.75)',
+          card: '#151D28',
         }
       },
       fontFamily: {
-        sans: ['Outfit', 'Inter', 'sans-serif'],
-        mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
+        serif: ['"Noto Serif"', 'Georgia', 'serif'],
+        sans: ['"Be Vietnam Pro"', 'Inter', 'sans-serif'],
+        mono: ['"JetBrains Mono"', 'monospace'],
       },
       boxShadow: {
-        'glow-navy': '0 0 25px rgba(27, 77, 137, 0.35)',
-        'glow-gold': '0 0 25px rgba(184, 134, 11, 0.3)',
+        'subtle': '0 1px 3px 0 rgba(28, 38, 48, 0.04), 0 1px 2px -1px rgba(28, 38, 48, 0.04)',
+        'lift': '0 4px 12px 0 rgba(28, 38, 48, 0.06)',
       }
     },
   },

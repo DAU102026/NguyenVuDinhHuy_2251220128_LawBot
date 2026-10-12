@@ -18,6 +18,7 @@ Module này giúp:
 import re
 import logging
 from typing import Optional, List, Dict, Any, Tuple
+from django.db.models import Q
 
 logger = logging.getLogger(__name__)
 
@@ -233,6 +234,8 @@ def resolve_cross_reference_chunks(
         ref_candidates = DocumentChunk.objects.filter(
             legal_document=target_doc_obj,
             reference__istartswith=f"Điều {art_num}"
+        ).filter(
+            ~Q(metadata__contains={'validity_status': 'repealed'})
         ).exclude(id__in=seen_chunk_ids).order_by('id')
 
         # Nếu có chỉ định Khoản, ưu tiên Khoản đó

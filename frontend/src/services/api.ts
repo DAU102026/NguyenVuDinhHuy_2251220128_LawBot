@@ -51,19 +51,31 @@ export async function deleteSession(sessionId: string): Promise<boolean> {
   return !!data.success;
 }
 
+export async function updateSessionTitle(sessionId: string, title: string): Promise<boolean> {
+  const res = await fetch(`${API_BASE}/api/chat/sessions/${sessionId}/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  });
+  if (!res.ok) return false;
+  const data = await res.json();
+  return !!data.success;
+}
+
 export async function fetchChunkDetail(chunkId: number): Promise<ChunkDetail | null> {
   const res = await fetch(`${API_BASE}/api/chat/chunks/${chunkId}/`);
   if (!res.ok) return null;
   const data = await res.json();
   if (!data.success || !data.chunk) return null;
+  const c = data.chunk;
   return {
-    id: data.chunk.id,
-    reference: data.chunk.reference,
-    content: data.chunk.content,
-    source_type: data.chunk.source_type,
-    document_info: data.chunk.document,
-    procedure_info: data.chunk.procedure,
-    cross_references: data.chunk.metadata?.cross_references,
+    id: c.id,
+    reference: c.reference,
+    content: c.content,
+    source_type: c.chunk_type || (c.legal_document ? 'law' : 'procedure'),
+    document_info: c.legal_document || c.document || undefined,
+    procedure_info: c.procedure || undefined,
+    cross_references: c.cross_references || c.metadata?.cross_references || [],
   };
 }
 
@@ -105,7 +117,7 @@ export interface StreamChatCallbacks {
   onRewrite?: (data: { original: string; rewritten: string | null; duration_ms: number }) => void;
   onSources?: (data: { sources: CitationSource[]; timing: { retriever_ms: number; reranker_ms: number } }) => void;
   onToken?: (token: string) => void;
-  onDone?: (data: { timing: TimingBreakdown; grounding?: 'high' | 'medium' | 'low'; message_id?: number }) => void;
+  onDone?: (data: { timing: TimingBreakdown; grounding?: 'high' | 'medium' | 'low'; message_id?: number; sources?: CitationSource[] }) => void;
   onError?: (error: Error) => void;
 }
 

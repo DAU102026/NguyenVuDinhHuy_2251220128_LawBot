@@ -105,7 +105,7 @@ class VbplCrawler:
                 "status": status_name or "Còn hiệu lực",
                 "is_consolidated": doc_meta.get("isConsolidatedDocument", False),
                 "has_partial_expire": "một phần" in (status_name or "").lower(),
-                "source_url": f"https://vbpl.vn/van-ban/{doc_id}",
+                "source_url": f"https://vbpl.vn/van-ban/trung-uong/{doc_id}",
                 "content": plain_text if plain_text else doc_meta.get("title", ""),
                 "attachments": doc_meta.get("documentRelatedList", []),
             }

@@ -5,10 +5,11 @@ import { ChatPanel } from './components/ChatPanel';
 import { InspectorPanel } from './components/InspectorPanel';
 import { CitationDrawer } from './components/CitationDrawer';
 import type { ChatSession, Message } from './types';
-import { fetchSessions, createNewSession, fetchSessionMessages, deleteSession, streamChat } from './services/api';
+import { fetchSessions, createNewSession, fetchSessionMessages, deleteSession, streamChat, updateSessionTitle } from './services/api';
 
 export function App() {
   const [currentTab, setCurrentTab] = useState<'chat' | 'inspector'>('chat');
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -102,6 +103,24 @@ export function App() {
     }
   };
 
+  // Find active session title
+  const activeSession = sessions.find((s) => s.session_id === activeSessionId);
+  const activeTitle = activeSession?.title || 'Cuộc trò chuyện mới';
+
+  // Handle renaming active session
+  const handleRenameSession = async (newTitle: string) => {
+    if (!activeSessionId || !newTitle.trim()) return;
+    const trimmed = newTitle.trim();
+    setSessions((prev) =>
+      prev.map((s) => (s.session_id === activeSessionId ? { ...s, title: trimmed } : s))
+    );
+    try {
+      await updateSessionTitle(activeSessionId, trimmed);
+    } catch (err) {
+      console.error('Lỗi đổi tên phiên chat:', err);
+    }
+  };
+
   // Handle sending a chat message with SSE streaming
   const handleSendMessage = async (queryText: string) => {
     if (!queryText.trim() || isStreaming) return;
@@ -174,7 +193,9 @@ export function App() {
                 m.id === tempBotId
                   ? {
                       ...m,
+                      id: data.message_id || m.id,
                       isStreaming: false,
+                      sources: data.sources !== undefined ? data.sources : m.sources,
                       timing: data.timing,
                       grounding: data.grounding,
                     }
@@ -206,27 +227,61 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-navy-900 text-slate-100 font-sans">
+    <div className="h-screen w-screen overflow-hidden flex bg-paper text-ink font-sans relative">
       
-      {/* Top Navbar */}
-      <Navbar
-        currentTab={currentTab}
-        onTabChange={setCurrentTab}
+      {/* Background Dong Son Legal Watermark */}
+      <svg
+        className="fixed right-[-100px] top-[18%] w-[560px] h-[560px] pointer-events-none opacity-[0.035] z-0 select-none text-gold"
+        viewBox="0 0 200 200"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+      >
+        <circle cx="100" cy="100" r="95" stroke="currentColor" strokeWidth="1" strokeDasharray="3 3" />
+        <circle cx="100" cy="100" r="85" stroke="currentColor" strokeWidth="1.2" />
+        <circle cx="100" cy="100" r="72" stroke="currentColor" strokeWidth="0.8" strokeDasharray="2 2" />
+        <circle cx="100" cy="100" r="60" stroke="currentColor" strokeWidth="1" />
+        <circle cx="100" cy="100" r="45" stroke="currentColor" strokeWidth="0.8" />
+        <circle cx="100" cy="100" r="28" stroke="currentColor" strokeWidth="1" />
+        <circle cx="100" cy="100" r="14" stroke="currentColor" strokeWidth="1.2" />
+        {[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((deg) => (
+          <path
+            key={deg}
+            d="M100 86 L104 100 L100 114 L96 100 Z"
+            stroke="currentColor"
+            strokeWidth="0.8"
+            transform={`rotate(${deg} 100 100)`}
+          />
+        ))}
+      </svg>
+
+      {/* Collapsible Left Sidebar (Claude / ChatGPT style) */}
+      <ChatSidebar
+        isOpen={isSidebarOpen}
+        onToggle={() => setIsSidebarOpen((prev) => !prev)}
+        sessions={sessions}
+        activeSessionId={activeSessionId}
+        onSelectSession={handleSelectSession}
+        onNewSession={handleNewSession}
+        onDeleteSession={handleDeleteSession}
+        onSelectSuggestion={handleSendMessage}
       />
 
-      {/* Main Dual Mode Body */}
-      <main className="flex-1 flex overflow-hidden">
-        {currentTab === 'chat' ? (
-          <div className="flex-1 flex w-full">
-            <ChatSidebar
-              sessions={sessions}
-              activeSessionId={activeSessionId}
-              onSelectSession={handleSelectSession}
-              onNewSession={handleNewSession}
-              onDeleteSession={handleDeleteSession}
-              onSelectSuggestion={handleSendMessage}
-            />
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative">
+        {/* Minimalist Top Action Bar */}
+        <Navbar
+          isSidebarOpen={isSidebarOpen}
+          onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
+          currentTab={currentTab}
+          onTabChange={setCurrentTab}
+          sessionTitle={activeTitle}
+          onRenameSession={handleRenameSession}
+        />
 
+        {/* Workspace Body - Keep both panels mounted to preserve analysis results & scroll state */}
+        <main className="flex-1 flex overflow-hidden relative z-10">
+          <div className={`flex-1 flex overflow-hidden ${currentTab === 'chat' ? '' : 'hidden'}`}>
             <ChatPanel
               messages={messages}
               isStreaming={isStreaming}
@@ -235,14 +290,16 @@ export function App() {
               onSelectSuggestion={handleSendMessage}
             />
           </div>
-        ) : (
-          <InspectorPanel
-            onSelectChunk={setSelectedChunkId}
-          />
-        )}
-      </main>
 
-      {/* Slide-over Citation Drawer */}
+          <div className={`flex-1 flex overflow-hidden ${currentTab === 'inspector' ? '' : 'hidden'}`}>
+            <InspectorPanel
+              onSelectChunk={setSelectedChunkId}
+            />
+          </div>
+        </main>
+      </div>
+
+      {/* Centered Modal Citation Popup */}
       <CitationDrawer
         chunkId={selectedChunkId}
         onClose={() => setSelectedChunkId(null)}
