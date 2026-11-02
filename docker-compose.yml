@@ -1,0 +1,70 @@
+services:
+  # -------------------------------------------------------------
+  # 1. Cơ sở dữ liệu PostgreSQL 16 + pgvector (HNSW Index)
+  # -------------------------------------------------------------
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: lawbot_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lawbot_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgrespassword}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    command: >
+      postgres
+      -c shared_buffers=512MB
+      -c work_mem=64MB
+      -c maintenance_work_mem=128MB
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d lawbot_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # -------------------------------------------------------------
+  # 2. Django Backend & AI Services (Gunicorn + PyTorch + Gemini)
+  # -------------------------------------------------------------
+  web:
+    image: huykosao/lawbot-backend:latest
+    build:
+      context: ./lawbot
+      dockerfile: Dockerfile
+    container_name: lawbot_web
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ./lawbot/.env
+    environment:
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-postgrespassword}@db:5432/lawbot_db
+      - DB_SSL_REQUIRE=false
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    ports:
+      - "8000:8000"
+
+  # -------------------------------------------------------------
+  # 3. Nginx Reverse Proxy & React Frontend SPA
+  # -------------------------------------------------------------
+  nginx:
+    image: huykosao/lawbot-frontend:latest
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: lawbot_nginx
+    restart: unless-stopped
+    depends_on:
+      - web
+    ports:
+      - "80:80"
+
+volumes:
+  postgres_data:
+    name: lawbot_postgres_data
+  hf_cache:
+    name: lawbot_hf_cache
