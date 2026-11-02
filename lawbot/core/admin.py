@@ -12,7 +12,6 @@ from django.urls import reverse
 from django.db import models
 from .models import LegalDocument, Procedure, DocumentChunk
 from .chunking import chunk_legal_document, chunk_procedure
-from .embedding import get_embeddings_batch
 
 
 @admin.register(LegalDocument)
@@ -117,6 +116,7 @@ class LegalDocumentAdmin(admin.ModelAdmin):
 
     @admin.action(description='⚡ Tự động Cắt đoạn (Chunking) & Sinh Vector Embedding')
     def action_chunk_and_embed(self, request, queryset):
+        from .embedding import get_embeddings_batch
         total_created = 0
         for doc in queryset:
             doc.chunks.all().delete()
@@ -222,6 +222,7 @@ class ProcedureAdmin(admin.ModelAdmin):
 
     @admin.action(description='⚡ Tự động Cắt đoạn (Chunking) & Sinh Vector Embedding')
     def action_chunk_and_embed_procedure(self, request, queryset):
+        from .embedding import get_embeddings_batch
         total_created = 0
         for proc in queryset:
             proc.chunks.all().delete()

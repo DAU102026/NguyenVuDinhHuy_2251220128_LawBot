@@ -13,6 +13,8 @@ from pgvector.django import VectorField
 class LegalDocument(models.Model):
     """Văn bản pháp luật (Luật, Nghị định, Thông tư...)"""
 
+    objects = models.Manager()
+
     DOCUMENT_TYPE_CHOICES = [
         ('Luật', 'Luật'),
         ('Nghị định', 'Nghị định'),
@@ -52,6 +54,8 @@ class LegalDocument(models.Model):
 
 class Procedure(models.Model):
     """Thủ tục hành chính (TTHC)"""
+
+    objects = models.Manager()
 
     CATEGORY_CHOICES = [
         ('Hộ tịch', 'Hộ tịch'),
@@ -95,6 +99,8 @@ class DocumentChunk(models.Model):
     Đoạn trích đã cắt (chunk) + embedding vector.
     Dùng cho truy vấn ngữ nghĩa (semantic search) trong RAG pipeline.
     """
+
+    objects = models.Manager()
 
     CHUNK_TYPE_CHOICES = [
         ('law', 'Văn bản luật'),
