@@ -5,6 +5,7 @@ from core.models import DocumentChunk
 
 class ChatSession(models.Model):
     """Phiên trò chuyện của người dùng với LawBot AI."""
+    objects = models.Manager()
     session_id = models.CharField(
         'Mã phiên', max_length=64, unique=True, default=uuid.uuid4, editable=False
     )
@@ -20,11 +21,12 @@ class ChatSession(models.Model):
         ordering = ['-updated_at']
 
     def __str__(self):
-        return f"{self.title} ({self.session_id[:8]})"
+        return f"{self.title} ({str(self.session_id)[:8]})"
 
 
 class ChatMessage(models.Model):
     """Tin nhắn trong phiên trò chuyện (hỗ trợ lưu vết căn cứ pháp lý & truy vấn chuẩn hóa)."""
+    objects = models.Manager()
     SENDER_CHOICES = [
         ('user', 'Người dùng'),
         ('bot', 'LawBot AI'),
@@ -51,4 +53,4 @@ class ChatMessage(models.Model):
         ordering = ['created_at']
 
     def __str__(self):
-        return f"[{self.sender}] {self.content[:50]}..."
+        return f"[{self.sender}] {str(self.content)[:50]}..."
