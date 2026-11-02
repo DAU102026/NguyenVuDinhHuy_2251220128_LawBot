@@ -2,13 +2,11 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Navbar } from './components/Navbar';
 import { ChatSidebar } from './components/ChatSidebar';
 import { ChatPanel } from './components/ChatPanel';
-import { InspectorPanel } from './components/InspectorPanel';
 import { CitationDrawer } from './components/CitationDrawer';
 import type { ChatSession, Message } from './types';
 import { fetchSessions, createNewSession, fetchSessionMessages, deleteSession, streamChat, updateSessionTitle } from './services/api';
 
 export function App() {
-  const [currentTab, setCurrentTab] = useState<'chat' | 'inspector'>('chat');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -273,29 +271,19 @@ export function App() {
         <Navbar
           isSidebarOpen={isSidebarOpen}
           onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
-          currentTab={currentTab}
-          onTabChange={setCurrentTab}
           sessionTitle={activeTitle}
           onRenameSession={handleRenameSession}
         />
 
-        {/* Workspace Body - Keep both panels mounted to preserve analysis results & scroll state */}
+        {/* Workspace Body: Pure Citizen Chat Panel */}
         <main className="flex-1 flex overflow-hidden relative z-10">
-          <div className={`flex-1 flex overflow-hidden ${currentTab === 'chat' ? '' : 'hidden'}`}>
-            <ChatPanel
-              messages={messages}
-              isStreaming={isStreaming}
-              onSendMessage={handleSendMessage}
-              onSelectChunk={setSelectedChunkId}
-              onSelectSuggestion={handleSendMessage}
-            />
-          </div>
-
-          <div className={`flex-1 flex overflow-hidden ${currentTab === 'inspector' ? '' : 'hidden'}`}>
-            <InspectorPanel
-              onSelectChunk={setSelectedChunkId}
-            />
-          </div>
+          <ChatPanel
+            messages={messages}
+            isStreaming={isStreaming}
+            onSendMessage={handleSendMessage}
+            onSelectChunk={setSelectedChunkId}
+            onSelectSuggestion={handleSendMessage}
+          />
         </main>
       </div>
 
