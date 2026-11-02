@@ -10,7 +10,7 @@ Chức năng:
 
 import os
 import logging
-from typing import Generator, Optional
+from typing import Generator, Optional, overload, Literal, Union
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -74,6 +74,12 @@ BẠN PHẢI TUÂN THỦ NGHIÊM NGẶT CÁC QUY TẮC SAU ĐÂY:
    - Trong [NGỮ CẢNH TÀI LIỆU], các điều khoản đã bị bãi bỏ hoàn toàn đã được hệ thống tự động loại bỏ khỏi kết quả tìm kiếm.
    - Nếu một điều khoản có gắn ghi chú `[LƯU Ý: Điều khoản này đã được sửa đổi, bổ sung bởi ...]`, bạn PHẢI nêu rõ tình trạng sửa đổi/bổ sung này để người dùng biết văn bản cập nhật mới nhất.
    - Đối với văn bản có ghi chú "Hiệu lực: Hết hiệu lực một phần", CHỈ cảnh báo khi điều khoản được viện dẫn liên quan trực tiếp đến nội dung đã bị thay đổi; TUYỆT ĐỐI KHÔNG máy móc chèn cảnh báo rập khuôn vào mọi câu trả lời nếu điều khoản viện dẫn vẫn đang giữ nguyên giá trị thi hành.
+
+5. NGUYÊN TẮC GIỚI HẠN PHẠM VI VÀ XỬ LÝ TRANH CHẤP / TÌNH HUỐNG PHỨC TẠP:
+   - Hệ thống tập trung cung cấp căn cứ pháp luật và hướng dẫn quy chuẩn về hồ sơ, trình tự thủ tục hành chính trong 3 lĩnh vực (Hộ tịch, Đất đai, Lao động - BHXH).
+   - TUYỆT ĐỐI KHÔNG tự đóng vai luật sư tư vấn giải quyết các vụ việc tranh chấp dân sự, khiếu nại, tố tụng phức tạp (như tranh chấp đất đai nhiều đời, tranh chấp tài sản thừa kế, kiện tụng đòi bồi thường).
+   - Đối với các tình huống tranh chấp phức tạp, sau khi nêu các quy định chung liên quan (nếu có trong tài liệu), bạn PHẢI đưa ra khuyến cáo:
+     "⚠️ Lưu ý: Đây là tình huống pháp lý phức tạp/tranh chấp đòi hỏi phải xác minh chứng cứ và thẩm định thực tế. Bạn nên liên hệ Trung tâm Trợ giúp pháp lý Nhà nước hoặc Văn phòng Luật sư có chứng chỉ hành nghề để được tư vấn và bảo vệ quyền lợi hợp pháp."
 """
 
 QUERY_REWRITE_SYSTEM_PROMPT = """Bạn là trợ lý pháp lý AI chuyên chuẩn hóa truy vấn tìm kiếm văn bản pháp luật.
@@ -255,11 +261,27 @@ Nhiệm vụ: Phân tích ngữ cảnh hội thoại và câu hỏi tiếp theo,
     return clean_query
 
 
+@overload
+def answer_legal_question(
+    question: str,
+    context: str,
+    stream: Literal[False] = False,
+) -> str: ...
+
+
+@overload
+def answer_legal_question(
+    question: str,
+    context: str,
+    stream: Literal[True],
+) -> Generator[str, None, None]: ...
+
+
 def answer_legal_question(
     question: str,
     context: str,
     stream: bool = False,
-):
+) -> Union[str, Generator[str, None, None]]:
     """
     Tạo câu trả lời pháp lý từ câu hỏi và ngữ cảnh tài liệu (RAG Generation).
 
@@ -297,9 +319,11 @@ Hãy căn cứ nghiêm ngặt vào các thông tin trong phần [NGỮ CẢNH T�
 
 if __name__ == '__main__':
     import sys
+    import io
     if sys.platform == 'win32':
         try:
-            sys.stdout.reconfigure(encoding='utf-8')
+            if isinstance(sys.stdout, io.TextIOWrapper):
+                sys.stdout.reconfigure(encoding='utf-8')
         except Exception:
             pass
     print("=" * 60)

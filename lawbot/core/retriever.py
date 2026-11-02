@@ -10,6 +10,7 @@ Quy trình:
 """
 
 import logging
+from typing import Optional
 from django.db.models import Q
 from pgvector.django import CosineDistance
 from core.models import DocumentChunk
@@ -21,8 +22,8 @@ logger = logging.getLogger(__name__)
 def retrieve_chunks(
     question: str,
     top_k: int = 10,
-    chunk_type: str = None,
-    category: str = None,
+    chunk_type: Optional[str] = None,
+    category: Optional[str] = None,
 ) -> list[DocumentChunk]:
     """
     Tìm Top-K chunks liên quan nhất với câu hỏi.
@@ -69,7 +70,7 @@ def retrieve_chunks(
 def retrieve_with_scores(
     question: str,
     top_k: int = 10,
-    chunk_type: str = None,
+    chunk_type: Optional[str] = None,
 ) -> list[tuple[DocumentChunk, float]]:
     """
     Tìm Top-K chunks + kèm điểm tương đồng (similarity score).
@@ -153,8 +154,8 @@ def retrieve_and_rerank(
     question: str,
     initial_top_k: int = 15,
     final_top_n: int = 5,
-    chunk_type: str = None,
-    category: str = None,
+    chunk_type: Optional[str] = None,
+    category: Optional[str] = None,
     enrich_references: bool = True,
     max_extra_refs: int = 4,
 ) -> list[tuple[DocumentChunk, float]]:
