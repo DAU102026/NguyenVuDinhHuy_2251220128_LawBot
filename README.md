@@ -115,34 +115,47 @@ pip install -r requirements.txt
 ### Bước 4: Cấu hình Biến môi trường
 Tạo file `.env` từ `.env.example`:
 ```bash
-cp .env.example .env
+cp lawbot/.env.example lawbot/.env
 ```
 Điền các giá trị thực tế vào file `.env`:
 ```env
-DEBUG=True
-SECRET_KEY=your-django-secret-key-here
-DATABASE_URL=postgresql://postgres:[PASSWORD]@[HOST]:[PORT]/postgres
+DEBUG=False
+DJANGO_SECRET_KEY=your-generated-secret-key
+DATABASE_URL=postgresql://postgres:postgrespassword@127.0.0.1:5432/lawbot_db
 GEMINI_API_KEY=your-gemini-api-key-here
+GEMINI_MODEL=gemini-3.5-flash-lite
+ALLOWED_HOSTS=localhost,127.0.0.1
 ```
 
-### Bước 5: Chạy Database Migration & Khởi động Server
+### Bước 5: Chạy bằng Docker Compose (Khuyến nghị)
+Hệ thống hỗ trợ đóng gói đầy đủ (PostgreSQL 16 + pgvector, Django Backend, React Frontend + Nginx):
 ```bash
-python manage.py migrate
-python manage.py runserver
+docker compose up -d --build
 ```
-Truy cập giao diện tại: `http://127.0.0.1:8000/`
+- Frontend: `http://localhost/`
+- Django Admin: `http://localhost/admin/`
+
+### Bước 6: Nạp dữ liệu ban đầu (Local Dev hoặc trong container)
+```bash
+cd lawbot
+python manage.py migrate
+python manage.py import_procedures
+python manage.py update_cross_references
+```
 
 ---
 
 ## 📊 5. Dữ liệu & Đánh giá Thử nghiệm (Benchmark)
 
-Hệ thống được kiểm thử kỹ lưỡng qua các kịch bản thực tế:
-- **Câu hỏi đơn lĩnh vực:** Mức phạt vi phạm nồng độ cồn, thủ tục đăng ký kết hôn, sang tên sổ đỏ...
-- **Câu hỏi đa lĩnh vực (Multi-domain):** Chấm dứt hợp đồng lao động đồng thời rút BHXH một lần và đăng ký trợ cấp thất nghiệp.
+> [!NOTE]
+> **Bộ dữ liệu thử nghiệm:** Dataset ALQAC tải từ HuggingFace, không đưa vào repo.
+
+Hệ thống được kiểm thử kỹ lưỡng qua các kịch bản thực tế trong 3 lĩnh vực phân công (Hộ tịch, Đất đai, Lao động - BHXH):
 - **Thời gian xử lý trung bình:**
-  - Bi-Encoder Vector Search: ~200 - 350ms
-  - Re-ranking (Dynamic Batching & Truncation): ~1.5 - 2.5s
-  - First Token Streaming (TTFT): < 3s
+  - Bi-Encoder Vector Search (BGE-M3): ~150 - 300ms
+  - Re-ranking (bge-reranker-v2-m3): ~1.2 - 2.0s
+  - First Token Streaming (TTFT): < 2.5s
+
 
 ---
 
