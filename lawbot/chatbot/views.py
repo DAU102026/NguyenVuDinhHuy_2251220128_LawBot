@@ -1,3 +1,4 @@
+import os
 import time
 import json
 import logging
@@ -683,7 +684,7 @@ def chat_stream_api(request):
                     'source_title': chunk.legal_document.title if is_law else chunk.procedure.name,
                     'source_number': chunk.legal_document.document_number if is_law else '',
                     'category': chunk.procedure.category if not is_law else (chunk.legal_document.document_type or 'Luật'),
-                    'snippet': chunk.content[:220] + ('...' if len(chunk.content) > 220 else ''),
+                    'snippet': str(chunk.content)[:220] + ('...' if len(str(chunk.content)) > 220 else ''),
                     'is_cross_reference': False,
                 })
 
@@ -811,3 +812,4 @@ Hãy căn cứ nghiêm ngặt vào các thông tin trong phần [NGỮ CẢNH T�
     response['Cache-Control'] = 'no-cache'
     response['X-Accel-Buffering'] = 'no'
     return response
+

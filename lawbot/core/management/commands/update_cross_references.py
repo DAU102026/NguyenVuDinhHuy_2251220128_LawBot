@@ -13,7 +13,8 @@ Sử dụng:
 
 import time
 import sys
-if hasattr(sys.stdout, 'reconfigure'):
+import io
+if isinstance(sys.stdout, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding='utf-8')
 from collections import Counter
 from django.core.management.base import BaseCommand

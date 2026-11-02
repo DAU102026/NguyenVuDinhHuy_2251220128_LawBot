@@ -21,8 +21,8 @@ except ImportError:
 def normalize_text(text: str) -> str:
     """Chuẩn hóa Unicode NFC + dọn khoảng trắng thừa."""
     text = unicodedata.normalize('NFC', text)
-    # Loại BOM và ký tự lạ
-    text = text.replace('\ufeff', '').replace('\u200b', '')
+    # Loại BOM, null bytes và ký tự lạ
+    text = text.replace('\ufeff', '').replace('\u200b', '').replace('\x00', '')
     # Gộp nhiều dòng trống liên tiếp
     text = re.sub(r'\n{3,}', '\n\n', text)
     return text.strip()

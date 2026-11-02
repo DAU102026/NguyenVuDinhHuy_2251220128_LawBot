@@ -63,3 +63,17 @@ benchmark/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# ============================================================
+# Temporary & Backup files
+# ============================================================
+*.bkp
+*.dtmp
+
+# ============================================================
+# IDE & Linter configs (pyrefly / pyright)
+# ============================================================
+/pyproject.toml
+/lawbot/pyproject.toml
+pyrefly.toml
+pyrightconfig.json

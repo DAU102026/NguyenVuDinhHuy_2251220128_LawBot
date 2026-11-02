@@ -13,7 +13,9 @@ import json
 import django
 
 if __name__ == '__main__':
-    sys.stdout.reconfigure(encoding='utf-8')
+    import io
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding='utf-8')
     current_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.dirname(current_dir)
     if project_root not in sys.path:

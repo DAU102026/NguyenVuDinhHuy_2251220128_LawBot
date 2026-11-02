@@ -1,6 +1,8 @@
 # Django Core & REST API
 Django>=5.2,<6.0
 djangorestframework>=3.15.0
+gunicorn>=22.0.0
+whitenoise>=6.6.0
 
 # Database & Supabase PostgreSQL (pgvector)
 psycopg2-binary>=2.9.9

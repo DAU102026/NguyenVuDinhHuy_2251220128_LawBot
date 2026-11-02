@@ -9,7 +9,6 @@ from django.contrib import admin
 from django.utils.html import format_html
 from django.urls import reverse
 from django.db import models
-import json
 from chatbot.models import ChatSession, ChatMessage
 
 
@@ -22,30 +21,31 @@ class ChatMessageInline(admin.TabularInline):
     can_delete = True
     show_change_link = True
 
+    @admin.display(description='Bên gửi')
     def sender_badge(self, obj):
-        if obj.sender == 'user':
+        if str(obj.sender) == 'user':
             return format_html('<span style="background:#3b82f6; color:#fff; padding:2px 8px; border-radius:10px; font-weight:600; font-size:11px;">👤 Người dân</span>')
         return format_html('<span style="background:#8b5cf6; color:#fff; padding:2px 8px; border-radius:10px; font-weight:600; font-size:11px;">🤖 LawBot</span>')
-    sender_badge.short_description = 'Bên gửi'
 
+    @admin.display(description='Nội dung tin nhắn')
     def short_content(self, obj):
-        text = obj.content or ""
+        text = str(obj.content or "")
         return (text[:100] + '...') if len(text) > 100 else text
-    short_content.short_description = 'Nội dung tin nhắn'
 
+    @admin.display(description='Query đã chuẩn hóa')
     def rewritten_preview(self, obj):
         if obj.rewritten_query:
-            return format_html(f'<span style="color:#059669; font-style:italic;">"{obj.rewritten_query[:60]}..."</span>')
+            query_str = str(obj.rewritten_query)
+            return format_html(f'<span style="color:#059669; font-style:italic;">"{query_str[:60]}..."</span>')
         return "—"
-    rewritten_preview.short_description = 'Query đã chuẩn hóa'
 
+    @admin.display(description='Độ trễ')
     def timing_preview(self, obj):
         timing = obj.timing or {}
         if not timing:
             return "—"
         total = timing.get('total_ms', 0)
         return format_html(f'<span style="font-weight:600; color:#d97706;">⚡ {total} ms</span>')
-    timing_preview.short_description = 'Độ trễ'
 
 
 @admin.register(ChatSession)
@@ -60,17 +60,18 @@ class ChatSessionAdmin(admin.ModelAdmin):
     def get_queryset(self, request):
         return super().get_queryset(request).annotate(msg_count=models.Count('messages'))
 
+    @admin.display(description='Mã phiên (UUID)')
     def session_id_short(self, obj):
-        return format_html(f'<code>{obj.session_id[:12]}...</code>')
-    session_id_short.short_description = 'Mã phiên (UUID)'
+        session_id_str = str(obj.session_id)
+        return format_html(f'<code>{session_id_str[:12]}...</code>')
 
+    @admin.display(description='Số lượng tin nhắn')
     def message_count_badge(self, obj):
         count = getattr(obj, 'msg_count', 0)
         return format_html(
             f'<span style="background:#e0e7ff; color:#3730a3; padding:2px 8px; border-radius:10px; font-weight:bold; font-size:11px;">'
             f'{count} tin nhắn</span>'
         )
-    message_count_badge.short_description = 'Số lượng tin nhắn'
 
 
 @admin.register(ChatMessage)
@@ -118,28 +119,30 @@ class ChatMessageAdmin(admin.ModelAdmin):
         }),
     )
 
+    @admin.display(description='Phiên trò chuyện')
     def session_link(self, obj):
         url = reverse('admin:chatbot_chatsession_change', args=[obj.session.id])
-        return format_html(f'<a href="{url}" style="font-weight:600; color:#2563eb;">💬 {obj.session.title[:30]}</a>')
-    session_link.short_description = 'Phiên trò chuyện'
+        session_title = str(obj.session.title)
+        return format_html(f'<a href="{url}" style="font-weight:600; color:#2563eb;">💬 {session_title[:30]}</a>')
 
+    @admin.display(description='Người gửi')
     def sender_badge(self, obj):
-        if obj.sender == 'user':
+        if str(obj.sender) == 'user':
             return format_html('<span style="background:#3b82f6; color:#fff; padding:2px 8px; border-radius:10px; font-weight:600; font-size:11px;">👤 Người dân</span>')
         return format_html('<span style="background:#8b5cf6; color:#fff; padding:2px 8px; border-radius:10px; font-weight:600; font-size:11px;">🤖 LawBot</span>')
-    sender_badge.short_description = 'Người gửi'
 
+    @admin.display(description='Nội dung tóm tắt')
     def short_content(self, obj):
-        text = obj.content or ""
+        text = str(obj.content or "")
         return (text[:80] + '...') if len(text) > 80 else text
-    short_content.short_description = 'Nội dung tóm tắt'
 
+    @admin.display(description='Query Rewriter')
     def rewritten_badge(self, obj):
         if obj.rewritten_query:
             return format_html('<span style="background:#d1fae5; color:#065f46; padding:2px 6px; border-radius:8px; font-size:11px; font-weight:600;">✔ Đã chuẩn hóa</span>')
         return "—"
-    rewritten_badge.short_description = 'Query Rewriter'
 
+    @admin.display(description='Thời gian xử lý')
     def timing_summary(self, obj):
         timing = obj.timing or {}
         if not timing:
@@ -150,8 +153,8 @@ class ChatMessageAdmin(admin.ModelAdmin):
             f'<span style="background:#fef3c7; color:#92400e; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:600;">'
             f'⚡ Tổng: {total} ms (Rerank: {rerank} ms)</span>'
         )
-    timing_summary.short_description = 'Thời gian xử lý'
 
+    @admin.display(description='Căn cứ pháp lý')
     def sources_count_badge(self, obj):
         sources = obj.sources or []
         count = len(sources)
@@ -161,16 +164,16 @@ class ChatMessageAdmin(admin.ModelAdmin):
                 f'📚 {count} Căn cứ</span>'
             )
         return "—"
-    sources_count_badge.short_description = 'Căn cứ pháp lý'
 
+    @admin.display(description='Phản hồi (Feedback)')
     def rating_badge(self, obj):
         if obj.rating == 1:
             return format_html('<span style="background:#dcfce7; color:#15803d; padding:2px 8px; border-radius:10px; font-weight:bold; font-size:11px;">👍 Hữu ích</span>')
         elif obj.rating == -1:
             return format_html('<span style="background:#fee2e2; color:#b91c1c; padding:2px 8px; border-radius:10px; font-weight:bold; font-size:11px;">👎 Chưa chuẩn</span>')
         return format_html('<span style="color:#94a3b8; font-size:11px;">Chưa đánh giá</span>')
-    rating_badge.short_description = 'Phản hồi (Feedback)'
 
+    @admin.display(description='Chi tiết căn cứ pháp lý')
     def formatted_sources(self, obj):
         sources = obj.sources or []
         if not sources:
@@ -190,8 +193,8 @@ class ChatMessageAdmin(admin.ModelAdmin):
             '''
         html += '</div>'
         return format_html(html)
-    formatted_sources.short_description = 'Chi tiết căn cứ pháp lý'
 
+    @admin.display(description='Phân rã độ trễ (Latency Breakdown)')
     def formatted_timing(self, obj):
         timing = obj.timing or {}
         if not timing:
@@ -231,4 +234,3 @@ class ChatMessageAdmin(admin.ModelAdmin):
         </table>
         '''
         return format_html(html)
-    formatted_timing.short_description = 'Phân rã độ trễ (Latency Breakdown)'
