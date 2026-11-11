@@ -7,7 +7,6 @@ Nhóm API Quản trị viên & Thực nghiệm (APIs 3, 14-24)
 """
 
 import os
-import re
 import secrets
 import time
 import json
@@ -33,7 +32,8 @@ from core.models import LegalDocument, Procedure, ProcedureStep, ProcedureDocume
 from core.retriever import retrieve_chunks, retrieve_with_scores, format_context_for_llm
 from core.reranker import rerank
 from core.cross_reference import extract_cross_references, resolve_cross_reference_chunks, filter_valid_references
-from core.llm import rewrite_query_for_legal_search, rewrite_and_classify_query, ask_gemini_stream, LEGAL_SYSTEM_PROMPT, clean_legal_markdown
+from core.llm import rewrite_query_for_legal_search, rewrite_and_classify_query, ask_gemini_stream, LEGAL_SYSTEM_PROMPT, LLM_UNAVAILABLE_MESSAGE, clean_legal_markdown
+from core.citation_matching import extract_used_sources
 from core.intent import detect_smalltalk, _REPLIES
 from chatbot.models import ChatSession, ChatMessage, Citation, Feedback
 
@@ -614,6 +614,7 @@ Hãy căn cứ nghiêm ngặt vào các thông tin trong phần [NGỮ CẢNH T�
 
         full_answer_parts = []
         t3_start = time.time()
+        llm_error = False
 
         try:
             stream_gen = ask_gemini_stream(
@@ -626,50 +627,32 @@ Hãy căn cứ nghiêm ngặt vào các thông tin trong phần [NGỮ CẢNH T�
                     full_answer_parts.append(chunk_text)
                     yield sse_event('token', {'text': chunk_text})
         except Exception as e:
-            err_msg = f"\n[Lỗi kết nối Gemini: {e}]"
-            full_answer_parts.append(err_msg)
-            yield sse_event('token', {'text': err_msg})
+            # Không nối thông báo lỗi vào phần đã stream; giao diện thay toàn bộ nội dung bằng thông báo chuẩn
+            logger.error("Gemini không trả lời được: %s", e)
+            llm_error = True
 
         llm_duration = round((time.time() - t3_start) * 1000, 1)
         total_duration = round((time.time() - start_time) * 1000, 1)
-        full_answer = clean_legal_markdown("".join(full_answer_parts))
 
-        # C2 & C3: Trích xuất used_sources và áp dụng quy tắc chống thiếu căn cứ
-        raw_matches = re.findall(r'\[(\d+)\]', full_answer)
-        num_sources = len(sources_payload)
-        used_indices = sorted(list(set(int(m) for m in raw_matches if 1 <= int(m) <= num_sources)))
-
-        if not used_indices and num_sources > 0:
-            # Bước A: Quét tên Điều luật (ví dụ: Điều 14, Điều 71) xuất hiện trong full_answer khớp với chunk.article_ref
-            matched_by_ref = []
-            for idx, src in enumerate(sources_payload, 1):
-                ref = src.get('article_ref') or src.get('reference') or ''
-                m_art = re.search(r'Điều\s+(\d+[a-zA-Z]?)', ref, re.IGNORECASE)
-                if m_art:
-                    art_num = m_art.group(1)
-                    if re.search(rf'\bĐiều\s+{re.escape(art_num)}\b', full_answer, re.IGNORECASE):
-                        matched_by_ref.append(idx)
-                elif ref:
-                    clean_ref = ref.strip().lower()
-                    if len(clean_ref) >= 6 and clean_ref in full_answer.lower():
-                        matched_by_ref.append(idx)
-
-            if matched_by_ref:
-                used_indices = sorted(list(set(matched_by_ref)))
-                logger.info(
-                    "citation_marker_fallback: Khớp nguồn %s dựa trên tên Điều luật xuất hiện trong nội dung câu trả lời.",
-                    used_indices
-                )
-            else:
-                # Bước B: Nếu vẫn không khớp tên Điều, chỉ fallback về duy nhất Top-1 chunk có điểm Reranker cao nhất
-                used_indices = list(range(1, min(1, num_sources) + 1))
-                logger.warning(
-                    "citation_marker_missing: Không tìm thấy ký hiệu [n] hoặc tên Điều luật trong câu trả lời. Fallback về Top-1 nguồn tối ưu: %s",
-                    used_indices
-                )
+        if llm_error:
+            full_answer = LLM_UNAVAILABLE_MESSAGE
+            used_matches = {}
+        else:
+            full_answer = clean_legal_markdown("".join(full_answer_parts))
+            # Lọc trích dẫn thực tế: [n] -> marker; thiếu [n] -> đối chiếu số Điều/Khoản -> article_match.
+            # Không đối chiếu được thì không gán căn cứ (không lấy nguồn điểm cao nhất thay thế).
+            used_matches = extract_used_sources(
+                full_answer,
+                [src.get('article_ref') or src.get('reference') or '' for src in sources_payload],
+            )
+            if not used_matches:
+                logger.info("citation_unresolved: Chưa xác định được căn cứ cho câu trả lời (message của phiên %s).", session.session_id)
+            elif 'article_match' in used_matches.values():
+                logger.info("citation_article_match: Khớp nguồn %s theo số Điều/Khoản.", sorted(used_matches))
+        used_indices = sorted(used_matches)
 
         # C4: Lưu vào ChatMessage.sources chỉ các nguồn đã dùng
-        used_sources_payload = [src for idx, src in enumerate(sources_payload, 1) if idx in used_indices]
+        used_sources_payload = [src for idx, src in enumerate(sources_payload, 1) if idx in used_matches]
 
         # 8. Lưu Message và tạo bản ghi CITATION đúng Sơ đồ ERD Hình 3.3
         try:
@@ -688,28 +671,32 @@ Hãy căn cứ nghiêm ngặt vào các thông tin trong phần [NGỮ CẢNH T�
                 rewritten_query=rewritten_query,
                 sources=used_sources_payload,
                 confidence_score=confidence_score,
-                is_unanswered=False,
-                is_resolved=True,
+                # Gemini lỗi: câu hỏi chưa được trả lời, đưa vào danh sách cho quản trị viên xem lại
+                is_unanswered=llm_error,
+                is_resolved=not llm_error,
                 timing={
                     'total_ms': total_duration,
                     'rewrite_ms': rw_duration,
                     'retriever_ms': t1_duration,
                     'reranker_ms': t2_duration,
                     'llm_ms': llm_duration,
+                    **({'llm_error': True} if llm_error else {}),
                 },
                 intent='legal',
             )
 
-            # Lưu vào bảng CITATION chỉ cho các nguồn đã dùng
-            used_chunk_ids = {src['id'] for src in used_sources_payload}
-            for c_obj, r_score in early_rerank:
-                if c_obj.id in used_chunk_ids:
-                    Citation.objects.create(
-                        message=bot_msg,
-                        chunk=c_obj,
-                        article_reference=c_obj.reference or '',
-                        relevance_score=float(r_score),
-                    )
+            # Lưu vào bảng CITATION chỉ cho các nguồn đã dùng (kể cả nguồn tham chiếu chéo)
+            rerank_scores = {c_obj.id: float(r_score) for c_obj, r_score in early_rerank}
+            for idx, src in enumerate(sources_payload, 1):
+                if idx not in used_matches:
+                    continue
+                Citation.objects.create(
+                    message=bot_msg,
+                    chunk_id=src['id'],
+                    article_reference=src.get('reference') or '',
+                    relevance_score=rerank_scores.get(src['id'], 0.0),
+                    match_type=used_matches[idx],
+                )
 
             if is_new_session:
                 session.title = user_query[:40] + ('...' if len(user_query) > 40 else '')
@@ -722,8 +709,11 @@ Hãy căn cứ nghiêm ngặt vào các thông tin trong phần [NGỮ CẢNH T�
         yield sse_event('done', {
             'message_id': msg_id,
             'session_id': str(session.session_id),
+            'intent': 'legal',
             'confidence_score': confidence_score,
             'used_sources': used_indices,
+            'llm_error': llm_error,
+            **({'answer': full_answer} if llm_error else {}),
             'timing': {
                 'total_ms': total_duration,
                 'llm_ms': llm_duration,
@@ -1673,7 +1663,7 @@ def admin_system_stats_api(request):
             },
             'models_config': {
                 'primary': getattr(settings, 'GEMINI_PRIMARY_MODEL', 'gemini-3.5-flash-lite'),
-                'fallbacks': getattr(settings, 'GEMINI_FALLBACK_MODELS', ['gemini-3.8-flash', 'gemini-2.5-flash']),
+                'fallbacks': getattr(settings, 'GEMINI_FALLBACK_MODELS', ['gemini-3.8-flash', 'gemini-3.1-flash-lite']),
                 'rag_threshold': getattr(settings, 'RAG_CONFIDENCE_THRESHOLD', 0.20),
             }
         }

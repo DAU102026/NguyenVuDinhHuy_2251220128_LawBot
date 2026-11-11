@@ -240,6 +240,20 @@ export function App() {
             setMessages((prev) =>
               prev.map((m) => {
                 if (m.id !== tempBotId) return m;
+                if (data.llm_error) {
+                  // Gemini lỗi: bỏ phần chữ đã stream dở, chỉ hiện thông báo chuẩn và không gắn căn cứ
+                  return {
+                    ...m,
+                    id: data.message_id || m.id,
+                    isStreaming: false,
+                    content: data.answer || m.content,
+                    sources: [],
+                    used_sources: [],
+                    is_unanswered: true,
+                    intent: data.intent,
+                    timing: { ...data.timing, llm_error: true },
+                  };
+                }
                 let finalSources = data.sources !== undefined ? data.sources : m.sources;
                 if (data.used_sources && Array.isArray(data.used_sources)) {
                   finalSources = (finalSources || []).filter((src, idx) =>
@@ -252,6 +266,7 @@ export function App() {
                   isStreaming: false,
                   sources: finalSources,
                   used_sources: data.used_sources,
+                  is_unanswered: data.is_refused ? true : m.is_unanswered,
                   intent: data.intent,
                   timing: data.timing,
                   grounding: data.grounding,

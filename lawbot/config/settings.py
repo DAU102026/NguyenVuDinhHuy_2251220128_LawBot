@@ -198,5 +198,5 @@ CITATION_DISPLAY_MAX = int(os.getenv('CITATION_DISPLAY_MAX', '5'))
 # Gemini LLM Models & Fallback Chain (Bảng 4.1 & Hình 4.1)
 # ========================================================
 GEMINI_PRIMARY_MODEL = os.getenv('GEMINI_PRIMARY_MODEL', os.getenv('GEMINI_MODEL', 'gemini-3.5-flash-lite'))
-fallback_models_raw = os.getenv('GEMINI_FALLBACK_MODELS', 'gemini-3.8-flash,gemini-2.5-flash')
+fallback_models_raw = os.getenv('GEMINI_FALLBACK_MODELS', 'gemini-3.8-flash,gemini-3.1-flash-lite')
 GEMINI_FALLBACK_MODELS = [m.strip() for m in fallback_models_raw.split(',') if m.strip()]

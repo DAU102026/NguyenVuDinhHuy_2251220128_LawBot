@@ -212,11 +212,11 @@ class ChatbotStreamIntegrationTests(TestCase):
     @patch('chatbot.views.ask_gemini_stream')
     @patch('chatbot.views.rerank')
     @patch('chatbot.views.retrieve_with_scores')
-    def test_legal_citation_missing_marker_fallback(self, mock_retrieve, mock_rerank, mock_gemini):
+    def test_legal_citation_unresolved_without_marker_or_article(self, mock_retrieve, mock_rerank, mock_gemini):
         """
-        Quy tắc chống thiếu căn cứ (C3): LLM quên trích dẫn marker [n] và không nêu tên Điều:
-        - Tự động fallback về duy nhất Top-1 nguồn có điểm Reranker cao nhất để tránh kéo theo chunk dư thừa.
-        - Ghi log cảnh báo citation_marker_missing.
+        Mục 3.6: LLM không gắn [n] và không nêu số Điều nào:
+        - Không gán căn cứ (không lấy nguồn có điểm Reranker cao nhất thay thế).
+        - Không tạo dòng CITATION; câu trả lời vẫn được lưu bình thường (không phải từ chối).
         """
         doc = LegalDocument.objects.create(
             document_number='02/2024/QH15',
@@ -234,7 +234,7 @@ class ChatbotStreamIntegrationTests(TestCase):
             "Người lao động nghỉ việc được hưởng trợ cấp theo quy định của pháp luật."
         ])
 
-        with self.assertLogs('chatbot.views', level='WARNING') as cm:
+        with self.assertLogs('chatbot.views', level='INFO') as cm:
             response = self.client.post(
                 '/api/chat/stream/',
                 data=json.dumps({'q': 'Nghỉ việc hưởng chế độ gì'}),
@@ -244,9 +244,16 @@ class ChatbotStreamIntegrationTests(TestCase):
             content = b''.join(response.streaming_content).decode('utf-8')
             events = parse_sse_events(content)
 
-            done_data = next(d for t, d in events if t == 'done')
-            self.assertEqual(done_data.get('used_sources'), [1])
-            self.assertTrue(any('citation_marker_missing' in msg for msg in cm.output))
+        done_data = next(d for t, d in events if t == 'done')
+        self.assertEqual(done_data.get('used_sources'), [])
+        self.assertEqual(done_data.get('intent'), 'legal')
+        self.assertFalse(done_data.get('llm_error'))
+        self.assertTrue(any('citation_unresolved' in msg for msg in cm.output))
+
+        bot_msg = ChatSession.objects.get(session_id=done_data['session_id']).messages.get(role='assistant')
+        self.assertEqual(bot_msg.sources, [])
+        self.assertFalse(bot_msg.is_unanswered)
+        self.assertFalse(Citation.objects.filter(message=bot_msg).exists())
 
     @patch('chatbot.views.ask_gemini_stream')
     @patch('chatbot.views.rerank')
@@ -283,6 +290,64 @@ class ChatbotStreamIntegrationTests(TestCase):
 
         done_data = next(d for t, d in events if t == 'done')
         self.assertEqual(done_data.get('used_sources'), [1, 3])
+
+        bot_msg = ChatSession.objects.get(session_id=done_data['session_id']).messages.get(role='assistant')
+        rows = list(Citation.objects.filter(message=bot_msg).values_list('chunk_id', 'match_type'))
+        self.assertCountEqual(rows, [(c1.id, 'article_match'), (c3.id, 'article_match')])
+
+    @patch('chatbot.views.ask_gemini_stream')
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_citation_rows_from_markers_have_marker_type(self, mock_retrieve, mock_rerank, mock_gemini):
+        doc = LegalDocument.objects.create(document_number='05/2024/QH15', title='Luật X', document_type='Luật', status='active')
+        c1 = DocumentChunk.objects.create(legal_document=doc, reference='Điều 1', content='A')
+        c2 = DocumentChunk.objects.create(legal_document=doc, reference='Điều 2', content='B')
+        mock_retrieve.return_value = [(c1, 0.8), (c2, 0.7)]
+        mock_rerank.return_value = [(c1, 0.9), (c2, 0.85)]
+        mock_gemini.return_value = iter(["Câu trả lời dựa trên [2]."])
+
+        response = self.client.post('/api/chat/stream/', data=json.dumps({'q': 'hỏi luật X'}), content_type='application/json')
+        events = parse_sse_events(b''.join(response.streaming_content).decode('utf-8'))
+        done_data = next(d for t, d in events if t == 'done')
+        self.assertEqual(done_data['used_sources'], [2])
+        rows = list(Citation.objects.filter(message_id=done_data['message_id']).values_list('chunk_id', 'match_type', 'relevance_score'))
+        self.assertEqual(rows, [(c2.id, 'marker', 0.85)])
+
+    @patch('chatbot.views.ask_gemini_stream')
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_gemini_failure_mid_stream(self, mock_retrieve, mock_rerank, mock_gemini):
+        """
+        Gemini bị ngắt sau khi đã stream một phần:
+        - done.llm_error = True, done.answer là thông báo chuẩn; không có căn cứ, không có dòng CITATION.
+        - Tin nhắn lưu đúng thông báo chuẩn (không dính phần chữ dở), is_unanswered = True.
+        """
+        from core.llm import GeminiUnavailableError, LLM_UNAVAILABLE_MESSAGE
+        doc = LegalDocument.objects.create(document_number='06/2024/QH15', title='Luật Y', document_type='Luật', status='active')
+        c1 = DocumentChunk.objects.create(legal_document=doc, reference='Điều 3', content='A')
+        mock_retrieve.return_value = [(c1, 0.8)]
+        mock_rerank.return_value = [(c1, 0.9)]
+
+        def broken_stream(**kwargs):
+            yield "Theo Điều 3 [1], người dân"
+            raise GeminiUnavailableError("503")
+        mock_gemini.side_effect = broken_stream
+
+        response = self.client.post('/api/chat/stream/', data=json.dumps({'q': 'hỏi luật Y'}), content_type='application/json')
+        events = parse_sse_events(b''.join(response.streaming_content).decode('utf-8'))
+        done_data = next(d for t, d in events if t == 'done')
+        self.assertTrue(done_data['llm_error'])
+        self.assertEqual(done_data['answer'], LLM_UNAVAILABLE_MESSAGE)
+        self.assertEqual(done_data['used_sources'], [])
+        self.assertFalse(any('Lỗi kết nối' in d.get('text', '') for t, d in events if t == 'token'))
+
+        bot_msg = ChatMessage.objects.get(id=done_data['message_id'])
+        self.assertEqual(bot_msg.content, LLM_UNAVAILABLE_MESSAGE)
+        self.assertTrue(bot_msg.is_unanswered)
+        self.assertFalse(bot_msg.is_resolved)
+        self.assertEqual(bot_msg.sources, [])
+        self.assertTrue(bot_msg.timing.get('llm_error'))
+        self.assertFalse(Citation.objects.filter(message=bot_msg).exists())
 
     @patch('chatbot.views.ask_gemini_stream')
     @patch('chatbot.views.rerank')

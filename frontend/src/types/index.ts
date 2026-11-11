@@ -37,6 +37,7 @@ export interface TimingBreakdown {
   reranker_ms: number;
   llm_ms: number;
   cross_ref_ms?: number;
+  llm_error?: boolean;
 }
 
 export interface Message {

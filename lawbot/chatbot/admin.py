@@ -63,7 +63,7 @@ class CitationInline(admin.TabularInline):
     """Căn cứ trích dẫn của tin nhắn."""
     model = Citation
     extra = 0
-    readonly_fields = ('chunk', 'article_reference', 'relevance_score', 'created_at')
+    readonly_fields = ('chunk', 'article_reference', 'relevance_score', 'match_type', 'created_at')
     can_delete = False
 
 
@@ -252,9 +252,9 @@ class ChatMessageAdmin(admin.ModelAdmin):
 
 @admin.register(Citation)
 class CitationAdmin(admin.ModelAdmin):
-    list_display = ('id', 'message_link', 'chunk_link', 'article_reference', 'relevance_score', 'created_at')
+    list_display = ('id', 'message_link', 'chunk_link', 'article_reference', 'relevance_score', 'match_type', 'created_at')
     search_fields = ('article_reference', 'message__content')
-    list_filter = ('created_at',)
+    list_filter = ('match_type', 'created_at')
     ordering = ('-created_at',)
 
     def message_link(self, obj):

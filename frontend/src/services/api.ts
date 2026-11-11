@@ -204,6 +204,8 @@ export interface StreamChatCallbacks {
     intent?: string;
     timing?: Partial<TimingBreakdown>;
     grounding?: 'high' | 'medium' | 'low';
+    llm_error?: boolean;
+    answer?: string;
   }) => void;
   onError?: (err: Error) => void;
 }

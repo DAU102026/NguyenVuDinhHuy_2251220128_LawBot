@@ -353,3 +353,78 @@ class CrossReferenceValidityTests(TestCase):
         labels = resp.json()['chunk']['cross_references']
         self.assertTrue(any('41/2024' in lbl for lbl in labels), labels)
         self.assertFalse(any('58/2014' in lbl for lbl in labels), labels)
+
+
+class CitationMatchingTests(SimpleTestCase):
+    """Lọc trích dẫn thực tế và đối chiếu dự phòng theo số Điều/Khoản (mục 3.6)."""
+    databases = []
+    REFS = ['Điều 48, Khoản 3', 'Điều 48, Khoản 1', 'Điều 16', 'Điều 9, Khoản 2', 'Lệ phí']
+
+    def _run(self, answer):
+        from core.citation_matching import extract_used_sources
+        return extract_used_sources(answer, self.REFS)
+
+    def test_markers_take_priority(self):
+        self.assertEqual(self._run('Theo [2] và [1, 3], Điều 9 cũng nêu.'), {1: 'marker', 2: 'marker', 3: 'marker'})
+
+    def test_out_of_range_marker_falls_back_to_article(self):
+        self.assertEqual(self._run('Xem [9]. Theo Điều 16 thì...'), {3: 'article_match'})
+
+    def test_clause_must_match_when_both_sides_have_clause(self):
+        self.assertEqual(self._run('Theo khoản 3 Điều 48 Luật Đất đai...'), {1: 'article_match'})
+        self.assertEqual(self._run('Căn cứ Điều 48, khoản 1 thì...'), {2: 'article_match'})
+
+    def test_clause_list(self):
+        self.assertEqual(self._run('khoản 1 và 3 của Điều 48'), {1: 'article_match', 2: 'article_match'})
+
+    def test_article_without_clause_matches_all_clauses_of_that_article(self):
+        self.assertEqual(self._run('Điều 48 quy định...'), {1: 'article_match', 2: 'article_match'})
+
+    def test_article_number_must_match_exactly(self):
+        self.assertEqual(self._run('Theo Điều 160 và Điều 4...'), {})
+
+    def test_no_marker_no_article_returns_empty(self):
+        self.assertEqual(self._run('Người dân nộp lệ phí theo quy định.'), {})
+
+
+class GeminiStreamFallbackTests(SimpleTestCase):
+    """Chuyển model dự phòng chỉ khi model trước chưa phát token nào."""
+    databases = []
+
+    def _client(self, behaviours):
+        from unittest.mock import MagicMock
+
+        def make_stream(model, contents, config):
+            kind = behaviours[model]
+            if kind == 'fail':
+                raise RuntimeError('503 UNAVAILABLE')
+
+            def gen():
+                for part in kind:
+                    if part == 'BOOM':
+                        raise RuntimeError('connection reset')
+                    yield MagicMock(text=part)
+            return gen()
+
+        client = MagicMock()
+        client.models.generate_content_stream.side_effect = make_stream
+        return client
+
+    def _collect(self, behaviours):
+        from core import llm
+        with patch.object(llm, 'get_gemini_client', return_value=self._client(behaviours)), \
+             patch.object(llm, 'DEFAULT_MODEL', 'm1'), patch.object(llm, 'FALLBACK_MODELS', ['m2', 'm3']):
+            return list(llm.ask_gemini_stream('q'))
+
+    def test_falls_back_when_model_fails_before_any_token(self):
+        self.assertEqual(self._collect({'m1': 'fail', 'm2': ['a', 'b'], 'm3': ['x']}), ['a', 'b'])
+
+    def test_mid_stream_failure_raises_instead_of_appending_other_model(self):
+        from core.llm import GeminiUnavailableError
+        with self.assertRaises(GeminiUnavailableError):
+            self._collect({'m1': ['a', 'BOOM'], 'm2': ['x'], 'm3': ['y']})
+
+    def test_all_models_failing_raises(self):
+        from core.llm import GeminiUnavailableError
+        with self.assertRaises(GeminiUnavailableError):
+            self._collect({'m1': 'fail', 'm2': 'fail', 'm3': 'fail'})

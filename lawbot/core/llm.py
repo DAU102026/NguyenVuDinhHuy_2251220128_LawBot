@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 # Model mặc định và danh sách model dự phòng khi có tải cao (503 / 429) - Khớp Bảng 4.1 & Hình 4.1
 from django.conf import settings
 DEFAULT_MODEL = getattr(settings, 'GEMINI_PRIMARY_MODEL', os.getenv('GEMINI_MODEL', 'gemini-3.5-flash-lite'))
-fallback_models_env = os.getenv('GEMINI_FALLBACK_MODELS', 'gemini-3.8-flash,gemini-2.5-flash')
+fallback_models_env = os.getenv('GEMINI_FALLBACK_MODELS', 'gemini-3.8-flash,gemini-3.1-flash-lite')
 FALLBACK_MODELS = getattr(
     settings,
     'GEMINI_FALLBACK_MODELS',
@@ -200,6 +200,13 @@ def ask_gemini(
     return "Hệ thống trợ lý AI hiện đang quá tải hoặc gặp gián đoạn tạm thời từ dịch vụ AI. Quý công dân vui lòng thử lại sau ít phút."
 
 
+LLM_UNAVAILABLE_MESSAGE = "Hệ thống đang quá tải hoặc đã hết hạn mức xử lý. Vui lòng thử lại sau ít phút."
+
+
+class GeminiUnavailableError(RuntimeError):
+    """Không model nào trong chuỗi dự phòng trả lời được, hoặc stream bị ngắt giữa chừng."""
+
+
 def ask_gemini_stream(
     prompt: str,
     system_instruction: Optional[str] = None,
@@ -216,8 +223,8 @@ def ask_gemini_stream(
     target_model = model or DEFAULT_MODEL
     models_to_try = [target_model] + [m for m in FALLBACK_MODELS if m != target_model]
 
-    success = False
     for m in models_to_try:
+        emitted = False
         try:
             config_kwargs = {
                 "temperature": temperature,
@@ -236,16 +243,19 @@ def ask_gemini_stream(
             )
             for chunk in stream:
                 if chunk.text:
+                    emitted = True
                     yield chunk.text
-            success = True
-            break
+            return
         except Exception as e:
+            if emitted:
+                # Đã gửi một phần câu trả lời: không nối câu trả lời của model khác vào phía sau
+                logger.error("Stream model %s bị ngắt giữa chừng: %s", m, e)
+                raise GeminiUnavailableError(f"Stream bị ngắt giữa chừng ({m})") from e
             logger.warning("Lỗi stream với model %s: %s. Thử model tiếp theo trong chuỗi fallback...", m, e)
             continue
 
-    if not success:
-        logger.error("Tất cả các model Gemini đều không phản hồi khi stream.")
-        yield "Hệ thống AI hiện đang quá tải hoặc gặp gián đoạn tạm thời từ dịch vụ AI. Quý công dân vui lòng thử lại sau ít phút."
+    logger.error("Tất cả các model Gemini đều không phản hồi khi stream.")
+    raise GeminiUnavailableError("Tất cả các model Gemini đều không phản hồi")
 
 
 REWRITE_AND_CLASSIFY_SYSTEM_PROMPT = """Bạn là bộ phân loại và chuẩn hóa câu hỏi cho trợ lý tra cứu pháp luật Việt Nam (Hộ tịch, Đất đai, Lao động - BHXH). Chỉ trả về JSON. legal: cần tra cứu quy định hoặc thủ tục. chitchat: chào hỏi, cảm ơn, hỏi về bot, hoặc không có nội dung pháp lý.

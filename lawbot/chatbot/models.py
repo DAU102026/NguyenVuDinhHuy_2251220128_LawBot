@@ -142,6 +142,12 @@ class Citation(models.Model):
     )
     article_reference = models.CharField('Tham chiếu điều khoản', max_length=255, blank=True)
     relevance_score = models.FloatField('Điểm tương quan (Relevance Score)', default=0.0)
+    # marker: lấy từ ký hiệu [n] trong câu trả lời; article_match: đối chiếu dự phòng theo số Điều/Khoản (mục 3.6)
+    MATCH_TYPE_CHOICES = [
+        ('marker', 'Ký hiệu [n]'),
+        ('article_match', 'Đối chiếu số Điều/Khoản'),
+    ]
+    match_type = models.CharField('Cách xác định căn cứ', max_length=20, choices=MATCH_TYPE_CHOICES, default='marker')
     created_at = models.DateTimeField('Thời điểm tạo', auto_now_add=True)
 
     class Meta:

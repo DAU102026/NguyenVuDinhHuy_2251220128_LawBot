@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Scale, User, Copy, Check, ThumbsUp, ThumbsDown, BookOpen } from 'lucide-react';
+import { Scale, User, Copy, Check, ThumbsUp, ThumbsDown, BookOpen, AlertTriangle } from 'lucide-react';
 import type { Message } from '../types';
 import { CitationCard } from './CitationCard';
 import { submitMessageFeedback } from '../services/api';
@@ -42,12 +42,24 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({ message, onSelectC
     message.content || ''
   );
 
-  const isSmalltalk = Boolean(message.intent);
+  // Lịch sử phiên (API 6) trả intent = 'legal' cho câu pháp lý, nên chỉ intent khác 'legal' mới là xã giao
+  const isSmalltalk = Boolean(message.intent && message.intent !== 'legal');
   const hasValidSources = Boolean(
     !isSmalltalk &&
     !isNotFoundAnswer &&
     message.sources &&
     message.sources.length > 0
+  );
+  // Câu pháp lý đã được trả lời (không bị từ chối, Gemini không lỗi) nhưng không đối chiếu được căn cứ nào (mục 3.6)
+  const isCitationUnresolved = Boolean(
+    !isUser &&
+    !message.isStreaming &&
+    !isSmalltalk &&
+    !isNotFoundAnswer &&
+    !message.is_unanswered &&
+    !message.timing?.llm_error &&
+    message.content &&
+    !hasValidSources
   );
 
   return (
@@ -134,6 +146,13 @@ export const ChatMessageItem: React.FC<ChatMessageProps> = ({ message, onSelectC
                     />
                   ))}
                 </div>
+              </div>
+            )}
+
+            {isCitationUnresolved && (
+              <div className="inline-flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 border border-amber-500/30 font-medium">
+                <AlertTriangle className="w-3 h-3 flex-shrink-0" />
+                Chưa xác định được căn cứ cho câu trả lời này
               </div>
             )}
 
