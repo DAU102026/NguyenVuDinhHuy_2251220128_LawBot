@@ -22,7 +22,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onSelectChunk })
   const [useLlm, setUseLlm] = useState(true);
   const [chunkType, setChunkType] = useState('all');
   const [topK, setTopK] = useState(5);
-  const [initialK, setInitialK] = useState(35);
+  const [initialK, setInitialK] = useState(20);
 
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<InspectorResponse | null>(null);
@@ -239,7 +239,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onSelectChunk })
                   <span>2. Bi-Encoder</span>
                 </div>
                 <div className="text-sm font-mono font-bold text-white">{timing?.retriever_ms || 0} ms</div>
-                <div className="text-xs text-ink-muted">BGE-M3 + pgvector</div>
+                <div className="text-xs text-ink-muted">PostgreSQL + pgvector (HNSW) • BAAI/bge-m3 (1024d)</div>
               </div>
 
               <div className="p-3 rounded-xl bg-paper border border-paper-border">
@@ -248,7 +248,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onSelectChunk })
                   <span>3. Cross-Encoder</span>
                 </div>
                 <div className="text-sm font-mono font-bold text-white">{timing?.reranker_ms || 0} ms</div>
-                <div className="text-xs text-ink-muted">bge-reranker-v2</div>
+                <div className="text-xs text-ink-muted">BAAI/bge-reranker-v2-m3</div>
               </div>
 
               <div className="p-3 rounded-xl bg-paper border border-paper-border">
@@ -257,7 +257,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onSelectChunk })
                   <span>4. LLM Synthesis</span>
                 </div>
                 <div className="text-sm font-mono font-bold text-white">{timing?.llm_ms || 0} ms</div>
-                <div className="text-xs text-ink-muted">Gemini 2.5 Flash</div>
+                <div className="text-xs text-ink-muted">Gemini 3.5 Flash Lite</div>
               </div>
             </div>
           </div>

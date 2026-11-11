@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Navbar } from './components/Navbar';
 import { ChatSidebar } from './components/ChatSidebar';
 import { ChatPanel } from './components/ChatPanel';
@@ -6,9 +6,30 @@ import { CitationDrawer } from './components/CitationDrawer';
 import type { ChatSession, Message } from './types';
 import { fetchSessions, createNewSession, fetchSessionMessages, deleteSession, streamChat, updateSessionTitle } from './services/api';
 
+// Trình duyệt chỉ biết các phiên do chính nó tạo: lưu {session_id, session_token} trong LocalStorage
+const SESSIONS_STORAGE_KEY = 'lawbot_sessions';
+
+function loadStoredSessions(): ChatSession[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SESSIONS_STORAGE_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed.filter((s) => s?.session_id && s?.session_token) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [sessions, setSessions] = useState<ChatSession[]>(loadStoredSessions);
+  // Phiên vừa được server tạo ngay trong luồng SSE: chưa có lịch sử để nạp lại
+  const streamCreatedSessionRef = useRef<string | null>(null);
+
+  const tokenOf = (sessionId: string | null): string | undefined =>
+    sessions.find((s) => s.session_id === sessionId)?.session_token;
+
+  useEffect(() => {
+    localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(sessions));
+  }, [sessions]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -16,7 +37,8 @@ export function App() {
   // Load initial sessions
   const loadSessions = useCallback(async () => {
     try {
-      const data = await fetchSessions();
+      const stored = loadStoredSessions();
+      const data = await fetchSessions(stored.map((s) => s.session_token as string));
       setSessions(data);
       if (data.length > 0 && !activeSessionId) {
         setActiveSessionId(data[0].session_id);
@@ -37,8 +59,13 @@ export function App() {
       return;
     }
 
+    if (streamCreatedSessionRef.current === activeSessionId) {
+      streamCreatedSessionRef.current = null;
+      return;
+    }
+
     let isMounted = true;
-    fetchSessionMessages(activeSessionId)
+    fetchSessionMessages(activeSessionId, tokenOf(activeSessionId))
       .then(({ messages: msgs }) => {
         if (isMounted) setMessages(msgs);
       })
@@ -66,6 +93,7 @@ export function App() {
       setSessions((prev) => [
         {
           session_id: newSess.session_id,
+          session_token: newSess.session_token,
           title: newSess.title,
           created_at: 'Vừa xong',
         },
@@ -83,7 +111,8 @@ export function App() {
     e.stopPropagation();
     if (isStreaming) return;
     try {
-      const ok = await deleteSession(sessionId);
+      const token = tokenOf(sessionId);
+      const ok = token ? await deleteSession(sessionId, token) : false;
       if (ok) {
         setSessions((prev) => prev.filter((s) => s.session_id !== sessionId));
         if (activeSessionId === sessionId) {
@@ -101,6 +130,22 @@ export function App() {
     }
   };
 
+  // Handle clearing all sessions
+  const handleClearAllSessions = async () => {
+    if (isStreaming || sessions.length === 0) return;
+    if (!window.confirm('Bạn có chắc chắn muốn xóa toàn bộ lịch sử trò chuyện?')) return;
+    try {
+      await Promise.all(
+        sessions.map((s) => (s.session_token ? deleteSession(s.session_id, s.session_token) : false))
+      );
+      setSessions([]);
+      setActiveSessionId(null);
+      setMessages([]);
+    } catch (err) {
+      console.error('Lỗi xóa toàn bộ lịch sử:', err);
+    }
+  };
+
   // Find active session title
   const activeSession = sessions.find((s) => s.session_id === activeSessionId);
   const activeTitle = activeSession?.title || 'Cuộc trò chuyện mới';
@@ -113,7 +158,8 @@ export function App() {
       prev.map((s) => (s.session_id === activeSessionId ? { ...s, title: trimmed } : s))
     );
     try {
-      await updateSessionTitle(activeSessionId, trimmed);
+      const token = tokenOf(activeSessionId);
+      if (token) await updateSessionTitle(activeSessionId, trimmed, token);
     } catch (err) {
       console.error('Lỗi đổi tên phiên chat:', err);
     }
@@ -146,6 +192,7 @@ export function App() {
       await streamChat(
         {
           session_id: activeSessionId || undefined,
+          sessionToken: tokenOf(activeSessionId),
           q: queryText,
           use_rewrite: true,
           use_rerank: true,
@@ -154,13 +201,17 @@ export function App() {
         {
           onSession: (data) => {
             if (data.is_new || !activeSessionId) {
+              if (data.is_new) streamCreatedSessionRef.current = data.session_id;
               setActiveSessionId(data.session_id);
               setSessions((prev) => {
                 const exists = prev.some((s) => s.session_id === data.session_id);
                 if (exists) {
                   return prev.map((s) => (s.session_id === data.session_id ? { ...s, title: data.title } : s));
                 }
-                return [{ session_id: data.session_id, title: data.title, created_at: 'Vừa xong' }, ...prev];
+                return [
+                  { session_id: data.session_id, session_token: data.session_token, title: data.title, created_at: 'Vừa xong' },
+                  ...prev,
+                ];
               });
             }
           },
@@ -187,18 +238,25 @@ export function App() {
           },
           onDone: (data) => {
             setMessages((prev) =>
-              prev.map((m) =>
-                m.id === tempBotId
-                  ? {
-                      ...m,
-                      id: data.message_id || m.id,
-                      isStreaming: false,
-                      sources: data.sources !== undefined ? data.sources : m.sources,
-                      timing: data.timing,
-                      grounding: data.grounding,
-                    }
-                  : m
-              )
+              prev.map((m) => {
+                if (m.id !== tempBotId) return m;
+                let finalSources = data.sources !== undefined ? data.sources : m.sources;
+                if (data.used_sources && Array.isArray(data.used_sources)) {
+                  finalSources = (finalSources || []).filter((src, idx) =>
+                    data.used_sources!.includes(idx + 1) || data.used_sources!.includes(src.id)
+                  );
+                }
+                return {
+                  ...m,
+                  id: data.message_id || m.id,
+                  isStreaming: false,
+                  sources: finalSources,
+                  used_sources: data.used_sources,
+                  intent: data.intent,
+                  timing: data.timing,
+                  grounding: data.grounding,
+                };
+              })
             );
             setIsStreaming(false);
           },
@@ -262,6 +320,7 @@ export function App() {
         onSelectSession={handleSelectSession}
         onNewSession={handleNewSession}
         onDeleteSession={handleDeleteSession}
+        onClearAllSessions={handleClearAllSessions}
         onSelectSuggestion={handleSendMessage}
       />
 
@@ -282,6 +341,7 @@ export function App() {
             isStreaming={isStreaming}
             onSendMessage={handleSendMessage}
             onSelectChunk={setSelectedChunkId}
+            sessionToken={tokenOf(activeSessionId)}
             onSelectSuggestion={handleSendMessage}
           />
         </main>

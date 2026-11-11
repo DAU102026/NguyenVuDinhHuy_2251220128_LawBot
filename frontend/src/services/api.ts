@@ -1,60 +1,120 @@
 /**
- * API Service tương tác với Django Backend LawBot
+ * API Service tương tác với Django Backend LawBot — Chuẩn hóa 24 APIs theo Bảng 3.3
  */
 
-import type { ChatSession, Message, InspectorResponse, ChunkDetail, CitationSource, TimingBreakdown } from '../types';
+import type {
+  ChatSession,
+  Message,
+  InspectorResponse,
+  ChunkDetail,
+  CitationSource,
+  TimingBreakdown,
+  ProcedureDetailItem,
+  SystemStats,
+} from '../types';
+
+export type { SystemStats };
 
 const API_BASE = ''; // Đã cấu hình Vite Proxy chuyển hướng /api -> http://127.0.0.1:8000
 
-export async function fetchSessions(): Promise<ChatSession[]> {
-  const res = await fetch(`${API_BASE}/api/chat/sessions/`);
+// Helper lấy JWT token lưu trong localStorage (cho Admin)
+function getAdminAuthHeaders(): Record<string, string> {
+  const token = localStorage.getItem('lawbot_admin_access_token');
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+// API 4: chỉ trả về các phiên mà trình duyệt này giữ token (nhiều token ngăn cách bằng dấu phẩy)
+export async function fetchSessions(sessionTokens: string[]): Promise<ChatSession[]> {
+  if (sessionTokens.length === 0) return [];
+  const headers: Record<string, string> = { 'X-Session-Token': sessionTokens.join(',') };
+
+  const res = await fetch(`${API_BASE}/api/chat/sessions/`, { headers });
   if (!res.ok) throw new Error('Không thể tải danh sách phiên trò chuyện');
   const data = await res.json();
   return data.sessions || [];
 }
 
-export async function createNewSession(title?: string): Promise<{ session_id: string; title: string }> {
+export async function createNewSession(title?: string): Promise<{ session_id: string; session_token: string; title: string }> {
   const res = await fetch(`${API_BASE}/api/chat/sessions/new/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ title: title || 'Cuộc trò chuyện mới' }),
   });
-  if (!res.ok) throw new Error('Không thể tạo phiên trò chuyện mới');
+  if (!res.ok) {
+    if (res.status === 429) {
+      throw new Error('Vượt quá giới hạn tạo phiên (5 phiên/giờ theo BR-04). Vui lòng thử lại sau.');
+    }
+    throw new Error('Không thể tạo phiên trò chuyện mới');
+  }
   const data = await res.json();
-  return { session_id: data.session_id, title: data.title };
+  return {
+    session_id: data.session_id,
+    session_token: data.session_token,
+    title: data.title,
+  };
 }
 
-export async function fetchSessionMessages(sessionId: string): Promise<{ session: ChatSession; messages: Message[] }> {
-  const res = await fetch(`${API_BASE}/api/chat/sessions/${sessionId}/`);
+export async function fetchSessionMessages(
+  sessionId: string,
+  sessionToken?: string
+): Promise<{ session: ChatSession; messages: Message[] }> {
+  const headers: Record<string, string> = {};
+  if (sessionToken) headers['X-Session-Token'] = sessionToken;
+
+  const res = await fetch(`${API_BASE}/api/chat/sessions/${sessionId}/`, { headers });
   if (!res.ok) throw new Error('Không thể tải lịch sử phiên trò chuyện');
   const data = await res.json();
   return {
     session: data.session,
     messages: (data.messages || []).map((m: any) => ({
       id: m.id,
-      sender: m.sender,
+      role: m.role || (m.sender === 'bot' ? 'assistant' : 'user'),
+      sender: m.sender || (m.role === 'assistant' ? 'bot' : 'user'),
       content: m.content,
       rewritten_query: m.rewritten_query,
+      confidence_score: m.confidence_score,
+      is_unanswered: m.is_unanswered,
+      is_resolved: m.is_resolved,
       sources: m.sources,
       timing: m.timing,
+      rating: m.rating,
+      feedback_comment: m.feedback_comment,
       created_at: m.created_at,
     })),
   };
 }
 
-export async function deleteSession(sessionId: string): Promise<boolean> {
+export async function deleteSession(sessionId: string, sessionToken: string): Promise<boolean> {
+  const headers: Record<string, string> = {
+    'X-Session-Token': sessionToken,
+  };
+
   const res = await fetch(`${API_BASE}/api/chat/sessions/${sessionId}/delete/`, {
     method: 'POST',
+    headers,
   });
   if (!res.ok) return false;
   const data = await res.json();
   return !!data.success;
 }
 
-export async function updateSessionTitle(sessionId: string, title: string): Promise<boolean> {
+export async function updateSessionTitle(
+  sessionId: string,
+  title: string,
+  sessionToken: string
+): Promise<boolean> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Session-Token': sessionToken,
+  };
+
   const res = await fetch(`${API_BASE}/api/chat/sessions/${sessionId}/`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ title }),
   });
   if (!res.ok) return false;
@@ -70,12 +130,13 @@ export async function fetchChunkDetail(chunkId: number): Promise<ChunkDetail | n
   const c = data.chunk;
   return {
     id: c.id,
-    reference: c.reference,
+    reference: c.reference || c.article_ref,
     content: c.content,
     source_type: c.chunk_type || (c.legal_document ? 'law' : 'procedure'),
-    document_info: c.legal_document || c.document || undefined,
+    document_info: c.legal_document || undefined,
     procedure_info: c.procedure || undefined,
-    cross_references: c.cross_references || c.metadata?.cross_references || [],
+    cross_references: c.cross_references || [],
+    metadata: c.metadata || {},
   };
 }
 
@@ -89,36 +150,62 @@ export async function runRAGAnalysis(params: {
   initial_k?: number;
   chunk_type?: string;
 }): Promise<InspectorResponse> {
+  const headers = getAdminAuthHeaders();
   const res = await fetch(`${API_BASE}/api/query/`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({
       q: params.q,
       rerank: params.use_rerank ?? params.rerank ?? true,
       use_llm: params.use_llm ?? true,
       use_rewrite: params.use_rewrite ?? true,
       top_k: params.top_k ?? 5,
-      initial_k: params.initial_k ?? 15,
+      ...(params.initial_k ? { initial_k: params.initial_k } : {}),
       chunk_type: params.chunk_type || 'all',
     }),
   });
+
   if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      throw new Error('Tính năng Soi luồng RAG yêu cầu quyền Quản trị viên (IsAdminUser)');
+    }
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Lỗi khi gọi API phân tích RAG');
+    throw new Error(err.error || `HTTP error ${res.status}`);
   }
-  return await res.json();
+
+  const data = await res.json();
+  return {
+    success: data.success,
+    query: data.query?.original || params.q,
+    rewritten_query: data.query?.rewritten || null,
+    use_rerank: params.use_rerank ?? true,
+    use_llm: params.use_llm ?? true,
+    use_rewrite: params.use_rewrite ?? true,
+    ai_answer: null,
+    timing: data.timing || {},
+    initial_count: data.results?.initial_stage?.length || 0,
+    initial_results: data.results?.initial_stage || [],
+    reranked_results: data.results?.reranked_stage || [],
+  };
 }
 
-/**
- * Xử lý luồng SSE Streaming cho giao diện Chat
- */
 export interface StreamChatCallbacks {
-  onSession?: (data: { session_id: string; title: string; is_new: boolean }) => void;
+  onSession?: (data: { session_id: string; session_token?: string; title: string; is_new: boolean }) => void;
   onRewrite?: (data: { original: string; rewritten: string | null; duration_ms: number }) => void;
-  onSources?: (data: { sources: CitationSource[]; timing: { retriever_ms: number; reranker_ms: number } }) => void;
+  onSources?: (data: { sources: CitationSource[]; timing?: any }) => void;
   onToken?: (token: string) => void;
-  onDone?: (data: { timing: TimingBreakdown; grounding?: 'high' | 'medium' | 'low'; message_id?: number; sources?: CitationSource[] }) => void;
-  onError?: (error: Error) => void;
+  onDone?: (data: {
+    message_id?: number | null;
+    session_id?: string;
+    confidence_score?: number;
+    is_refused?: boolean;
+    sources?: CitationSource[];
+    used_sources?: number[];
+    intent?: string;
+    timing?: Partial<TimingBreakdown>;
+    grounding?: 'high' | 'medium' | 'low';
+  }) => void;
+  onError?: (err: Error) => void;
 }
 
 export async function streamChat(
@@ -129,24 +216,33 @@ export async function streamChat(
     use_rerank?: boolean;
     top_k?: number;
     initial_k?: number;
+    sessionToken?: string;
   },
   callbacks: StreamChatCallbacks
 ): Promise<void> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (params.sessionToken) {
+    headers['X-Session-Token'] = params.sessionToken;
+  }
+
   const res = await fetch(`${API_BASE}/api/chat/stream/`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({
       session_id: params.session_id,
       q: params.q,
       use_rewrite: params.use_rewrite ?? true,
       use_rerank: params.use_rerank ?? true,
       top_k: params.top_k ?? 5,
-      initial_k: params.initial_k ?? (params.use_rewrite ? 20 : 35),
+      ...(params.initial_k ? { initial_k: params.initial_k } : {}),
     }),
   });
 
   if (!res.ok) {
-    const errorText = await res.text();
+    if (res.status === 429) {
+      throw new Error('Quá tần suất câu hỏi (tối đa 30 câu/phút). Vui lòng đợi giây lát.');
+    }
+    const errorText = await res.text().catch(() => '');
     throw new Error(`Lỗi kết nối (${res.status}): ${errorText}`);
   }
 
@@ -219,12 +315,16 @@ export async function streamChat(
 export async function submitMessageFeedback(
   messageId: number | string,
   rating: number | null,
-  comment?: string
+  comment?: string,
+  sessionToken?: string
 ): Promise<boolean> {
   try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (sessionToken) headers['X-Session-Token'] = sessionToken;
+
     const res = await fetch(`${API_BASE}/api/chat/messages/${messageId}/feedback/`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ rating, comment: comment || '' }),
     });
     if (!res.ok) return false;
@@ -236,3 +336,49 @@ export async function submitMessageFeedback(
   }
 }
 
+export async function submitGeneralFeedback(content: string, sessionToken?: string): Promise<boolean> {
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (sessionToken) headers['X-Session-Token'] = sessionToken;
+
+    const res = await fetch(`${API_BASE}/api/feedback/`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ content }),
+    });
+    return res.ok;
+  } catch (err) {
+    console.error('Lỗi gửi góp ý hệ thống:', err);
+    return false;
+  }
+}
+
+export async function fetchProcedures(params?: {
+  category?: string;
+  level?: string;
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<{ total: number; procedures: any[] }> {
+  const query = new URLSearchParams();
+  if (params?.category) query.append('category', params.category);
+  if (params?.level) query.append('level', params.level);
+  if (params?.q) query.append('q', params.q);
+  if (params?.page) query.append('page', String(params.page));
+  if (params?.pageSize) query.append('page_size', String(params.pageSize));
+
+  const res = await fetch(`${API_BASE}/api/procedures/?${query.toString()}`);
+  if (!res.ok) throw new Error('Không thể tải danh sách TTHC');
+  const data = await res.json();
+  return {
+    total: data.total || 0,
+    procedures: data.procedures || [],
+  };
+}
+
+export async function fetchProcedureDetail(id: number): Promise<ProcedureDetailItem | null> {
+  const res = await fetch(`${API_BASE}/api/procedures/${id}/`);
+  if (!res.ok) return null;
+  const data = await res.json();
+  return data.procedure || null;
+}

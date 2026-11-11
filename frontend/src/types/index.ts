@@ -1,9 +1,10 @@
 /**
- * TypeScript definitions cho LawBot AI Frontend
+ * TypeScript definitions cho LawBot AI Frontend — Chuẩn hóa Phiên bản 3
  */
 
 export interface ChatSession {
   session_id: string;
+  session_token?: string;
   title: string;
   message_count?: number;
   created_at: string;
@@ -15,11 +16,16 @@ export interface CitationSource {
   rank: number | null;
   score: number | null;
   reference: string;
+  article_ref?: string;
   source_type: 'law' | 'procedure';
   source_type_label: string;
   source_title: string;
   source_number: string;
   category: string;
+  validity_status?: string;
+  document_status?: string;
+  has_validity_warning?: boolean;
+  amended_by?: string;
   snippet: string;
   is_cross_reference: boolean;
 }
@@ -35,10 +41,16 @@ export interface TimingBreakdown {
 
 export interface Message {
   id?: number | string;
+  role?: 'user' | 'assistant';
   sender: 'user' | 'bot';
   content: string;
   rewritten_query?: string | null;
+  confidence_score?: number;
+  is_unanswered?: boolean;
+  is_resolved?: boolean;
   sources?: CitationSource[];
+  used_sources?: number[];
+  intent?: string;
   timing?: Partial<TimingBreakdown>;
   grounding?: 'high' | 'medium' | 'low';
   rating?: number | null;
@@ -112,4 +124,63 @@ export interface ChunkDetail {
     source_url?: string;
   };
   cross_references?: string[];
+  metadata?: Record<string, any>;
+}
+
+export interface ProcedureStepItem {
+  id: number;
+  step_order: number;
+  title: string;
+  description: string;
+  note: string;
+}
+
+export interface ProcedureDetailItem {
+  id: number;
+  title: string;
+  name: string;
+  procedure_code: string;
+  category: string;
+  level: string;
+  description: string;
+  required_docs: Array<{
+    name: string;
+    original_qty?: number;
+    copy_qty?: number;
+    is_mandatory?: boolean;
+  }>;
+  required_documents: string;
+  submission_place: string;
+  fee: string;
+  processing_time: string;
+  steps_text: string;
+  legal_basis_text: string;
+  steps: ProcedureStepItem[];
+  legal_documents: Array<{
+    id: number;
+    document_number: string;
+    title: string;
+    status: string;
+    note: string;
+  }>;
+  source_url: string;
+  updated_at: string;
+}
+
+export interface SystemStats {
+  total_documents: number;
+  total_procedures: number;
+  total_chunks: number;
+  overdue_review_documents: number;
+  feedback_summary: {
+    total: number;
+    likes: number;
+    dislikes: number;
+    approval_rate: number;
+  };
+  models_config: {
+    primary: string;
+    fallbacks: string[];
+    rag_threshold: number;
+  };
 }

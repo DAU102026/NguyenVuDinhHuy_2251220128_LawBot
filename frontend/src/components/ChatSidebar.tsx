@@ -10,6 +10,7 @@ interface ChatSidebarProps {
   onSelectSession: (sessionId: string) => void;
   onNewSession: () => void;
   onDeleteSession: (sessionId: string, e: React.MouseEvent) => void;
+  onClearAllSessions?: () => void;
   onSelectSuggestion: (question: string) => void;
 }
 
@@ -28,6 +29,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
   onSelectSession,
   onNewSession,
   onDeleteSession,
+  onClearAllSessions,
   onSelectSuggestion,
 }) => {
   return (
@@ -74,8 +76,18 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
 
       {/* Middle: Sessions History */}
       <div className="flex-1 overflow-y-auto p-3 space-y-1">
-        <div className="px-2 py-1 text-xs font-semibold text-ink-muted">
-          Lịch sử trò chuyện ({sessions.length})
+        <div className="flex items-center justify-between px-2 py-1 text-xs font-semibold text-ink-muted">
+          <span>Lịch sử trò chuyện ({sessions.length})</span>
+          {onClearAllSessions && sessions.length > 0 && (
+            <button
+              type="button"
+              onClick={onClearAllSessions}
+              className="text-[11px] font-normal text-ink-subtle hover:text-rose-400 transition cursor-pointer"
+              title="Xóa toàn bộ lịch sử trò chuyện"
+            >
+              Xóa tất cả
+            </button>
+          )}
         </div>
 
         {sessions.length === 0 ? (
