@@ -2,16 +2,38 @@
 Cấu hình giao diện Quản trị Django Admin cho LawBot AI (Core App).
 Bao gồm:
 - Quản lý Văn bản Pháp luật (LegalDocument) + Tự động băm đoạn (Chunking) & Sinh Vector (Embedding).
-- Quản lý Thủ tục Dịch vụ công (Procedure).
+- Quản lý Thủ tục Dịch vụ công (Procedure), Bước thực hiện (ProcedureStep), Căn cứ pháp lý (ProcedureDocument).
 - Quản lý Kho Vector & Đoạn trích (DocumentChunk).
 """
 
+import logging
+import time
+
 from django.contrib import admin, messages
 from django.utils.html import format_html
+from django.utils import timezone
 from django.urls import reverse
 from django.db import models
-from .models import LegalDocument, Procedure, DocumentChunk
-from .chunking import chunk_legal_document, chunk_procedure
+from .models import LegalDocument, Procedure, ProcedureStep, ProcedureDocument, DocumentChunk
+from .chunking import chunk_procedure
+from .indexing import rebuild_document_chunks
+
+logger = logging.getLogger(__name__)
+
+
+class ProcedureStepInline(admin.TabularInline):
+    """Trình tự các bước thực hiện TTHC."""
+    model = ProcedureStep
+    extra = 1
+    fields = ('step_order', 'title', 'description', 'note')
+
+
+class ProcedureDocumentInline(admin.TabularInline):
+    """Căn cứ pháp lý của TTHC."""
+    model = ProcedureDocument
+    extra = 1
+    fields = ('document', 'note')
+    autocomplete_fields = ('document',)
 
 
 @admin.register(LegalDocument)
@@ -23,9 +45,10 @@ class LegalDocumentAdmin(admin.ModelAdmin):
         'status_badge',
         'chunk_count_badge',
         'effective_date',
+        'last_checked_display',
         'created_at',
     )
-    list_filter = ('status', 'document_type', 'effective_date', 'created_at')
+    list_filter = ('status', 'document_type', 'effective_date', 'last_checked_at', 'created_at')
     search_fields = ('document_number', 'title', 'content')
     readonly_fields = ('created_at', 'updated_at', 'chunk_count_badge', 'chunk_list_link')
     list_per_page = 25
@@ -34,7 +57,14 @@ class LegalDocumentAdmin(admin.ModelAdmin):
 
     fieldsets = (
         ('Thông tin định danh văn bản', {
-            'fields': (('document_number', 'document_type'), 'title', ('status', 'effective_date'), 'source_url')
+            'fields': (
+                ('document_number', 'document_type'),
+                'title',
+                ('status', 'effective_date', 'issued_date'),
+                ('uploaded_by', 'replaced_by'),
+                'last_checked_at',
+                'source_url',
+            )
         }),
         ('Nội dung toàn văn', {
             'fields': ('content',),
@@ -47,6 +77,19 @@ class LegalDocumentAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         return super().get_queryset(request).annotate(chunk_count=models.Count('chunks'))
+
+    def last_checked_display(self, obj):
+        if not obj.last_checked_at:
+            return format_html('<span style="color:#ef4444; font-weight:bold;">⚠ Chưa rà soát</span>')
+        days = (timezone.now() - obj.last_checked_at).days
+        date_str = obj.last_checked_at.strftime('%d/%m/%Y')
+        if days > 90:
+            return format_html(
+                f'<span style="background:#fef3c7; color:#b45309; border:1px solid #fcd34d; padding:2px 6px; border-radius:4px; font-weight:600;" title="{days} ngày chưa rà soát">'
+                f'⚠ Cần rà soát (&gt;90 ngày)</span><br><small style="color:#6b7280;">{date_str}</small>'
+            )
+        return format_html(f'<span style="color:#059669;">✔ {date_str}</span>')
+    last_checked_display.short_description = 'Lần rà soát'
 
     def title_display(self, obj):
         return (obj.title[:75] + '...') if len(obj.title) > 75 else obj.title
@@ -68,6 +111,9 @@ class LegalDocumentAdmin(admin.ModelAdmin):
 
     def status_badge(self, obj):
         colors = {
+            'active': ('#ecfdf5', '#059669', '✔ Còn hiệu lực'),
+            'partially_expired': ('#fffbeb', '#d97706', '⚠ Hết HL một phần'),
+            'expired': ('#fef2f2', '#dc2626', '✖ Hết hiệu lực'),
             'Còn hiệu lực': ('#ecfdf5', '#059669', '✔ Còn hiệu lực'),
             'Hết hiệu lực': ('#fef2f2', '#dc2626', '✖ Hết hiệu lực'),
             'Sắp hết hiệu lực': ('#fffbeb', '#d97706', '⚠ Sắp hết HL'),
@@ -104,42 +150,30 @@ class LegalDocumentAdmin(admin.ModelAdmin):
     chunk_list_link.short_description = 'Kho Chunks văn bản'
 
     # ------------------ Custom Actions ------------------
-    @admin.action(description='✔ Đánh dấu: Còn hiệu lực')
+    @admin.action(description='✔ Đánh dấu: Còn hiệu lực (active)')
     def action_mark_active(self, request, queryset):
-        updated = queryset.update(status='Còn hiệu lực')
-        self.message_user(request, f'Đã cập nhật trạng thái "Còn hiệu lực" cho {updated} văn bản.', messages.SUCCESS)
+        updated = queryset.update(status='active')
+        self.message_user(request, f'Đã cập nhật trạng thái "active" cho {updated} văn bản.', messages.SUCCESS)
 
-    @admin.action(description='✖ Đánh dấu: Hết hiệu lực')
+    @admin.action(description='✖ Đánh dấu: Hết hiệu lực (expired)')
     def action_mark_expired(self, request, queryset):
-        updated = queryset.update(status='Hết hiệu lực')
-        self.message_user(request, f'Đã cập nhật trạng thái "Hết hiệu lực" cho {updated} văn bản.', messages.WARNING)
+        updated = queryset.update(status='expired')
+        self.message_user(request, f'Đã cập nhật trạng thái "expired" cho {updated} văn bản.', messages.WARNING)
 
     @admin.action(description='⚡ Tự động Cắt đoạn (Chunking) & Sinh Vector Embedding')
     def action_chunk_and_embed(self, request, queryset):
-        from .embedding import get_embeddings_batch
+        start = time.time()
         total_created = 0
         for doc in queryset:
-            doc.chunks.all().delete()
-            chunks_data = chunk_legal_document(doc.content, doc.id)
-            if not chunks_data:
-                continue
-            texts = [c['content'] for c in chunks_data]
-            embeddings = get_embeddings_batch(texts, batch_size=32)
-            chunk_objs = []
-            for c_data, emb in zip(chunks_data, embeddings):
-                chunk_objs.append(DocumentChunk(
-                    legal_document=doc,
-                    chunk_type='law',
-                    content=c_data['content'],
-                    reference=c_data['reference'],
-                    embedding=emb,
-                    metadata=c_data.get('metadata', {})
-                ))
-            DocumentChunk.objects.bulk_create(chunk_objs)
-            total_created += len(chunk_objs)
+            def log_progress(batch, total_batches, done, number=doc.document_number):
+                logger.info('[%s] [Batch %d/%d - Đã sinh vector %d chunks]', number, batch, total_batches, done)
+
+            total_created += rebuild_document_chunks(doc, progress=log_progress)
+        elapsed = round(time.time() - start, 1)
         self.message_user(
             request,
-            f'Thành công phân đoạn và sinh vector cho {queryset.count()} văn bản ({total_created} chunks mới lưu vào Supabase pgvector)!',
+            f'Đã cắt và nhúng vector {total_created} chunks cho {queryset.count()} văn bản '
+            f'trong {elapsed} giây và lưu vào pgvector (chunk cũ của các văn bản này đã được thay thế).',
             messages.SUCCESS
         )
 
@@ -147,179 +181,129 @@ class LegalDocumentAdmin(admin.ModelAdmin):
 @admin.register(Procedure)
 class ProcedureAdmin(admin.ModelAdmin):
     list_display = (
-        'procedure_code',
         'name_display',
+        'procedure_code',
         'category_badge',
-        'level',
-        'fee_display',
-        'processing_time',
-        'chunk_count_badge',
-        'updated_at',
+        'level_badge',
+        'steps_count_badge',
+        'created_at',
     )
-    list_filter = ('category', 'level', 'updated_at')
-    search_fields = ('procedure_code', 'name', 'required_documents', 'steps')
-    readonly_fields = ('created_at', 'updated_at', 'chunk_count_badge', 'chunk_list_link')
+    list_filter = ('category', 'level', 'created_at')
+    search_fields = ('name', 'procedure_code', 'submission_place', 'fee')
     list_per_page = 25
-    show_full_result_count = False
-    actions = ['action_chunk_and_embed_procedure']
+    inlines = [ProcedureStepInline, ProcedureDocumentInline]
 
     fieldsets = (
-        ('Thông tin chung', {
-            'fields': (('procedure_code', 'category'), 'name', ('level', 'submission_place'))
+        ('Thông tin định danh', {
+            'fields': (('name', 'procedure_code'), ('category', 'level'), 'created_by')
         }),
-        ('Hồ sơ & Thời gian', {
-            'fields': (('processing_time', 'fee'), 'required_documents', 'steps', 'legal_basis')
+        ('Mô tả & Thành phần hồ sơ', {
+            'fields': ('description', 'required_docs', 'required_documents')
         }),
-        ('Tài liệu đính kèm & Metadata', {
-            'fields': ('source_file', 'source_url', ('chunk_count_badge', 'chunk_list_link'), ('created_at', 'updated_at')),
-            'classes': ('collapse',),
+        ('Thực hiện & Lệ phí', {
+            'fields': (('submission_place', 'fee'), 'processing_time')
+        }),
+        ('Trình tự & Căn cứ', {
+            'fields': ('steps', 'legal_basis', 'raw_text')
+        }),
+        ('Nguồn dữ liệu', {
+            'fields': (('source_url', 'source_file'),)
         }),
     )
 
-    def get_queryset(self, request):
-        return super().get_queryset(request).annotate(chunk_count=models.Count('chunks'))
-
     def name_display(self, obj):
-        return (obj.name[:70] + '...') if len(obj.name) > 70 else obj.name
+        return (obj.name[:65] + '...') if len(obj.name) > 65 else obj.name
     name_display.short_description = 'Tên thủ tục hành chính'
-
-    def fee_display(self, obj):
-        return (obj.fee[:30] + '...') if len(obj.fee) > 30 else (obj.fee or 'Miễn phí')
-    fee_display.short_description = 'Lệ phí'
 
     def category_badge(self, obj):
         colors = {
-            'Hộ tịch': '#0d9488',
-            'Đất đai': '#b45309',
-            'Lao động': '#4338ca',
-            'Bảo hiểm': '#15803d',
+            'Hộ tịch': '#059669',
+            'Đất đai': '#d97706',
+            'Lao động': '#2563eb',
+            'Bảo hiểm': '#7c3aed',
         }
-        bg = colors.get(obj.category, '#64748b')
+        bg = colors.get(obj.category, '#4b5563')
         return format_html(
-            f'<span style="background:{bg}; color:#fff; padding:2px 8px; border-radius:12px; font-size:11px; font-weight:600;">'
+            f'<span style="background:{bg}; color:#fff; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:600;">'
             f'{obj.category}</span>'
         )
     category_badge.short_description = 'Lĩnh vực'
 
-    def chunk_count_badge(self, obj):
-        count = getattr(obj, 'chunk_count', 0)
-        return format_html(
-            f'<span style="background:#e0e7ff; color:#3730a3; padding:2px 8px; border-radius:10px; font-weight:bold; font-size:11px;">'
-            f'{count} Chunks</span>'
-        )
-    chunk_count_badge.short_description = 'Số Chunks'
+    def level_badge(self, obj):
+        lvl = str(obj.level or "—")
+        return format_html(f'<span style="color:#374151; font-weight:500;">{lvl}</span>')
+    level_badge.short_description = 'Cấp thực hiện'
 
-    def chunk_list_link(self, obj):
-        if not obj.pk:
-            return "—"
-        count = getattr(obj, 'chunk_count', 0)
-        url = reverse('admin:core_documentchunk_changelist') + f'?procedure__id__exact={obj.id}'
-        return format_html(
-            f'<a href="{url}" style="background:#0d9488; color:#fff; padding:6px 14px; border-radius:6px; font-weight:600; text-decoration:none; display:inline-block;">'
-            f'🔍 Xem & Quản lý toàn bộ {count} Chunks của thủ tục này ➔</a>'
-        )
-    chunk_list_link.short_description = 'Kho Chunks thủ tục'
+    def steps_count_badge(self, obj):
+        count = obj.step_items.count()
+        return format_html(f'<span style="font-weight:600;">{count} bước</span>')
+    steps_count_badge.short_description = 'Quy trình'
 
-    @admin.action(description='⚡ Tự động Cắt đoạn (Chunking) & Sinh Vector Embedding')
-    def action_chunk_and_embed_procedure(self, request, queryset):
-        from .embedding import get_embeddings_batch
-        total_created = 0
-        for proc in queryset:
-            proc.chunks.all().delete()
-            chunks_data = chunk_procedure(proc)
-            if not chunks_data:
-                continue
-            texts = [c['content'] for c in chunks_data]
-            embeddings = get_embeddings_batch(texts, batch_size=32)
-            chunk_objs = []
-            for c_data, emb in zip(chunks_data, embeddings):
-                chunk_objs.append(DocumentChunk(
-                    procedure=proc,
-                    chunk_type='procedure',
-                    content=c_data['content'],
-                    reference=c_data['reference'],
-                    embedding=emb,
-                    metadata=c_data.get('metadata', {})
-                ))
-            DocumentChunk.objects.bulk_create(chunk_objs)
-            total_created += len(chunk_objs)
-        self.message_user(
-            request,
-            f'Thành công phân đoạn và sinh vector cho {queryset.count()} thủ tục ({total_created} chunks mới lưu vào pgvector)!',
-            messages.SUCCESS
-        )
+
+@admin.register(ProcedureStep)
+class ProcedureStepAdmin(admin.ModelAdmin):
+    list_display = ('procedure', 'step_order', 'title', 'note')
+    list_filter = ('procedure__category',)
+    search_fields = ('title', 'description', 'procedure__name')
+    ordering = ('procedure', 'step_order')
+
+
+@admin.register(ProcedureDocument)
+class ProcedureDocumentAdmin(admin.ModelAdmin):
+    list_display = ('procedure', 'document', 'note')
+    search_fields = ('procedure__name', 'document__title', 'document__document_number')
 
 
 @admin.register(DocumentChunk)
 class DocumentChunkAdmin(admin.ModelAdmin):
     list_display = (
         'id',
-        'reference_display',
-        'chunk_type_badge',
         'source_link',
+        'chunk_type_badge',
+        'reference',
+        'content_preview',
+        'validity_badge',
         'embedding_status',
-        'short_content',
-        'created_at',
     )
     list_filter = ('chunk_type', 'created_at')
-    search_fields = ('reference', 'content', 'legal_document__title', 'procedure__name')
-    readonly_fields = ('created_at', 'embedding_dimensions', 'source_link')
-    list_select_related = ('legal_document', 'procedure')
-    list_per_page = 25
+    search_fields = ('reference', 'content')
+    list_per_page = 30
     show_full_result_count = False
 
-    def get_queryset(self, request):
-        return super().get_queryset(request).defer('embedding').annotate(
-            is_embedded=models.Case(
-                models.When(embedding__isnull=False, then=models.Value(True)),
-                default=models.Value(False),
-                output_field=models.BooleanField()
-            )
-        )
-
-    def reference_display(self, obj):
-        return format_html(f'<strong>{obj.reference or "Đoạn trích"}</strong>')
-    reference_display.short_description = 'Tham chiếu'
+    def source_link(self, obj):
+        if obj.legal_document:
+            url = reverse('admin:core_legaldocument_change', args=[obj.legal_document.id])
+            title = obj.legal_document.document_number
+            return format_html(f'<a href="{url}" style="color:#2563eb; font-weight:600;">📜 {title}</a>')
+        elif obj.procedure:
+            url = reverse('admin:core_procedure_change', args=[obj.procedure.id])
+            title = obj.procedure.name[:35]
+            return format_html(f'<a href="{url}" style="color:#059669; font-weight:600;">📋 {title}...</a>')
+        return "—"
+    source_link.short_description = 'Nguồn gốc'
 
     def chunk_type_badge(self, obj):
         if obj.chunk_type == 'law':
-            return format_html('<span style="background:#dbeafe; color:#1e40af; padding:2px 6px; border-radius:10px; font-size:11px;">Văn bản luật</span>')
-        return format_html('<span style="background:#f3e8ff; color:#6b21a8; padding:2px 6px; border-radius:10px; font-size:11px;">Thủ tục DVC</span>')
+            return format_html('<span style="background:#dbeafe; color:#1e40af; padding:2px 6px; border-radius:8px; font-size:10px; font-weight:600;">LUẬT</span>')
+        return format_html('<span style="background:#dcfce7; color:#166534; padding:2px 6px; border-radius:8px; font-size:10px; font-weight:600;">TTHC</span>')
     chunk_type_badge.short_description = 'Loại'
 
-    def source_link(self, obj):
-        if obj.legal_document_id:
-            url = reverse('admin:core_legaldocument_change', args=[obj.legal_document_id])
-            title = obj.legal_document.document_number or obj.legal_document.title[:30]
-            return format_html(f'<a href="{url}" style="font-weight:600; color:#2563eb;">📜 {title}</a>')
-        elif obj.procedure_id:
-            url = reverse('admin:core_procedure_change', args=[obj.procedure_id])
-            title = obj.procedure.name[:35]
-            return format_html(f'<a href="{url}" style="font-weight:600; color:#0d9488;">📋 {title}...</a>')
-        return "—"
-    source_link.short_description = 'Nguồn văn bản'
+    def content_preview(self, obj):
+        text = str(obj.content or "")
+        return (text[:80] + '...') if len(text) > 80 else text
+    content_preview.short_description = 'Nội dung trích đoạn'
+
+    def validity_badge(self, obj):
+        val = (obj.metadata or {}).get('validity_status', 'active')
+        if val == 'repealed':
+            return format_html('<span style="background:#fee2e2; color:#991b1b; padding:2px 6px; border-radius:8px; font-size:10px; font-weight:bold;">BÃI BỎ</span>')
+        elif val == 'amended':
+            return format_html('<span style="background:#fef3c7; color:#92400e; padding:2px 6px; border-radius:8px; font-size:10px; font-weight:bold;">SỬA ĐỔI</span>')
+        return format_html('<span style="background:#f0fdf4; color:#166534; padding:2px 6px; border-radius:8px; font-size:10px;">HIỆU LỰC</span>')
+    validity_badge.short_description = 'Hiệu lực điều khoản'
 
     def embedding_status(self, obj):
-        is_embedded = getattr(obj, 'is_embedded', False)
-        if is_embedded:
-            return format_html(
-                '<span style="background:#10b981; color:#fff; padding:2px 6px; border-radius:10px; font-size:11px; font-weight:600;">'
-                '✔ Đã nhúng (1024d)</span>'
-            )
-        return format_html(
-            '<span style="background:#ef4444; color:#fff; padding:2px 6px; border-radius:10px; font-size:11px; font-weight:600;">'
-            '✘ Chưa nhúng</span>'
-        )
-    embedding_status.short_description = 'Vector pgvector'
-
-    def short_content(self, obj):
-        text = obj.content or ""
-        return (text[:90] + '...') if len(text) > 90 else text
-    short_content.short_description = 'Nội dung trích đoạn'
-
-    def embedding_dimensions(self, obj):
         if obj.embedding is not None:
-            return "1024 chiều (BGE-M3)"
-        return "Chưa có vector"
-    embedding_dimensions.short_description = 'Kích thước vector'
-
+            return format_html('<span style="color:#16a34a; font-weight:bold;">✔ 1024d</span>')
+        return format_html('<span style="color:#dc2626; font-weight:bold;">✖ Chưa nhúng</span>')
+    embedding_status.short_description = 'Vector pgvector'

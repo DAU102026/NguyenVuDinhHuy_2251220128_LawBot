@@ -1,29 +1,31 @@
 """
 Cấu hình giao diện Quản trị Django Admin cho LawBot AI (Chatbot App).
 Bao gồm:
-- Quản lý Phiên trò chuyện (ChatSession).
-- Giám sát Tin nhắn & Log RAG: Soi câu hỏi đã chuẩn hóa (Rewritten Query), Trích dẫn Căn cứ pháp lý & Độ trễ (Timing breakdown).
+- Quản lý Phiên trò chuyện (ChatSession / Conversation).
+- Giám sát Tin nhắn & Log RAG: Rewritten Query, Căn cứ pháp lý, Timing, Confidence Score, Unanswered.
+- Quản lý Căn cứ trích dẫn (Citation).
+- Quản lý Ý kiến phản hồi & Like/Dislike (Feedback).
 """
 
 from django.contrib import admin
 from django.utils.html import format_html
 from django.urls import reverse
 from django.db import models
-from chatbot.models import ChatSession, ChatMessage
+from chatbot.models import ChatSession, ChatMessage, Citation, Feedback
 
 
 class ChatMessageInline(admin.TabularInline):
     """Xem nhanh các lượt tin nhắn trong phiên chat."""
     model = ChatMessage
     extra = 0
-    fields = ('sender_badge', 'short_content', 'rewritten_preview', 'timing_preview', 'created_at')
-    readonly_fields = ('sender_badge', 'short_content', 'rewritten_preview', 'timing_preview', 'created_at')
+    fields = ('sender_badge', 'short_content', 'rewritten_preview', 'confidence_badge', 'timing_preview', 'created_at')
+    readonly_fields = ('sender_badge', 'short_content', 'rewritten_preview', 'confidence_badge', 'timing_preview', 'created_at')
     can_delete = True
     show_change_link = True
 
     @admin.display(description='Bên gửi')
     def sender_badge(self, obj):
-        if str(obj.sender) == 'user':
+        if str(obj.role or obj.sender) in ('user',):
             return format_html('<span style="background:#3b82f6; color:#fff; padding:2px 8px; border-radius:10px; font-weight:600; font-size:11px;">👤 Người dân</span>')
         return format_html('<span style="background:#8b5cf6; color:#fff; padding:2px 8px; border-radius:10px; font-weight:600; font-size:11px;">🤖 LawBot</span>')
 
@@ -39,6 +41,15 @@ class ChatMessageInline(admin.TabularInline):
             return format_html(f'<span style="color:#059669; font-style:italic;">"{query_str[:60]}..."</span>')
         return "—"
 
+    @admin.display(description='Độ tin cậy')
+    def confidence_badge(self, obj):
+        score = obj.confidence_score
+        if score >= 0.20:
+            return format_html(f'<span style="color:#059669; font-weight:600;">{score:.3f}</span>')
+        elif score > 0:
+            return format_html(f'<span style="color:#dc2626; font-weight:600;">⚠ {score:.3f}</span>')
+        return "—"
+
     @admin.display(description='Độ trễ')
     def timing_preview(self, obj):
         timing = obj.timing or {}
@@ -46,6 +57,14 @@ class ChatMessageInline(admin.TabularInline):
             return "—"
         total = timing.get('total_ms', 0)
         return format_html(f'<span style="font-weight:600; color:#d97706;">⚡ {total} ms</span>')
+
+
+class CitationInline(admin.TabularInline):
+    """Căn cứ trích dẫn của tin nhắn."""
+    model = Citation
+    extra = 0
+    readonly_fields = ('chunk', 'article_reference', 'relevance_score', 'created_at')
+    can_delete = False
 
 
 @admin.register(ChatSession)
@@ -80,23 +99,28 @@ class ChatMessageAdmin(admin.ModelAdmin):
         'id',
         'session_link',
         'sender_badge',
+        'intent_badge',
         'short_content',
-        'rewritten_badge',
-        'timing_summary',
+        'confidence_badge',
+        'unanswered_badge',
         'sources_count_badge',
         'rating_badge',
         'created_at',
     )
-    list_filter = ('sender', 'rating', 'created_at')
+    list_filter = ('role', 'sender', 'intent', 'is_unanswered', 'is_resolved', 'rating', 'created_at')
     search_fields = ('content', 'rewritten_query', 'feedback_comment')
     list_select_related = ('session',)
     list_per_page = 25
     show_full_result_count = False
+    inlines = [CitationInline]
     readonly_fields = (
         'session_link',
         'sender_badge',
         'content',
         'rewritten_query',
+        'confidence_score',
+        'is_unanswered',
+        'is_resolved',
         'formatted_sources',
         'formatted_timing',
         'rating_badge',
@@ -106,7 +130,12 @@ class ChatMessageAdmin(admin.ModelAdmin):
 
     fieldsets = (
         ('Thông tin chung', {
-            'fields': (('session_link', 'sender_badge'), ('rating_badge', 'feedback_comment'), 'created_at')
+            'fields': (
+                ('session_link', 'sender_badge'),
+                ('confidence_score', 'is_unanswered', 'is_resolved'),
+                ('rating_badge', 'feedback_comment'),
+                'created_at',
+            )
         }),
         ('Nội dung tin nhắn & Tiền xử lý', {
             'fields': ('content', 'rewritten_query')
@@ -125,112 +154,141 @@ class ChatMessageAdmin(admin.ModelAdmin):
         session_title = str(obj.session.title)
         return format_html(f'<a href="{url}" style="font-weight:600; color:#2563eb;">💬 {session_title[:30]}</a>')
 
-    @admin.display(description='Người gửi')
+    @admin.display(description='Bên gửi')
     def sender_badge(self, obj):
-        if str(obj.sender) == 'user':
+        role = obj.role or obj.sender
+        if role == 'user':
             return format_html('<span style="background:#3b82f6; color:#fff; padding:2px 8px; border-radius:10px; font-weight:600; font-size:11px;">👤 Người dân</span>')
         return format_html('<span style="background:#8b5cf6; color:#fff; padding:2px 8px; border-radius:10px; font-weight:600; font-size:11px;">🤖 LawBot</span>')
+
+    @admin.display(description='Ý định (Intent)')
+    def intent_badge(self, obj):
+        intent = getattr(obj, 'intent', '') or 'legal'
+        color_map = {
+            'legal': ('#dbeafe', '#1d4ed8', '⚖ Pháp lý'),
+            'greeting': ('#dcfce7', '#15803d', '👋 Chào hỏi'),
+            'thanks': ('#fef3c7', '#b45309', '🙏 Cảm ơn'),
+            'bye': ('#f3e8ff', '#7e22ce', '🙋 Tạm biệt'),
+            'about': ('#e0e7ff', '#4338ca', 'ℹ Giới thiệu'),
+            'ack': ('#f1f5f9', '#475569', '👌 Xác nhận'),
+        }
+        bg, fg, label = color_map.get(intent, ('#f3f4f6', '#374151', intent))
+        return format_html(f'<span style="background:{bg}; color:{fg}; padding:2px 8px; border-radius:10px; font-weight:600; font-size:11px;">{label}</span>')
 
     @admin.display(description='Nội dung tóm tắt')
     def short_content(self, obj):
         text = str(obj.content or "")
         return (text[:80] + '...') if len(text) > 80 else text
 
-    @admin.display(description='Query Rewriter')
-    def rewritten_badge(self, obj):
-        if obj.rewritten_query:
-            return format_html('<span style="background:#d1fae5; color:#065f46; padding:2px 6px; border-radius:8px; font-size:11px; font-weight:600;">✔ Đã chuẩn hóa</span>')
+    @admin.display(description='Độ tin cậy')
+    def confidence_badge(self, obj):
+        score = obj.confidence_score
+        if score >= 0.20:
+            return format_html(f'<span style="color:#059669; font-weight:bold;">{score:.3f}</span>')
+        elif score > 0:
+            return format_html(f'<span style="color:#dc2626; font-weight:bold;">⚠ {score:.3f}</span>')
         return "—"
 
-    @admin.display(description='Thời gian xử lý')
-    def timing_summary(self, obj):
-        timing = obj.timing or {}
-        if not timing:
-            return "—"
-        total = timing.get('total_ms', 0)
-        rerank = timing.get('rerank_ms', 0)
-        return format_html(
-            f'<span style="background:#fef3c7; color:#92400e; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:600;">'
-            f'⚡ Tổng: {total} ms (Rerank: {rerank} ms)</span>'
-        )
+    @admin.display(description='Trạng thái trả lời')
+    def unanswered_badge(self, obj):
+        if obj.is_unanswered:
+            status = '✔ Đã xử lý' if obj.is_resolved else '⚠ Chưa giải quyết'
+            color = '#15803d' if obj.is_resolved else '#b91c1c'
+            bg = '#dcfce7' if obj.is_resolved else '#fee2e2'
+            return format_html(f'<span style="background:{bg}; color:{color}; padding:2px 6px; border-radius:6px; font-size:10px; font-weight:bold;">{status}</span>')
+        return "—"
 
-    @admin.display(description='Căn cứ pháp lý')
+    @admin.display(description='Số căn cứ RAG')
     def sources_count_badge(self, obj):
         sources = obj.sources or []
         count = len(sources)
         if count > 0:
-            return format_html(
-                f'<span style="background:#e0e7ff; color:#3730a3; padding:2px 8px; border-radius:10px; font-weight:600; font-size:11px;">'
-                f'📚 {count} Căn cứ</span>'
-            )
+            return format_html(f'<span style="font-weight:bold; color:#2563eb;">📚 {count}</span>')
         return "—"
 
-    @admin.display(description='Phản hồi (Feedback)')
+    @admin.display(description='Đánh giá')
     def rating_badge(self, obj):
         if obj.rating == 1:
-            return format_html('<span style="background:#dcfce7; color:#15803d; padding:2px 8px; border-radius:10px; font-weight:bold; font-size:11px;">👍 Hữu ích</span>')
+            return format_html('<span style="background:#ecfdf5; color:#059669; padding:2px 8px; border-radius:12px; font-weight:600; font-size:11px;">👍 Hữu ích</span>')
         elif obj.rating == -1:
-            return format_html('<span style="background:#fee2e2; color:#b91c1c; padding:2px 8px; border-radius:10px; font-weight:bold; font-size:11px;">👎 Chưa chuẩn</span>')
-        return format_html('<span style="color:#94a3b8; font-size:11px;">Chưa đánh giá</span>')
+            return format_html('<span style="background:#fef2f2; color:#dc2626; padding:2px 8px; border-radius:12px; font-weight:600; font-size:11px;">👎 Chưa chính xác</span>')
+        return format_html('<span style="color:#9ca3af; font-size:11px;">Chưa đánh giá</span>')
 
-    @admin.display(description='Chi tiết căn cứ pháp lý')
+    @admin.display(description='Chi tiết Căn cứ pháp lý (JSON formatted)')
     def formatted_sources(self, obj):
         sources = obj.sources or []
         if not sources:
-            return "Không có căn cứ pháp lý nào được đính kèm."
-        html = '<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px;">'
-        for i, s in enumerate(sources, 1):
-            ref = s.get('reference', 'Đoạn trích')
-            doc_title = s.get('document_title', 'Văn bản')
-            doc_num = s.get('document_number', '')
-            score = s.get('rerank_score') or s.get('score', 0)
-            score_str = f"{score * 100:.1f}%" if isinstance(score, (int, float)) and score <= 1 else f"{score:.2f}"
-            html += f'''
-            <div style="margin-bottom:8px; padding-bottom:8px; border-bottom:1px dashed #cbd5e1;">
-                <strong>[{i}] {ref}</strong> — <em>{doc_title} ({doc_num})</em><br/>
-                <span style="color:#059669; font-weight:600; font-size:12px;">Độ tương quan (Score): {score_str}</span>
-            </div>
-            '''
-        html += '</div>'
-        return format_html(html)
+            return "Không có trích dẫn căn cứ."
+        html_parts = ['<div style="display:flex; flex-direction:column; gap:8px;">']
+        for s in sources:
+            score = s.get('score', 0)
+            ref = s.get('reference', '')
+            title = s.get('source_title', '')
+            snippet = s.get('snippet', '')
+            html_parts.append(
+                f'<div style="background:#f8fafc; border-left:3px solid #3b82f6; padding:8px 12px; border-radius:4px;">'
+                f'<div style="font-weight:600; color:#1e293b;">{ref} — <span style="color:#64748b;">{title}</span> (Score: {score})</div>'
+                f'<div style="color:#475569; font-size:12px; margin-top:4px;">{snippet}</div>'
+                f'</div>'
+            )
+        html_parts.append('</div>')
+        return format_html("".join(html_parts))
 
-    @admin.display(description='Phân rã độ trễ (Latency Breakdown)')
+    @admin.display(description='Chi tiết Thời gian xử lý')
     def formatted_timing(self, obj):
         timing = obj.timing or {}
         if not timing:
-            return "Không có dữ liệu thời gian."
-        html = f'''
-        <table style="width:100%; border-collapse:collapse; background:#fff; border:1px solid #e2e8f0; border-radius:6px; overflow:hidden;">
-            <tr style="background:#f1f5f9; text-align:left;">
-                <th style="padding:6px 12px; border:1px solid #e2e8f0;">Công đoạn xử lý</th>
-                <th style="padding:6px 12px; border:1px solid #e2e8f0;">Thời gian (ms)</th>
-                <th style="padding:6px 12px; border:1px solid #e2e8f0;">Ghi chú</th>
-            </tr>
-            <tr>
-                <td style="padding:6px 12px; border:1px solid #e2e8f0;">1. Chuẩn hóa câu hỏi (Query Rewriter)</td>
-                <td style="padding:6px 12px; border:1px solid #e2e8f0; font-weight:600;">{timing.get("rewrite_ms", 0)} ms</td>
-                <td style="padding:6px 12px; border:1px solid #e2e8f0; color:#64748b;">Gemini Flash API</td>
-            </tr>
-            <tr>
-                <td style="padding:6px 12px; border:1px solid #e2e8f0;">2. Tìm kiếm Vector thô (Bi-Encoder)</td>
-                <td style="padding:6px 12px; border:1px solid #e2e8f0; font-weight:600;">{timing.get("retrieve_ms", 0)} ms</td>
-                <td style="padding:6px 12px; border:1px solid #e2e8f0; color:#64748b;">BGE-M3 + pgvector Cosine</td>
-            </tr>
-            <tr>
-                <td style="padding:6px 12px; border:1px solid #e2e8f0;">3. Tái xếp hạng sâu (Reranker)</td>
-                <td style="padding:6px 12px; border:1px solid #e2e8f0; font-weight:600; color:#b45309;">{timing.get("rerank_ms", 0)} ms</td>
-                <td style="padding:6px 12px; border:1px solid #e2e8f0; color:#64748b;">bge-reranker-v2-m3</td>
-            </tr>
-            <tr>
-                <td style="padding:6px 12px; border:1px solid #e2e8f0;">4. Dẫn chiếu chéo (Cross-reference)</td>
-                <td style="padding:6px 12px; border:1px solid #e2e8f0; font-weight:600;">{timing.get("cross_ref_ms", 0)} ms</td>
-                <td style="padding:6px 12px; border:1px solid #e2e8f0; color:#64748b;">Regex & Topic Mapper</td>
-            </tr>
-            <tr style="background:#fef9c3; font-weight:bold;">
-                <td style="padding:8px 12px; border:1px solid #e2e8f0;">TỔNG THỜI GIAN TIỀN TRUY VẤN</td>
-                <td style="padding:8px 12px; border:1px solid #e2e8f0; color:#dc2626;">{timing.get("total_ms", 0)} ms</td>
-                <td style="padding:8px 12px; border:1px solid #e2e8f0;">Trước khi stream token đầu tiên</td>
-            </tr>
-        </table>
-        '''
-        return format_html(html)
+            return "Chưa ghi nhận thời gian."
+        return format_html(
+            f'<table style="width:100%; max-width:400px; border-collapse:collapse; font-size:12px;">'
+            f'<tr><td style="padding:4px; font-weight:600;">1. Query Rewriter:</td><td style="padding:4px;">{timing.get("rewriter_ms", 0)} ms</td></tr>'
+            f'<tr><td style="padding:4px; font-weight:600;">2. Retriever (BGE-M3):</td><td style="padding:4px;">{timing.get("retriever_ms", 0)} ms</td></tr>'
+            f'<tr><td style="padding:4px; font-weight:600;">3. Reranker (Cross-Encoder):</td><td style="padding:4px;">{timing.get("reranker_ms", 0)} ms</td></tr>'
+            f'<tr><td style="padding:4px; font-weight:600;">4. LLM Generation:</td><td style="padding:4px;">{timing.get("llm_ms", 0)} ms</td></tr>'
+            f'<tr style="border-top:1px solid #cbd5e1; font-weight:bold; color:#d97706;"><td style="padding:4px;">TỔNG THỜI GIAN:</td><td style="padding:4px;">{timing.get("total_ms", 0)} ms</td></tr>'
+            f'</table>'
+        )
+
+
+@admin.register(Citation)
+class CitationAdmin(admin.ModelAdmin):
+    list_display = ('id', 'message_link', 'chunk_link', 'article_reference', 'relevance_score', 'created_at')
+    search_fields = ('article_reference', 'message__content')
+    list_filter = ('created_at',)
+    ordering = ('-created_at',)
+
+    def message_link(self, obj):
+        url = reverse('admin:chatbot_chatmessage_change', args=[obj.message_id])
+        return format_html(f'<a href="{url}">Tin nhắn #{obj.message_id}</a>')
+    message_link.short_description = 'Tin nhắn'
+
+    def chunk_link(self, obj):
+        url = reverse('admin:core_documentchunk_change', args=[obj.chunk_id])
+        return format_html(f'<a href="{url}">Chunk #{obj.chunk_id}</a>')
+    chunk_link.short_description = 'Chunk'
+
+
+@admin.register(Feedback)
+class FeedbackAdmin(admin.ModelAdmin):
+    list_display = ('id', 'feedback_type', 'rating_badge', 'comment_preview', 'session_token_short', 'created_at')
+    list_filter = ('feedback_type', 'rating', 'created_at')
+    search_fields = ('comment', 'session_token')
+    ordering = ('-created_at',)
+
+    def rating_badge(self, obj):
+        if obj.rating == 1:
+            return format_html('<span style="color:#059669; font-weight:bold;">👍 Like</span>')
+        elif obj.rating == -1:
+            return format_html('<span style="color:#dc2626; font-weight:bold;">👎 Dislike</span>')
+        return "—"
+    rating_badge.short_description = 'Đánh giá'
+
+    def comment_preview(self, obj):
+        text = str(obj.comment or "")
+        return (text[:60] + '...') if len(text) > 60 else text
+    comment_preview.short_description = 'Nội dung góp ý'
+
+    def session_token_short(self, obj):
+        token = str(obj.session_token or "")
+        return f"{token[:8]}..." if token else "—"
+    session_token_short.short_description = 'Phiên'

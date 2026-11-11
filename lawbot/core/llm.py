@@ -9,6 +9,7 @@ Chức năng:
 """
 
 import os
+import re
 import logging
 from typing import Generator, Optional, overload, Literal, Union
 from dotenv import load_dotenv
@@ -19,9 +20,15 @@ from google.genai.errors import APIError, ServerError
 load_dotenv()
 logger = logging.getLogger(__name__)
 
-# Model mặc định và danh sách model dự phòng khi có tải cao (503 / 429)
-DEFAULT_MODEL = os.getenv('GEMINI_MODEL', 'gemini-3.5-flash-lite')
-FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-flash-latest']
+# Model mặc định và danh sách model dự phòng khi có tải cao (503 / 429) - Khớp Bảng 4.1 & Hình 4.1
+from django.conf import settings
+DEFAULT_MODEL = getattr(settings, 'GEMINI_PRIMARY_MODEL', os.getenv('GEMINI_MODEL', 'gemini-3.5-flash-lite'))
+fallback_models_env = os.getenv('GEMINI_FALLBACK_MODELS', 'gemini-3.8-flash,gemini-2.5-flash')
+FALLBACK_MODELS = getattr(
+    settings,
+    'GEMINI_FALLBACK_MODELS',
+    [m.strip() for m in fallback_models_env.split(',') if m.strip()]
+)
 
 _client: Optional[genai.Client] = None
 
@@ -61,6 +68,7 @@ BẠN PHẢI TUÂN THỦ NGHIÊM NGẶT CÁC QUY TẮC SAU ĐÂY:
    - Mọi kết luận, hướng dẫn hoặc điều kiện đều PHẢI viện dẫn rõ ràng căn cứ:
      Ví dụ: "Căn cứ theo Điều 13 Khoản 3 Luật Bảo hiểm xã hội 2024..." hoặc "Theo thủ tục Đăng ký kết hôn (Mã: ...)..."
    - Giúp người dân dễ dàng đối chiếu lại văn bản gốc.
+   - Chỉ dùng nguồn [n] cho thông tin bạn thực sự dựa vào và ghi chỉ số [n] ngay sau ý đó. Nếu không cần căn cứ pháp lý thì không trích dẫn.
 
 3. PHONG CÁCH VÀ BỐ CỤC TRÌNH BÀY:
    - Ngôn ngữ: Tiếng Việt chuẩn mực, lịch sự, dễ hiểu cho người dân nhưng vẫn đảm bảo tính chính xác pháp lý.
@@ -80,6 +88,14 @@ BẠN PHẢI TUÂN THỦ NGHIÊM NGẶT CÁC QUY TẮC SAU ĐÂY:
    - TUYỆT ĐỐI KHÔNG tự đóng vai luật sư tư vấn giải quyết các vụ việc tranh chấp dân sự, khiếu nại, tố tụng phức tạp (như tranh chấp đất đai nhiều đời, tranh chấp tài sản thừa kế, kiện tụng đòi bồi thường).
    - Đối với các tình huống tranh chấp phức tạp, sau khi nêu các quy định chung liên quan (nếu có trong tài liệu), bạn PHẢI đưa ra khuyến cáo:
      "⚠️ Lưu ý: Đây là tình huống pháp lý phức tạp/tranh chấp đòi hỏi phải xác minh chứng cứ và thẩm định thực tế. Bạn nên liên hệ Trung tâm Trợ giúp pháp lý Nhà nước hoặc Văn phòng Luật sư có chứng chỉ hành nghề để được tư vấn và bảo vệ quyền lợi hợp pháp."
+
+6. NGUYÊN TẮC TRÌNH BÀY SỐ LIỆU, ĐƠN VỊ VÀ CÔNG THỨC (TUYỆT ĐỐI KHÔNG DÙNG LATEX):
+   - TUYỆT ĐỐI KHÔNG sử dụng ký hiệu toán học LaTeX hoặc đặt ký hiệu/biến số/công thức trong dấu đô la (như $m^2$, $=0$, $\ge$, $\le$, $\times$, $...$).
+   - Mọi đơn vị đo lường diện tích, thể tích, phép toán phải viết bằng tiếng Việt thông thường hoặc ký tự số mũ Unicode thông dụng:
+     + Viết "m²" (hoặc "m2", "mét vuông") thay vì "$m^2$".
+     + Viết "= 0" (hoặc "bằng 0", "bằng không") thay vì "($=0$)" hoặc "$=0$".
+     + Viết ">= ", "<= " hoặc "tối thiểu", "không vượt quá" thay vì ký hiệu LaTeX.
+     + Viết "đồng", "VNĐ", "%" bình thường, tuyệt đối không chèn ký tự "$" vào văn bản.
 """
 
 QUERY_REWRITE_SYSTEM_PROMPT = """Bạn là trợ lý pháp lý AI chuyên chuẩn hóa truy vấn tìm kiếm văn bản pháp luật.
@@ -104,6 +120,39 @@ VÍ DỤ:
 # CÁC HÀM XỬ LÝ CHÍNH
 # ==========================================
 
+def clean_legal_markdown(text: str) -> str:
+    """
+    Chuẩn hóa các ký hiệu toán học LaTeX sang ký tự tiếng Việt / Unicode chuẩn.
+    Ví dụ: $m^2$ -> m², ($=0$) -> (= 0), $\ge$ -> >= hoặc ≥.
+    """
+    if not text:
+        return ''
+
+    # 1. Các biểu thức so sánh LaTeX (\ge, \le, \times, v.v.)
+    text = re.sub(r'\\(?:ge|geq)\b', '≥', text)
+    text = re.sub(r'\\(?:le|leq)\b', '≤', text)
+    text = re.sub(r'\\times\b', '×', text)
+    text = re.sub(r'\\approx\b', '≈', text)
+    text = re.sub(r'\\(?:ne|neq)\b', '≠', text)
+
+    # 2. Các biểu thức dạng ($=0$), ($= 0$), ($0$), $=0$
+    text = re.sub(r'\(\s*\\?\$?\s*=\s*0\s*\\?\$?\s*\)', '(= 0)', text)
+    text = re.sub(r'\\?\$?\s*=\s*0\s*\\?\$?', '= 0', text)
+
+    # 3. Đơn vị diện tích / thể tích có hoặc không có $
+    text = re.sub(r'\$?\s*m\^\{?2\}?\$?', 'm²', text)
+    text = re.sub(r'\$?\s*m\^\{?3\}?\$?', 'm³', text)
+    text = re.sub(r'\$?\s*cm\^\{?2\}?\$?', 'cm²', text)
+    text = re.sub(r'\$?\s*km\^\{?2\}?\$?', 'km²', text)
+
+    # 4. Loại bỏ các ký tự $ bọc quanh số học / biến số ($100 m²$, $x = 0$, $50\%$)
+    text = re.sub(r'\$([^\$\n]+)\$', r'\1', text)
+    text = re.sub(r'\$(\d+)', r'\1', text)
+    text = re.sub(r'\\%', '%', text)
+
+    return text
+
+
 def ask_gemini(
     prompt: str,
     system_instruction: Optional[str] = None,
@@ -111,6 +160,7 @@ def ask_gemini(
     temperature: float = 0.2,
     max_output_tokens: int = 2048,
     thinking_budget: Optional[int] = None,
+    response_mime_type: Optional[str] = None,
 ) -> str:
     """
     Gửi prompt đến Gemini và nhận câu trả lời hoàn chỉnh.
@@ -129,6 +179,8 @@ def ask_gemini(
                 "system_instruction": system_instruction,
                 "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
             }
+            if response_mime_type:
+                config_kwargs["response_mime_type"] = response_mime_type
             if thinking_budget is not None and "lite" not in m.lower():
                 config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
 
@@ -138,16 +190,14 @@ def ask_gemini(
                 contents=prompt,
                 config=config,
             )
-            return response.text or ""
-        except (ServerError, APIError) as e:
-            logger.warning("Lỗi gọi Gemini với model %s: %s. Thử model dự phòng...", m, e)
+            return clean_legal_markdown(response.text or "")
+        except Exception as e:
+            logger.warning("Lỗi gọi Gemini với model %s: %s. Thử model tiếp theo trong chuỗi fallback...", m, e)
             last_error = e
             continue
-        except Exception as e:
-            logger.error("Lỗi không xác định khi gọi Gemini (%s): %s", m, e)
-            raise e
 
-    raise RuntimeError(f"Tất cả các model Gemini đều không phản hồi: {last_error}")
+    logger.error("Tất cả các model Gemini đều không phản hồi: %s", last_error)
+    return "Hệ thống trợ lý AI hiện đang quá tải hoặc gặp gián đoạn tạm thời từ dịch vụ AI. Quý công dân vui lòng thử lại sau ít phút."
 
 
 def ask_gemini_stream(
@@ -189,43 +239,41 @@ def ask_gemini_stream(
                     yield chunk.text
             success = True
             break
-        except (ServerError, APIError) as e:
-            logger.warning("Lỗi stream với model %s: %s. Thử model tiếp theo...", m, e)
-            continue
         except Exception as e:
-            logger.error("Lỗi không mong muốn trong lúc stream (%s): %s", m, e)
-            raise e
+            logger.warning("Lỗi stream với model %s: %s. Thử model tiếp theo trong chuỗi fallback...", m, e)
+            continue
 
     if not success:
-        yield "Hệ thống AI hiện đang quá tải tạm thời. Vui lòng thử lại sau vài giây."
+        logger.error("Tất cả các model Gemini đều không phản hồi khi stream.")
+        yield "Hệ thống AI hiện đang quá tải hoặc gặp gián đoạn tạm thời từ dịch vụ AI. Quý công dân vui lòng thử lại sau ít phút."
 
 
-def rewrite_query_for_legal_search(
+REWRITE_AND_CLASSIFY_SYSTEM_PROMPT = """Bạn là bộ phân loại và chuẩn hóa câu hỏi cho trợ lý tra cứu pháp luật Việt Nam (Hộ tịch, Đất đai, Lao động - BHXH). Chỉ trả về JSON. legal: cần tra cứu quy định hoặc thủ tục. chitchat: chào hỏi, cảm ơn, hỏi về bot, hoặc không có nội dung pháp lý.
+
+Định dạng JSON bắt buộc:
+{"intent": "legal" | "chitchat", "query": "<câu viết lại bằng thuật ngữ pháp lý, rỗng nếu chitchat>"}"""
+
+
+def rewrite_and_classify_query(
     user_query: str,
     chat_history: Optional[list] = None,
-) -> str:
+) -> dict:
     """
-    Query Rewriter: Dùng Gemini để chuyển đổi câu hỏi thông tục thành thuật ngữ pháp lý.
-    Hỗ trợ Conversational Retrieval nếu có chat_history (khôi phục đại từ, đối tượng tỉnh lược).
-
-    Args:
-        user_query: Câu hỏi mới nhất của người dùng
-        chat_history: Danh sách tin nhắn gần nhất [{'sender': 'user'/'bot', 'content': '...'}]
-
+    Phân loại ý định và chuẩn hóa câu hỏi trong một lần gọi Gemini duy nhất (0 thêm lượt LLM).
+    
     Returns:
-        Câu truy vấn độc lập chứa đầy đủ thuật ngữ pháp lý chuẩn xác.
+        dict: {"intent": "legal" | "chitchat", "query": "<câu chuẩn hóa>"}
     """
     clean_query = user_query.strip()
     if not clean_query:
-        return clean_query
+        return {"intent": "chitchat", "query": ""}
 
     history_str = ""
     if chat_history and len(chat_history) > 0:
-        recent = chat_history[-4:]  # Lấy tối đa 4 tin gần nhất
+        recent = chat_history[-4:]
         lines = []
         for msg in recent:
             role = "Người dân" if msg.get('sender') == 'user' else "LawBot AI"
-            # Cắt ngắn nội dung câu trả lời bot trước đó để tiết kiệm token
             text = msg.get('content', '')
             if role == "LawBot AI" and len(text) > 150:
                 text = text[:150] + "..."
@@ -239,26 +287,48 @@ def rewrite_query_for_legal_search(
 [CÂU HỎI TIẾP THEO CỦA NGƯỜI DÂN]:
 "{clean_query}"
 
-Nhiệm vụ: Phân tích ngữ cảnh hội thoại và câu hỏi tiếp theo, chuyển đổi thành ĐÚNG 01 câu truy vấn tìm kiếm độc lập chứa đầy đủ thuật ngữ pháp lý chuẩn xác (khôi phục rõ đối tượng, thủ tục đang nói tới):"""
+Nhiệm vụ: Phân tích ý định câu hỏi. Trả về đúng định dạng JSON:
+{{"intent": "legal" hoặc "chitchat", "query": "<câu truy vấn chuẩn hóa chứa thuật ngữ pháp lý, hoặc rỗng nếu chitchat>"}}"""
     else:
-        prompt = f"Câu hỏi của người dân: \"{clean_query}\"\nHãy chuyển đổi thành 01 câu truy vấn tìm kiếm thuật ngữ pháp lý chuẩn xác:"
+        prompt = f"""Câu hỏi của người dân: "{clean_query}"
+Nhiệm vụ: Phân tích ý định câu hỏi. Trả về đúng định dạng JSON:
+{{"intent": "legal" hoặc "chitchat", "query": "<câu truy vấn chuẩn hóa chứa thuật ngữ pháp lý, hoặc rỗng nếu chitchat>"}}"""
 
     try:
-        rewritten = ask_gemini(
+        raw_res = ask_gemini(
             prompt=prompt,
-            system_instruction=QUERY_REWRITE_SYSTEM_PROMPT,
+            system_instruction=REWRITE_AND_CLASSIFY_SYSTEM_PROMPT,
             temperature=0.0,
             max_output_tokens=500,
             thinking_budget=0,
+            response_mime_type="application/json",
         )
-        result = rewritten.strip().strip('"').strip("'")
-        if result and len(result) > 3:
-            logger.info("Query Rewrite: '%s' -> '%s'", clean_query, result)
-            return result
+        import json
+        data = json.loads(raw_res.strip())
+        intent = data.get("intent", "legal")
+        if intent not in ("legal", "chitchat"):
+            intent = "legal"
+        rewritten = (data.get("query") or "").strip().strip('"').strip("'")
+        if intent == "legal" and not rewritten:
+            rewritten = clean_query
+        logger.info("Rewrite & Classify: '%s' -> intent=%s, query='%s'", clean_query, intent, rewritten)
+        return {"intent": intent, "query": rewritten}
     except Exception as e:
-        logger.warning("Không thể rewrite query '%s': %s. Dùng câu hỏi gốc.", clean_query, e)
+        logger.warning("Không thể rewrite & classify query '%s': %s. Mặc định là legal.", clean_query, e)
+        return {"intent": "legal", "query": clean_query}
 
-    return clean_query
+
+def rewrite_query_for_legal_search(
+    user_query: str,
+    chat_history: Optional[list] = None,
+) -> str:
+    """
+    Query Rewriter: Dùng Gemini để chuyển đổi câu hỏi thông tục thành thuật ngữ pháp lý.
+    Hỗ trợ Conversational Retrieval nếu có chat_history (khôi phục đại từ, đối tượng tỉnh lược).
+    Giữ nguyên chữ ký hàm để tương thích hoàn toàn với các module và Inspector hiện có.
+    """
+    result = rewrite_and_classify_query(user_query, chat_history=chat_history)
+    return result.get("query") or user_query.strip()
 
 
 @overload

@@ -5,7 +5,7 @@ Tối ưu hóa hiệu năng cao cho CPU / GPU:
 1. Batch Inference (batch_size=8) với torch.inference_mode() thay vì nạp cả khối 35-40 items.
 2. Dynamic Truncation (max_length=256) giúp giảm độ phức tạp Attention O(L^2) gấp 4 lần.
 3. Hard Cap ngưỡng ứng viên (tối đa 15-20 chunks) tránh bùng nổ thời gian khi truy vấn phức tạp.
-4. Tương thích 100% với Windows Smart App Control (dùng pure transformers, không phụ thuộc sklearn).
+4. Chạy được dưới Windows Smart App Control (dùng pure transformers, không phụ thuộc sklearn).
 """
 
 import os
@@ -16,7 +16,7 @@ from typing import List, Tuple, Any
 
 logger = logging.getLogger(__name__)
 
-# Ngưỡng trần ứng viên an toàn: Mặc định 40 (đảm bảo không bỏ sót chunk sâu ở rank #24)
+# Ngưỡng trần ứng viên an toàn: Mặc định 40 (giảm nguy cơ bỏ sót chunk sâu ở rank #24)
 MAX_RERANK_CANDIDATES = 40
 DEFAULT_RERANK_BATCH_SIZE = 8
 DEFAULT_MAX_LENGTH = 256

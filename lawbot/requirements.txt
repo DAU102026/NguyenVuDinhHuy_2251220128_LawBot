@@ -1,6 +1,7 @@
 # Django Core & REST API
 Django>=5.2,<6.0
 djangorestframework>=3.15.0
+djangorestframework-simplejwt>=5.3.0
 gunicorn>=22.0.0
 whitenoise>=6.6.0
 

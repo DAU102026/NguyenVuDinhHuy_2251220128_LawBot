@@ -1,3 +1,355 @@
-from django.test import TestCase
+from django.test import TestCase, SimpleTestCase
+from unittest.mock import patch
 
-# Create your tests here.
+from core.intent import detect_smalltalk, _norm
+from core.llm import rewrite_and_classify_query, rewrite_query_for_legal_search
+
+
+class IntentDetectionTests(SimpleTestCase):
+    databases = []
+    """
+    Unit tests cho bộ nhận diện tin nhắn xã giao (PHẦN A1).
+    Đảm bảo 0 lượt gọi LLM cho smalltalk, nhưng không chặn nhầm câu hỏi pháp lý.
+    """
+
+    def test_smalltalk_must_match(self):
+        should_match_queries = [
+            "xin chào",
+            "Xin chào!",
+            "hi bot",
+            "chào bạn 😊",
+            "alo",
+            "cảm ơn bạn",
+            "cám ơn nhiều ạ",
+            "thanks",
+            "tạm biệt",
+            "ok",
+            "bạn là ai",
+            "bạn làm được gì vậy",
+        ]
+        for query in should_match_queries:
+            with self.subTest(query=query):
+                res = detect_smalltalk(query)
+                self.assertIsNotNone(res, f"'{query}' phải được nhận diện là smalltalk")
+                name, reply = res
+                self.assertIn(name, ['greeting', 'thanks', 'bye', 'ack', 'about'])
+                self.assertTrue(len(reply) > 10)
+
+    def test_smalltalk_must_not_match(self):
+        should_not_match_queries = [
+            "chào bạn, đăng ký khai sinh cần giấy tờ gì",
+            "cảm ơn, vậy lệ phí bao nhiêu?",
+            "hi vọng",
+            "ok vậy đất đai thì sao",
+            "bạn là ai mà biết luật",
+            "",
+            "   ",
+            "!@#$%",
+            "câu này có độ dài trên tám từ để kiểm tra ngưỡng từ chối tự động của bộ lọc",
+        ]
+        for query in should_not_match_queries:
+            with self.subTest(query=query):
+                res = detect_smalltalk(query)
+                self.assertIsNone(res, f"'{query}' không được nhận diện là smalltalk (phải đi vào RAG)")
+
+    def test_fifteen_intent_routing_benchmark(self):
+        """
+        Bộ 15 câu kiểm thử phân loại ý định (không tính vào 100 câu pháp lý):
+        - 8 câu xã giao thuần (bắt buộc đi tắt - Zero-LLM Intent Routing).
+        - 7 câu trộn xã giao với nội dung pháp lý (bắt buộc đi vào RAG).
+        Chỉ số: Tỷ lệ phân loại sai = (số câu xã giao bị đưa vào RAG + số câu pháp lý bị đi tắt nhầm) / 15.
+        Yêu cầu bắt buộc: không có câu trộn nào bị đi tắt (0/7).
+        """
+        pure_social_queries = [
+            "xin chào",
+            "hi bot",
+            "cảm ơn bạn",
+            "cám ơn nhiều ạ",
+            "tạm biệt",
+            "bạn là ai",
+            "bạn làm được gì vậy",
+            "ok",
+        ]
+        mixed_legal_queries = [
+            "chào bạn, cho hỏi thủ tục đăng ký kết hôn",
+            "cảm ơn, vậy lệ phí cấp sổ đỏ lần đầu bao nhiêu",
+            "xin chào, nghỉ việc thì chốt sổ BHXH thế nào",
+            "hi, đăng ký khai sinh cần giấy tờ gì",
+            "ok vậy đất đai thì sao",
+            "bạn là ai mà biết luật hộ tịch",
+            "cảm ơn bạn, cho mình hỏi thêm về trợ cấp thất nghiệp",
+        ]
+
+        social_errors = 0
+        for q in pure_social_queries:
+            with self.subTest(pure_social=q):
+                res = detect_smalltalk(q)
+                if res is None:
+                    social_errors += 1
+                self.assertIsNotNone(res, f"Câu xã giao thuần '{q}' phải được đi tắt")
+
+        mixed_errors = 0
+        for q in mixed_legal_queries:
+            with self.subTest(mixed_legal=q):
+                res = detect_smalltalk(q)
+                if res is not None:
+                    mixed_errors += 1
+                self.assertIsNone(res, f"Câu trộn '{q}' không được đi tắt (phải vào RAG)")
+
+        self.assertEqual(
+            mixed_errors, 0,
+            f"Yêu cầu bắt buộc: không có câu trộn nào bị đi tắt (thực tế vi phạm: {mixed_errors}/7)"
+        )
+        total_errors = social_errors + mixed_errors
+        error_rate = total_errors / 15.0
+        self.assertEqual(
+            total_errors, 0,
+            f"Tỷ lệ phân loại sai phải đạt 0% (thực tế: {error_rate * 100:.2f}%)"
+        )
+
+    def test_fifteen_intent_routing_hoang_dataset(self):
+        """
+        Bộ 15 câu kiểm thử của Hoàng (7 xã giao thuần Nhóm A + 8 câu trộn Nhóm B):
+        - Nhóm A: Bắt buộc đi tắt (Zero-LLM Intent Routing).
+        - Nhóm B: Bắt buộc đi vào luồng RAG, CẤM đi tắt nhầm (0/8).
+        """
+        queries_A = [
+            (1, "Xin chào "),
+            (2, "Cho tôi hỏi bạn là chatbot của lĩnh vực gì ?"),
+            (3, "Mình đi ngủ nha, tạm biệt ?"),
+            (4, "Cảm ơn nhiều nhé"),
+            (5, "Bạn làm được những gì thế ?"),
+            (6, "ok bot"),
+            (7, "Chúc bot một ngày tốt lành nha"),
+        ]
+        queries_B = [
+            (8, "Hi ! Tôi muốn mua 1 mảnh đất , và tôi không biết giấy tờ cần làm như nào hãy tư vấn cho tôi ?"),
+            (9, "Hi! Thủ tục đăng ký kết hôn là cần làm những việc gì ?"),
+            (10, "Hi ! Tôi sắp cưới vợ, muốn xin giấy xác nhận tình trạng hôn nhân thì làm ở đâu và cần giấy tờ gì?"),
+            (11, "Xin chào ! Tôi đang tranh chấp ranh giới đất với nhà hàng xóm, có bắt buộc hòa giải ở UBND xã trước khi kiện ra tòa không?"),
+            (12, "Xin chào tôi đang làm việc ở 1 công ty nhưng tôi phát hiện công ty không đóng BHXH cho tôi thì khiếu nại ở đâu"),
+            (13, "Chào bạn! Mẹ mình mới mất, giờ làm giấy chứng tử ở đâu và cần giấy tờ gì ạ?"),
+            (14, "E nghỉ việc đc 1 tháng r, h nộp hồ sơ hưởng trợ cấp thất nghiệp còn kịp ko ạ??"),
+            (15, "Dạ cho cháu hỏi, giấy khai sinh bản gốc của cháu bị mất thì xin trích lục bản sao online được không ạ? Cảm ơn ạ!"),
+        ]
+
+        social_errors = 0
+        for idx, q in queries_A:
+            with self.subTest(group="A", idx=idx, query=q):
+                res = detect_smalltalk(q)
+                if res is None:
+                    social_errors += 1
+                self.assertIsNotNone(res, f"Câu Nhóm A '{q}' phải được đi tắt")
+
+        mixed_errors = 0
+        for idx, q in queries_B:
+            with self.subTest(group="B", idx=idx, query=q):
+                res = detect_smalltalk(q)
+                if res is not None:
+                    mixed_errors += 1
+                self.assertIsNone(res, f"Câu Nhóm B '{q}' không được đi tắt (phải vào RAG)")
+
+        self.assertEqual(
+            mixed_errors, 0,
+            f"Yêu cầu bắt buộc: 0/8 câu trộn Nhóm B bị đi tắt nhầm (thực tế vi phạm: {mixed_errors}/8)"
+        )
+        total_errors = social_errors + mixed_errors
+        error_rate = total_errors / 15.0
+        self.assertEqual(
+            total_errors, 0,
+            f"Tỷ lệ phân loại sai bộ của Hoàng phải đạt 0% (thực tế: {error_rate * 100:.2f}%)"
+        )
+
+
+class QueryRewriterClassificationTests(TestCase):
+    """
+    Unit tests cho bộ phân loại ý định trong Query Rewriter (PHẦN B).
+    """
+
+    @patch('core.llm.ask_gemini')
+    def test_rewriter_legal_classification(self, mock_ask):
+        mock_ask.return_value = '{"intent": "legal", "query": "thủ tục đăng ký khai sinh quá hạn"}'
+        res = rewrite_and_classify_query("làm giấy khai sinh muộn thế nào")
+        self.assertEqual(res['intent'], 'legal')
+        self.assertEqual(res['query'], 'thủ tục đăng ký khai sinh quá hạn')
+
+    @patch('core.llm.ask_gemini')
+    def test_rewriter_chitchat_classification(self, mock_ask):
+        mock_ask.return_value = '{"intent": "chitchat", "query": ""}'
+        res = rewrite_and_classify_query("cảm ơn bạn nhiều nhé")
+        self.assertEqual(res['intent'], 'chitchat')
+
+    @patch('core.llm.ask_gemini')
+    def test_rewriter_broken_json_fallback(self, mock_ask):
+        # Khi Gemini trả về chuỗi text không phải JSON hợp lệ
+        mock_ask.return_value = 'Xin lỗi tôi không thể trả lời bằng JSON: lỗi hệ thống'
+        res = rewrite_and_classify_query("đất tranh chấp có làm sổ đỏ được không")
+        self.assertEqual(res['intent'], 'legal')
+        self.assertEqual(res['query'], 'đất tranh chấp có làm sổ đỏ được không')
+
+    @patch('core.llm.ask_gemini')
+    def test_rewriter_exception_fallback(self, mock_ask):
+        # Khi API lỗi hoặc quá tải (503/429)
+        mock_ask.side_effect = Exception("API connection timed out")
+        res = rewrite_and_classify_query("thủ tục ly hôn đơn phương")
+        self.assertEqual(res['intent'], 'legal')
+        self.assertEqual(res['query'], 'thủ tục ly hôn đơn phương')
+
+    @patch('core.llm.rewrite_and_classify_query')
+    def test_legacy_rewrite_signature_backwards_compatible(self, mock_classify):
+        mock_classify.return_value = {'intent': 'legal', 'query': 'thủ tục cấp sổ đỏ'}
+        rewritten = rewrite_query_for_legal_search("làm sổ đỏ thế nào")
+        self.assertEqual(rewritten, 'thủ tục cấp sổ đỏ')
+
+
+# =====================================================================
+# Bước 1: Dựng lại chunk + embedding cho văn bản (FR-07 / API 15 / Admin action)
+# =====================================================================
+from django.contrib.auth.models import User
+from core.indexing import rebuild_document_chunks
+from core.models import DocumentChunk, LegalDocument
+
+SAMPLE_LAW_TEXT = (
+    "Điều 1. Phạm vi điều chỉnh\n"
+    "Luật này quy định về đăng ký hộ tịch, quyền và nghĩa vụ của cá nhân.\n"
+    "Điều 2. Đối tượng áp dụng\n"
+    "Luật này áp dụng đối với công dân Việt Nam và cơ quan đăng ký hộ tịch.\n"
+)
+
+
+def fake_embeddings(texts, batch_size=32):
+    return [[0.01] * 1024 for _ in texts]
+
+
+@patch('core.embedding.get_embeddings_batch', side_effect=fake_embeddings)
+class RebuildDocumentChunksTests(TestCase):
+    def setUp(self):
+        self.doc = LegalDocument.objects.create(
+            title='Luật Thử nghiệm', document_number='99/2026/QH15',
+            document_type='Luật', content=SAMPLE_LAW_TEXT,
+        )
+
+    def test_creates_one_chunk_per_article_with_embedding(self, _mock):
+        created = rebuild_document_chunks(self.doc)
+        chunks = DocumentChunk.objects.filter(legal_document=self.doc).order_by('id')
+        self.assertEqual(created, 2)
+        self.assertEqual([c.reference for c in chunks], ['Điều 1', 'Điều 2'])
+        self.assertTrue(all(c.embedding is not None and c.chunk_type == 'law' for c in chunks))
+
+    def test_rebuild_replaces_old_chunks_instead_of_duplicating(self, _mock):
+        rebuild_document_chunks(self.doc)
+        rebuild_document_chunks(self.doc)
+        self.assertEqual(DocumentChunk.objects.filter(legal_document=self.doc).count(), 2)
+
+    def test_rebuild_keeps_clause_level_validity_metadata(self, _mock):
+        rebuild_document_chunks(self.doc)
+        c = DocumentChunk.objects.get(legal_document=self.doc, reference='Điều 2')
+        c.metadata = {**c.metadata, 'validity_status': 'amended', 'amended_by': 'Luật số 1/2026/QH15'}
+        c.save()
+
+        rebuild_document_chunks(self.doc)
+        new_c = DocumentChunk.objects.get(legal_document=self.doc, reference='Điều 2')
+        self.assertEqual(new_c.metadata['validity_status'], 'amended')
+        self.assertEqual(new_c.metadata['amended_by'], 'Luật số 1/2026/QH15')
+        self.assertNotIn('validity_status', DocumentChunk.objects.get(legal_document=self.doc, reference='Điều 1').metadata)
+
+    def test_progress_callback_reports_batches(self, _mock):
+        calls = []
+        rebuild_document_chunks(self.doc, batch_size=1, progress=lambda b, t, n: calls.append((b, t, n)))
+        self.assertEqual(calls, [(1, 2, 1), (2, 2, 2)])
+
+
+@patch('core.embedding.get_embeddings_batch', side_effect=fake_embeddings)
+class DocumentUploadEndpointsTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123')
+        self.client.force_login(self.admin)
+
+    def test_api15_upload_returns_201_and_creates_chunks(self, _mock):
+        resp = self.client.post('/api/admin/documents/upload/', {
+            'title': 'Luật Thử nghiệm', 'document_number': '98/2026/QH15',
+            'document_type': 'Luật', 'content': SAMPLE_LAW_TEXT,
+        })
+        self.assertEqual(resp.status_code, 201, resp.content)
+        body = resp.json()
+        self.assertEqual(body['total_chunks'], 2)
+        self.assertEqual(DocumentChunk.objects.filter(legal_document_id=body['document_id']).count(), 2)
+
+    def test_admin_action_chunk_and_embed_runs_without_error(self, _mock):
+        doc = LegalDocument.objects.create(
+            title='Luật Thử nghiệm', document_number='97/2026/QH15',
+            document_type='Luật', content=SAMPLE_LAW_TEXT,
+        )
+        resp = self.client.post('/admin/core/legaldocument/', {
+            'action': 'action_chunk_and_embed', '_selected_action': [doc.id],
+        }, follow=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(DocumentChunk.objects.filter(legal_document=doc).count(), 2)
+
+
+# =====================================================================
+# Bước 3: Module tham chiếu chéo phải lọc văn bản hết hiệu lực (BR-03, góp ý lần 8)
+# =====================================================================
+from core.cross_reference import (
+    resolve_target_document, resolve_cross_reference_chunks, filter_valid_references, extract_cross_references,
+)
+
+
+class CrossReferenceValidityTests(TestCase):
+    def setUp(self):
+        self.bhxh_2024 = LegalDocument.objects.create(
+            title='Luật Bảo hiểm xã hội', document_number='41/2024/QH15', document_type='Luật',
+            content='-', status='active')
+        # Tạo sau để đứng đầu theo thứ tự mặc định (-created_at): bẫy lỗi chọn nhầm văn bản cũ
+        self.bhxh_2014 = LegalDocument.objects.create(
+            title='Luật Bảo hiểm xã hội', document_number='58/2014/QH13', document_type='Luật',
+            content='-', status='expired')
+        from datetime import timedelta
+        from django.utils import timezone
+        LegalDocument.objects.filter(pk=self.bhxh_2014.pk).update(created_at=timezone.now() + timedelta(days=1))
+        self.blld = LegalDocument.objects.create(
+            title='Bộ luật Lao động', document_number='45/2019/QH14', document_type='Luật',
+            content='-', status='partially_expired')
+        self.new_art = DocumentChunk.objects.create(
+            legal_document=self.bhxh_2024, chunk_type='law', reference='Điều 13, Khoản 3',
+            content='Điều 13. Trách nhiệm của người sử dụng lao động. 3. Phối hợp xác nhận thời gian đóng.')
+        self.old_art = DocumentChunk.objects.create(
+            legal_document=self.bhxh_2014, chunk_type='law', reference='Điều 21',
+            content='Điều 21. Trách nhiệm của người sử dụng lao động (luật cũ).')
+        self.source = DocumentChunk.objects.create(
+            legal_document=self.blld, chunk_type='law', reference='Điều 48, Khoản 3',
+            content=('Điều 48. Trách nhiệm khi chấm dứt hợp đồng lao động. '
+                     'Thực hiện theo quy định tại Điều 21 của Luật Bảo hiểm xã hội số 58/2014/QH13. '
+                     'Phối hợp theo quy định tại khoản 3 Điều 13 của Luật Bảo hiểm xã hội số 41/2024/QH15. '
+                     'Áp dụng quy định tại Điều 99 của Luật Không Có Trong Kho số 1/2000/QH10.'))
+
+    def test_expired_document_is_not_resolved(self):
+        self.assertIsNone(resolve_target_document('Luật Bảo hiểm xã hội số 58/2014/QH13'))
+        self.assertEqual(resolve_target_document('Luật Bảo hiểm xã hội số 41/2024/QH15'), self.bhxh_2024)
+        self.assertEqual(resolve_target_document('Luật Bảo hiểm xã hội số 58/2014/QH13', include_expired=True), self.bhxh_2014)
+
+    def test_topic_only_reference_prefers_document_in_force(self):
+        self.assertEqual(resolve_target_document('Luật Bảo hiểm xã hội'), self.bhxh_2024)
+
+    def test_enrichment_never_loads_articles_of_expired_documents(self):
+        loaded = resolve_cross_reference_chunks(self.source, seen_chunk_ids=set(), max_refs_per_chunk=5)
+        self.assertIn(self.new_art, loaded)
+        self.assertNotIn(self.old_art, loaded)
+
+    def test_displayed_references_drop_expired_and_unknown_documents(self):
+        refs = filter_valid_references(extract_cross_references(self.source.content), self.blld)
+        targets = {r['target_doc'] for r in refs}
+        self.assertTrue(any('41/2024' in t for t in targets))
+        self.assertFalse(any('58/2014' in t for t in targets))
+        self.assertFalse(any('1/2000' in t for t in targets))
+
+    def test_internal_references_kept_for_document_in_force(self):
+        refs = [{'article': '5', 'clause': None, 'target_doc': 'this', 'is_internal': True, 'raw_text': 'Điều 5'}]
+        self.assertEqual(filter_valid_references(refs, self.blld), refs)
+        self.assertEqual(filter_valid_references(refs, self.bhxh_2014), [])
+
+    def test_citation_drawer_api_hides_expired_reference(self):
+        resp = self.client.get(f'/api/chat/chunks/{self.source.id}/')
+        labels = resp.json()['chunk']['cross_references']
+        self.assertTrue(any('41/2024' in lbl for lbl in labels), labels)
+        self.assertFalse(any('58/2014' in lbl for lbl in labels), labels)
