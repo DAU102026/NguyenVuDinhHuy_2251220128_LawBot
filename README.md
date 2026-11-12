@@ -121,19 +121,27 @@ cp lawbot/.env.example lawbot/.env
 ```env
 DEBUG=False
 DJANGO_SECRET_KEY=your-generated-secret-key
-DATABASE_URL=postgresql://postgres:postgrespassword@127.0.0.1:5432/lawbot_db
+DATABASE_URL=postgresql://postgres:CHANGE_ME@127.0.0.1:5432/lawbot_db
 GEMINI_API_KEY=your-gemini-api-key-here
 GEMINI_MODEL=gemini-3.5-flash-lite
 ALLOWED_HOSTS=localhost,127.0.0.1
 ```
 
 ### Bước 5: Chạy bằng Docker Compose (Khuyến nghị)
-Hệ thống hỗ trợ đóng gói đầy đủ (PostgreSQL 16 + pgvector, Django Backend, React Frontend + Nginx):
+Hệ thống hỗ trợ đóng gói đầy đủ (PostgreSQL 16 + pgvector, Django Backend, React Frontend + Nginx, tiến trình dọn dẹp định kỳ BR-06).
+
+Tạo file `.env` ở **thư mục gốc** (cạnh `docker-compose.yml`, không commit) chứa mật khẩu PostgreSQL. `docker compose` sẽ báo lỗi nếu thiếu biến này:
+```env
+POSTGRES_PASSWORD=<mật-khẩu-mạnh-tự-đặt>
+```
 ```bash
 docker compose up -d --build
 ```
 - Frontend: `http://localhost/`
 - Django Admin: `http://localhost/admin/`
+- Cổng `5432` (PostgreSQL) và `8000` (Django) chỉ mở cho chính máy chủ (`127.0.0.1`); người dùng truy cập qua Nginx ở cổng `80`.
+
+> Mật khẩu chỉ được PostgreSQL áp dụng khi khởi tạo volume lần đầu. Với volume đã có dữ liệu, đổi mật khẩu bằng `ALTER USER postgres WITH PASSWORD '...'` rồi cập nhật `.env`.
 
 ### Bước 6: Nạp dữ liệu ban đầu (Local Dev hoặc trong container)
 ```bash
