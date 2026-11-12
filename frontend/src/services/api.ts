@@ -45,8 +45,9 @@ export async function createNewSession(title?: string): Promise<{ session_id: st
     body: JSON.stringify({ title: title || 'Cuộc trò chuyện mới' }),
   });
   if (!res.ok) {
-    if (res.status === 429) {
-      throw new Error('Vượt quá giới hạn tạo phiên (5 phiên/giờ theo BR-04). Vui lòng thử lại sau.');
+    const body = await res.json().catch(() => null);
+    if (res.status === 429 && body && typeof body.error === 'string') {
+      throw new Error(body.error);
     }
     throw new Error('Không thể tạo phiên trò chuyện mới');
   }
@@ -74,6 +75,8 @@ export async function fetchSessionMessages(
       id: m.id,
       role: m.role || (m.sender === 'bot' ? 'assistant' : 'user'),
       sender: m.sender || (m.role === 'assistant' ? 'bot' : 'user'),
+      // Giữ intent để phân biệt câu xã giao với câu pháp lý khi nạp lại lịch sử phiên
+      intent: m.intent,
       content: m.content,
       rewritten_query: m.rewritten_query,
       confidence_score: m.confidence_score,
@@ -210,6 +213,17 @@ export interface StreamChatCallbacks {
   onError?: (err: Error) => void;
 }
 
+export class ChatRequestError extends Error {
+  status: number;
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'ChatRequestError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
 export async function streamChat(
   params: {
     session_id?: string;
@@ -241,11 +255,11 @@ export async function streamChat(
   });
 
   if (!res.ok) {
-    if (res.status === 429) {
-      throw new Error('Quá tần suất câu hỏi (tối đa 30 câu/phút). Vui lòng đợi giây lát.');
-    }
-    const errorText = await res.text().catch(() => '');
-    throw new Error(`Lỗi kết nối (${res.status}): ${errorText}`);
+    // 429 (BR-04: quá 20 câu/phiên, 5 phiên mới/giờ, 30 câu/phút) và 400 (câu hỏi quá 500 ký tự):
+    // hiển thị đúng thông báo server trả về, trong đó có thời gian cần chờ
+    const body = await res.json().catch(() => null);
+    const serverMsg = body && typeof body.error === 'string' ? body.error : '';
+    throw new ChatRequestError(serverMsg || `Lỗi kết nối (${res.status}).`, res.status, body?.code);
   }
 
   if (!res.body) throw new Error('Không nhận được ReadableStream từ server');

@@ -3,6 +3,9 @@ import { Send, ArrowDown } from 'lucide-react';
 import type { Message } from '../types';
 import { ChatMessageItem } from './ChatMessage';
 
+// BR-04: độ dài câu hỏi tối đa (khớp MAX_QUESTION_LENGTH ở backend chatbot/views.py)
+const MAX_QUESTION_LENGTH = 500;
+
 interface ChatPanelProps {
   messages: Message[];
   isStreaming: boolean;
@@ -211,6 +214,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
               rows={1}
+              maxLength={MAX_QUESTION_LENGTH}
               placeholder="Nhập câu hỏi pháp lý hoặc thủ tục (Hộ tịch, Đất đai, Lao động)..."
               className="flex-1 max-h-36 min-h-[44px] py-2.5 px-3 bg-transparent text-ink placeholder:text-ink-subtle text-sm focus:outline-none resize-none leading-relaxed select-text"
             />
@@ -224,6 +228,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               <Send className="w-4 h-4 text-white" />
             </button>
           </form>
+
+          {input.length > MAX_QUESTION_LENGTH - 100 && (
+            <div className={`text-right text-[11px] px-1 ${input.length >= MAX_QUESTION_LENGTH ? 'text-rose-500 font-medium' : 'text-ink-subtle'}`}>
+              {input.length}/{MAX_QUESTION_LENGTH} ký tự
+            </div>
+          )}
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between text-[11px] text-ink-muted px-1 gap-1">
             <span>Đối chiếu từ CSDL Văn bản QPPL & Cổng Dịch vụ công Quốc gia</span>

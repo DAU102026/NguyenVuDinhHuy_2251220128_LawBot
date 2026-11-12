@@ -4,7 +4,7 @@ import { ChatSidebar } from './components/ChatSidebar';
 import { ChatPanel } from './components/ChatPanel';
 import { CitationDrawer } from './components/CitationDrawer';
 import type { ChatSession, Message } from './types';
-import { fetchSessions, createNewSession, fetchSessionMessages, deleteSession, streamChat, updateSessionTitle } from './services/api';
+import { fetchSessions, createNewSession, fetchSessionMessages, deleteSession, streamChat, updateSessionTitle, ChatRequestError } from './services/api';
 
 // Trình duyệt chỉ biết các phiên do chính nó tạo: lưu {session_id, session_token} trong LocalStorage
 const SESSIONS_STORAGE_KEY = 'lawbot_sessions';
@@ -33,6 +33,15 @@ export function App() {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
+  // Thông báo ngắn cho các thao tác bị từ chối (đang trả lời, vượt giới hạn BR-04...)
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+  const showNotice = (text: string) => {
+    setNotice(text);
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setNotice(null), 6000);
+  };
+  const BUSY_NOTICE = 'Hệ thống đang trả lời câu hỏi trước. Vui lòng đợi câu trả lời hoàn tất rồi thao tác tiếp.';
   const [selectedChunkId, setSelectedChunkId] = useState<number | null>(null);
   // Load initial sessions
   const loadSessions = useCallback(async () => {
@@ -81,13 +90,19 @@ export function App() {
 
   // Handle switching to a session
   const handleSelectSession = (sessionId: string) => {
-    if (isStreaming) return;
+    if (isStreaming) {
+      if (sessionId !== activeSessionId) showNotice(BUSY_NOTICE);
+      return;
+    }
     setActiveSessionId(sessionId);
   };
 
   // Handle creating a new session
   const handleNewSession = async () => {
-    if (isStreaming) return;
+    if (isStreaming) {
+      showNotice(BUSY_NOTICE);
+      return;
+    }
     try {
       const newSess = await createNewSession('Cuộc trò chuyện mới');
       setSessions((prev) => [
@@ -101,15 +116,19 @@ export function App() {
       ]);
       setActiveSessionId(newSess.session_id);
       setMessages([]);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Lỗi tạo phiên mới:', err);
+      showNotice(err?.message || 'Không thể tạo phiên trò chuyện mới.');
     }
   };
 
   // Handle deleting a session
   const handleDeleteSession = async (sessionId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (isStreaming) return;
+    if (isStreaming) {
+      showNotice(BUSY_NOTICE);
+      return;
+    }
     try {
       const token = tokenOf(sessionId);
       const ok = token ? await deleteSession(sessionId, token) : false;
@@ -132,7 +151,11 @@ export function App() {
 
   // Handle clearing all sessions
   const handleClearAllSessions = async () => {
-    if (isStreaming || sessions.length === 0) return;
+    if (isStreaming) {
+      showNotice(BUSY_NOTICE);
+      return;
+    }
+    if (sessions.length === 0) return;
     if (!window.confirm('Bạn có chắc chắn muốn xóa toàn bộ lịch sử trò chuyện?')) return;
     try {
       await Promise.all(
@@ -293,12 +316,34 @@ export function App() {
       );
     } catch (err: any) {
       console.error('Lỗi khi gọi streamChat:', err);
+      // Server từ chối trước khi mở luồng (429/400): thay bong bóng đang tải bằng thông báo của server
+      if (err instanceof ChatRequestError) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === tempBotId && m.isStreaming
+              ? { ...m, isStreaming: false, content: `⚠️ ${err.message}`, sources: [], is_unanswered: true }
+              : m
+          )
+        );
+      }
       setIsStreaming(false);
     }
   };
 
   return (
     <div className="h-screen w-screen overflow-hidden flex bg-paper text-ink font-sans relative">
+
+      {notice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-32px)] sm:max-w-md flex items-start gap-2 px-4 py-2.5 rounded-lg bg-amber-50 text-amber-900 border border-amber-300 shadow-lg text-sm"
+        >
+          <span aria-hidden="true">⚠️</span>
+          <span className="flex-1">{notice}</span>
+          <button onClick={() => setNotice(null)} className="ml-2 text-amber-700 hover:text-amber-900" aria-label="Đóng thông báo">✕</button>
+        </div>
+      )}
       
       {/* Background Dong Son Legal Watermark */}
       <svg
