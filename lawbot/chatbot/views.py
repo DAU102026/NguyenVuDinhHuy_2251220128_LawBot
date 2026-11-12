@@ -17,7 +17,7 @@ from typing import Optional
 from django.shortcuts import render
 from django.http import JsonResponse, StreamingHttpResponse
 from django.views.decorators.csrf import csrf_exempt
-from django.db import models, connection
+from django.db import models, connection, transaction
 from django.utils import timezone
 from django.conf import settings
 from django.core.cache import cache
@@ -34,6 +34,10 @@ from core.reranker import rerank
 from core.cross_reference import extract_cross_references, resolve_cross_reference_chunks, filter_valid_references
 from core.llm import rewrite_query_for_legal_search, rewrite_and_classify_query, ask_gemini_stream, LEGAL_SYSTEM_PROMPT, LLM_UNAVAILABLE_MESSAGE, clean_legal_markdown
 from core.citation_matching import extract_used_sources
+from core.indexing import rebuild_procedure_chunks
+from core.procedure_content import (
+    ProcedureInputError, clean_text, parse_required_docs, parse_steps, required_docs_to_text, steps_to_text,
+)
 from core.intent import detect_smalltalk, _REPLIES
 from chatbot.models import ChatSession, ChatMessage, Citation, Feedback
 
@@ -476,7 +480,8 @@ def chat_stream_api(request):
             yield sse_event('done', {
                 'message_id': bot_msg.id,
                 'session_id': str(session.session_id),
-                'intent': 'chitchat',
+                # Cùng nhãn đã lưu ở ChatMessage.intent (giá trị trong ERD), không dùng nhãn 'chitchat' của Rewriter
+                'intent': cc_intent,
                 'used_sources': [],
                 'timing': {
                     'total_ms': total_duration,
@@ -1547,9 +1552,49 @@ def admin_chunk_validity_api(request, chunk_id):
     }, status=200)
 
 
+PROCEDURE_CATEGORIES = [value for value, _ in Procedure.CATEGORY_CHOICES]
+PROCEDURE_TEXT_FIELDS = ('level', 'description', 'submission_place', 'fee', 'processing_time',
+                         'legal_basis', 'required_documents')
+
+
+def parse_json_object(request):
+    """Đọc body JSON dạng object. Trả về (data, None) hoặc ({}, JsonResponse 400)."""
+    if not request.body:
+        return {}, None
+    try:
+        data = json.loads(request.body.decode('utf-8'))
+    except (ValueError, UnicodeDecodeError):
+        return {}, JsonResponse({'success': False, 'error': 'Body không phải JSON hợp lệ.'}, status=400)
+    if not isinstance(data, dict):
+        return {}, JsonResponse({'success': False, 'error': 'Body JSON phải là một object.'}, status=400)
+    return data, None
+
+
+def replace_procedure_steps(proc, steps: list) -> None:
+    """Thay toàn bộ các bước (ProcedureStep) của TTHC theo danh sách đã chuẩn hóa."""
+    ProcedureStep.objects.filter(procedure=proc).delete()
+    ProcedureStep.objects.bulk_create([
+        ProcedureStep(procedure=proc, step_order=i, title=st['title'], description=st['description'], note=st['note'])
+        for i, st in enumerate(steps, 1)
+    ])
+
+
+def reindex_procedure(proc) -> dict:
+    """Dựng lại chunk RAG của TTHC. Lỗi embedding không làm mất dữ liệu đã lưu; báo lại để admin lưu lại sau."""
+    try:
+        return {'total_chunks': rebuild_procedure_chunks(proc), 'index_status': 'embedded_success'}
+    except Exception as e:
+        logger.error("Không dựng lại được chunk cho TTHC %s: %s", proc.id, e)
+        return {
+            'total_chunks': DocumentChunk.objects.filter(procedure=proc).count(),
+            'index_status': 'embedding_failed',
+            'index_error': 'Đã lưu thủ tục nhưng chưa cập nhật được dữ liệu tra cứu. Vui lòng lưu lại sau.',
+        }
+
+
 @csrf_exempt
 def admin_procedure_create_api(request):
-    """API 18: Thêm mới TTHC (POST - IsAdminUser) -> Trả 201."""
+    """API 18: Thêm mới TTHC (POST - IsAdminUser) -> Trả 201. Tạo luôn chunk để chatbot tra cứu được."""
     is_admin, status_code, err_msg, user = authenticate_admin_request(request)
     if not is_admin:
         return JsonResponse({'success': False, 'error': err_msg}, status=status_code)
@@ -1557,171 +1602,240 @@ def admin_procedure_create_api(request):
     if request.method != 'POST':
         return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
-    data = {}
-    if request.body:
-        try:
-            data = json.loads(request.body.decode('utf-8'))
-        except Exception:
-            pass
+    data, error = parse_json_object(request)
+    if error:
+        return error
 
-    name = data.get('name') or data.get('title', '')
-    if not name:
-        return JsonResponse({'success': False, 'error': 'Tên thủ tục là bắt buộc.'}, status=400)
+    try:
+        name = clean_text(data, 'name', None) or clean_text(data, 'title', '')
+        if not name:
+            raise ProcedureInputError('Tên thủ tục là bắt buộc.')
+        category = clean_text(data, 'category', 'Khác')
+        if category not in PROCEDURE_CATEGORIES:
+            raise ProcedureInputError(f'"category" phải là một trong: {", ".join(PROCEDURE_CATEGORIES)}.')
+        code = clean_text(data, 'procedure_code', '')
+        if Procedure.objects.filter(procedure_code=code).exists():
+            raise ProcedureInputError(
+                f'Mã thủ tục "{code}" đã tồn tại.' if code
+                else 'Mã thủ tục (procedure_code) là bắt buộc vì mỗi thủ tục phải có mã riêng.'
+            )
+        steps = parse_steps(data['steps']) if 'steps' in data else []
+        docs = parse_required_docs(data['required_docs']) if 'required_docs' in data else []
+        fields = {k: clean_text(data, k, '') for k in PROCEDURE_TEXT_FIELDS}
+    except ProcedureInputError as e:
+        return JsonResponse({'success': False, 'error': str(e)}, status=400)
 
-    proc = Procedure.objects.create(
-        name=name.strip(),
-        procedure_code=data.get('procedure_code', '').strip(),
-        category=data.get('category', 'Khác'),
-        level=data.get('level', 'Cấp Xã'),
-        description=data.get('description', ''),
-        required_docs=data.get('required_docs', []),
-        required_documents=data.get('required_documents', ''),
-        submission_place=data.get('submission_place', ''),
-        fee=data.get('fee', ''),
-        processing_time=data.get('processing_time', ''),
-        created_by=user,
-    )
-
-    steps_data = data.get('steps', [])
-    for idx, s in enumerate(steps_data, 1):
-        ProcedureStep.objects.create(
-            procedure=proc,
-            step_order=s.get('step_order', idx),
-            title=s.get('title', f'Bước {idx}'),
-            description=s.get('description', ''),
-            note=s.get('note', ''),
+    with transaction.atomic():
+        proc = Procedure.objects.create(
+            name=name,
+            procedure_code=code,
+            category=category,
+            level=fields['level'] or 'Cấp Xã',
+            description=fields['description'],
+            required_docs=docs,
+            required_documents=fields['required_documents'] or required_docs_to_text(docs),
+            submission_place=fields['submission_place'],
+            fee=fields['fee'],
+            processing_time=fields['processing_time'],
+            legal_basis=fields['legal_basis'],
+            steps=steps_to_text(steps),
+            created_by=user,
         )
+        replace_procedure_steps(proc, steps)
 
-    return JsonResponse({'success': True, 'id': proc.id, 'title': proc.name}, status=201)
+    return JsonResponse({
+        'success': True,
+        'id': proc.id,
+        'title': proc.name,
+        **reindex_procedure(proc),
+    }, status=201)
 
 
 @csrf_exempt
 def admin_procedure_update_api(request, procedure_id):
-    """API 19: Chỉnh sửa TTHC (PUT - IsAdminUser)."""
+    """
+    API 19: Chỉnh sửa TTHC (PUT - IsAdminUser).
+    Body (Bảng 3.3): {"steps": "text", "required_docs": [json], "fee": "text", "processing_time": "text"};
+    nhận thêm name/title, category, level, description, submission_place, legal_basis, required_documents.
+    Sau khi lưu, chunk của TTHC được dựng lại để chatbot trả lời theo nội dung mới.
+    """
     is_admin, status_code, err_msg, _ = authenticate_admin_request(request)
     if not is_admin:
         return JsonResponse({'success': False, 'error': err_msg}, status=status_code)
+
+    if request.method != 'PUT':
+        return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
     proc = Procedure.objects.filter(id=procedure_id).first()
     if not proc:
         return JsonResponse({'success': False, 'error': 'Không tìm thấy thủ tục'}, status=404)
 
-    data = {}
-    if request.body:
-        try:
-            data = json.loads(request.body.decode('utf-8'))
-        except Exception:
-            pass
+    data, error = parse_json_object(request)
+    if error:
+        return error
 
-    if 'title' in data or 'name' in data:
-        proc.name = (data.get('title') or data.get('name')).strip()
-    if 'category' in data:
-        proc.category = data.get('category')
-    if 'level' in data:
-        proc.level = data.get('level')
-    if 'description' in data:
-        proc.description = data.get('description')
-    if 'required_docs' in data:
-        proc.required_docs = data.get('required_docs')
-    if 'submission_place' in data:
-        proc.submission_place = data.get('submission_place')
-    if 'fee' in data:
-        proc.fee = data.get('fee')
-    if 'processing_time' in data:
-        proc.processing_time = data.get('processing_time')
+    try:
+        name = clean_text(data, 'name', None) or clean_text(data, 'title', None)
+        if ('name' in data or 'title' in data) and not name:
+            raise ProcedureInputError('Tên thủ tục không được để trống.')
+        category = clean_text(data, 'category', None)
+        if category is not None and category not in PROCEDURE_CATEGORIES:
+            raise ProcedureInputError(f'"category" phải là một trong: {", ".join(PROCEDURE_CATEGORIES)}.')
+        steps = parse_steps(data['steps']) if 'steps' in data else None
+        docs = parse_required_docs(data['required_docs']) if 'required_docs' in data else None
+        fields = {k: clean_text(data, k, None) for k in PROCEDURE_TEXT_FIELDS}
+    except ProcedureInputError as e:
+        return JsonResponse({'success': False, 'error': str(e)}, status=400)
 
-    proc.save()
-    return JsonResponse({'success': True, 'id': proc.id, 'title': proc.name}, status=200)
+    with transaction.atomic():
+        if name:
+            proc.name = name
+        if category is not None:
+            proc.category = category
+        for key, value in fields.items():
+            if value is not None:
+                setattr(proc, key, value)
+        if docs is not None:
+            proc.required_docs = docs
+            if fields['required_documents'] is None:
+                proc.required_documents = required_docs_to_text(docs)
+        if steps is not None:
+            proc.steps = steps_to_text(steps)
+            replace_procedure_steps(proc, steps)
+        proc.save()
+
+    return JsonResponse({
+        'success': True,
+        'procedure_id': proc.id,
+        'updated_at': proc.updated_at.isoformat(),
+        'status': 'updated',
+        **reindex_procedure(proc),
+    }, status=200)
+
+
+def _question_for(bot_msg) -> str:
+    """Câu hỏi gốc của người dân: tin nhắn user gần nhất trước câu trả lời trong cùng phiên."""
+    user_msg = (ChatMessage.objects
+                .filter(session_id=bot_msg.session_id, role='user', id__lt=bot_msg.id)
+                .order_by('-id').values_list('content', flat=True).first())
+    return user_msg or ''
 
 
 @csrf_exempt
-def admin_unanswered_questions_api(request):
-    """API 20: Quản lý câu hỏi chưa trả lời được (GET / PATCH - IsAdminUser)."""
+def admin_unanswered_questions_api(request, message_id: Optional[int] = None):
+    """
+    API 20 (IsAdminUser):
+    - GET  /api/admin/unanswered-questions/?page=1&limit=20&is_resolved=false
+      -> {"total", "page", "limit", "items": [{"id", "query", "confidence_score", ...}]}
+    - PATCH /api/admin/unanswered-questions/<id>/  Body: {"is_resolved": true}
+    "Câu hỏi chưa trả lời được" là câu trả lời có is_unanswered = True: bị Gatekeeper từ chối
+    (confidence_score < 0.20) hoặc Gemini không phản hồi được.
+    """
     is_admin, status_code, err_msg, _ = authenticate_admin_request(request)
     if not is_admin:
         return JsonResponse({'success': False, 'error': err_msg}, status=status_code)
 
-    if request.method == 'PATCH':
-        data = {}
-        if request.body:
-            try:
-                data = json.loads(request.body.decode('utf-8'))
-            except Exception:
-                pass
-        msg_id = data.get('message_id')
-        msg = ChatMessage.objects.filter(id=msg_id).first()
+    base = ChatMessage.objects.filter(role='assistant', is_unanswered=True)
+
+    if message_id is not None:
+        if request.method != 'PATCH':
+            return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
+        msg = base.filter(id=message_id).first()
         if not msg:
-            return JsonResponse({'success': False, 'error': 'Không tìm thấy câu hỏi'}, status=404)
-        msg.is_resolved = True
+            return JsonResponse({'success': False, 'error': 'Không tìm thấy câu hỏi chưa trả lời được'}, status=404)
+        data, error = parse_json_object(request)
+        if error:
+            return error
+        if not isinstance(data.get('is_resolved'), bool):
+            return JsonResponse({'success': False, 'error': 'Body phải có "is_resolved": true hoặc false.'}, status=400)
+        msg.is_resolved = data['is_resolved']
         msg.save(update_fields=['is_resolved'])
-        return JsonResponse({'success': True, 'message_id': msg.id, 'is_resolved': True}, status=200)
+        return JsonResponse({'success': True, 'id': msg.id, 'is_resolved': msg.is_resolved}, status=200)
 
-    # GET danh sách câu hỏi chưa trả lời
+    if request.method != 'GET':
+        return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
+
+    try:
+        page = max(int(request.GET.get('page', 1)), 1)
+        limit = min(max(int(request.GET.get('limit', 20)), 1), 100)
+    except (TypeError, ValueError):
+        return JsonResponse({'success': False, 'error': '"page" và "limit" phải là số nguyên.'}, status=400)
+
+    qs = base
     resolved_param = request.GET.get('is_resolved')
-    qs = ChatMessage.objects.filter(
-        models.Q(is_unanswered=True) | models.Q(is_resolved=False),
-        role='assistant'
-    )
     if resolved_param is not None:
-        is_res = resolved_param.lower() in ('true', '1')
-        qs = qs.filter(is_resolved=is_res)
+        if resolved_param.lower() not in ('true', 'false', '1', '0'):
+            return JsonResponse({'success': False, 'error': '"is_resolved" phải là true hoặc false.'}, status=400)
+        qs = qs.filter(is_resolved=resolved_param.lower() in ('true', '1'))
 
-    unanswered = qs.select_related('session').order_by('-created_at')[:50]
-
-    data = [{
+    total = qs.count()
+    page_items = qs.select_related('session').order_by('-created_at')[(page - 1) * limit:page * limit]
+    items = [{
         'id': m.id,
-        'session_id': str(m.session.session_id),
-        'session_title': m.session.title,
+        'query': _question_for(m),
+        'rewritten_query': m.rewritten_query or '',
         'confidence_score': m.confidence_score,
+        'reason': 'llm_error' if (m.timing or {}).get('llm_error') else 'low_confidence',
         'is_resolved': m.is_resolved,
-        'refusal_content': m.content[:150],
-        'rewritten_query': m.rewritten_query,
-        'created_at': m.created_at.strftime('%d/%m/%Y %H:%M'),
-    } for m in unanswered]
+        'session_id': str(m.session.session_id),
+        'created_at': timezone.localtime(m.created_at).strftime('%d/%m/%Y %H:%M'),
+    } for m in page_items]
 
-    return JsonResponse({'success': True, 'total': len(data), 'unanswered_questions': data}, status=200)
+    return JsonResponse({'success': True, 'total': total, 'page': page, 'limit': limit, 'items': items}, status=200)
 
 
 @csrf_exempt
 def admin_system_stats_api(request):
-    """API 21: Thống kê hệ thống: VB, TTHC, chunks (5.740), độ trễ, like/dislike, quá 90 ngày (IsAdminUser)."""
+    """
+    API 21 (IsAdminUser): {"total_docs", "total_procedures", "total_chunks", "avg_latency_ms"} theo Bảng 3.3,
+    kèm "details": văn bản quá 90 ngày chưa rà soát, câu hỏi chưa trả lời được, đánh giá, cấu hình mô hình.
+    """
     is_admin, status_code, err_msg, _ = authenticate_admin_request(request)
     if not is_admin:
         return JsonResponse({'success': False, 'error': err_msg}, status=status_code)
 
-    try:
-        total_docs = LegalDocument.objects.count()
-        total_procs = Procedure.objects.count()
-        total_chunks = DocumentChunk.objects.count()
-    except Exception:
-        total_docs, total_procs, total_chunks = 23, 51, 4883
+    if request.method != 'GET':
+        return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
+
+    # Độ trễ trung bình: chỉ tính câu pháp lý đã được trả lời (bỏ câu xã giao, câu bị từ chối, lượt Gemini lỗi)
+    latencies = [
+        float(t['total_ms'])
+        for t in ChatMessage.objects.filter(role='assistant', intent='legal', is_unanswered=False)
+        .values_list('timing', flat=True)
+        if isinstance(t, dict) and isinstance(t.get('total_ms'), (int, float)) and not t.get('llm_error')
+    ]
+    avg_latency = round(sum(latencies) / len(latencies), 1) if latencies else None
 
     cutoff_date = timezone.now() - timedelta(days=90)
-    overdue_count = LegalDocument.objects.filter(last_checked_at__lt=cutoff_date).count()
-
-    total_likes = Feedback.objects.filter(rating=1).count()
-    total_dislikes = Feedback.objects.filter(rating=-1).count()
-    total_feedback = Feedback.objects.count()
+    # Đánh giá theo trạng thái hiện tại của từng tin nhắn (bấm lại like/dislike không bị đếm trùng)
+    rated = ChatMessage.objects.filter(role='assistant', rating__isnull=False)
+    likes = rated.filter(rating=1).count()
+    dislikes = rated.filter(rating=-1).count()
+    unanswered = ChatMessage.objects.filter(role='assistant', is_unanswered=True)
 
     return JsonResponse({
         'success': True,
-        'stats': {
-            'total_documents': total_docs,
-            'total_procedures': total_procs,
-            'total_chunks': total_chunks or 4883,
-            'overdue_review_documents': overdue_count,
+        'total_docs': LegalDocument.objects.count(),
+        'total_procedures': Procedure.objects.count(),
+        'total_chunks': DocumentChunk.objects.count(),
+        'avg_latency_ms': avg_latency,
+        'details': {
+            'latency_sample_size': len(latencies),
+            'overdue_review_documents': LegalDocument.objects.filter(last_checked_at__lt=cutoff_date).count(),
+            'unanswered_questions': unanswered.count(),
+            'unanswered_unresolved': unanswered.filter(is_resolved=False).count(),
             'feedback_summary': {
-                'total': total_feedback,
-                'likes': total_likes,
-                'dislikes': total_dislikes,
-                'approval_rate': round((total_likes / max(total_likes + total_dislikes, 1)) * 100, 1),
+                'likes': likes,
+                'dislikes': dislikes,
+                'approval_rate': round(likes / (likes + dislikes) * 100, 1) if (likes + dislikes) else None,
+                'system_feedback': Feedback.objects.filter(feedback_type='SYSTEM_FEEDBACK').count(),
             },
             'models_config': {
                 'primary': getattr(settings, 'GEMINI_PRIMARY_MODEL', 'gemini-3.5-flash-lite'),
                 'fallbacks': getattr(settings, 'GEMINI_FALLBACK_MODELS', ['gemini-3.8-flash', 'gemini-3.1-flash-lite']),
                 'rag_threshold': getattr(settings, 'RAG_CONFIDENCE_THRESHOLD', 0.20),
-            }
-        }
+            },
+        },
     }, status=200)
 
 

@@ -133,7 +133,7 @@ class ChatbotStreamIntegrationTests(TestCase):
         """
         Khi câu hỏi tới Rewriter và được phân loại là 'chitchat' (Mục B):
         - Không gọi retrieve, rerank, và không gọi lượt Gemini sinh câu trả lời.
-        - done có intent == 'chitchat'.
+        - done có intent == 'greeting' (cùng giá trị lưu trong ChatMessage.intent).
         """
         session = ChatSession.objects.create(title='Follow up session')
         ChatMessage.objects.create(session=session, role='user', sender='user', content='Quy định khai sinh')
@@ -152,7 +152,9 @@ class ChatbotStreamIntegrationTests(TestCase):
         events = parse_sse_events(content)
 
         done_data = next(d for t, d in events if t == 'done')
-        self.assertEqual(done_data.get('intent'), 'chitchat')
+        self.assertEqual(done_data.get('intent'), 'greeting')
+        bot_msg = ChatMessage.objects.get(id=done_data['message_id'])
+        self.assertEqual(bot_msg.intent, 'greeting')
         self.assertEqual(done_data.get('used_sources'), [])
 
         mock_retrieve.assert_not_called()
@@ -669,3 +671,175 @@ class CleanupExpiredSessionsTests(TestCase):
         self.assertEqual(ChatSession.objects.count(), 1)
         self._run('--days', '7')
         self.assertEqual(ChatSession.objects.count(), 0)
+
+
+# =====================================================================
+# API 18/19 (TTHC), API 20 (câu hỏi chưa trả lời được), API 21 (thống kê) — Bảng 3.3
+# =====================================================================
+from django.contrib.auth.models import User as _User
+from core.models import Procedure, ProcedureStep
+
+
+def _fake_embeddings(texts, batch_size=32):
+    return [[0.0] * 1024 for _ in texts]
+
+
+@patch('core.embedding.get_embeddings_batch', side_effect=_fake_embeddings)
+class AdminProcedureApiTests(TestCase):
+    def setUp(self):
+        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        self.proc = Procedure.objects.create(
+            name='Đăng ký khai sinh', procedure_code='HT-01', category='Hộ tịch',
+            fee='Miễn phí', processing_time='Trong ngày', submission_place='Ủy ban nhân dân cấp xã nơi cư trú của người cha hoặc mẹ',
+            steps='Bước 1: Nộp tờ khai tại UBND cấp xã.\nBước 2: Nhận giấy khai sinh.',
+            required_documents='- Tờ khai đăng ký khai sinh',
+        )
+
+    def _put(self, payload, pid=None):
+        return self.client.put(f'/api/admin/procedures/{pid or self.proc.id}/', data=json.dumps(payload),
+                               content_type='application/json')
+
+    def test_api19_updates_fields_steps_docs_and_reindexes_chunks(self, _emb):
+        resp = self._put({
+            'fee': '8.000 đồng/lần đăng ký (miễn cho hộ nghèo, người có công)',
+            'processing_time': '03 ngày làm việc kể từ khi nhận đủ hồ sơ hợp lệ',
+            'steps': 'Bước 1: Nộp hồ sơ trực tuyến trên Cổng Dịch vụ công.\nBước 2: Nhận kết quả qua bưu chính.',
+            'required_docs': [{'name': 'Tờ khai', 'type': 'Bản chính', 'quantity': 1}, 'Giấy chứng sinh'],
+        })
+        self.assertEqual(resp.status_code, 200, resp.content)
+        body = resp.json()
+        self.assertEqual((body['procedure_id'], body['status'], body['index_status']), (self.proc.id, 'updated', 'embedded_success'))
+        self.assertIn('updated_at', body)
+
+        self.proc.refresh_from_db()
+        self.assertEqual(self.proc.fee, '8.000 đồng/lần đăng ký (miễn cho hộ nghèo, người có công)')
+        self.assertEqual(self.proc.required_documents, '- Tờ khai (Bản chính)\n- Giấy chứng sinh')
+        self.assertTrue(self.proc.steps.startswith('Bước 1: Nộp hồ sơ trực tuyến'))
+        steps = list(ProcedureStep.objects.filter(procedure=self.proc).order_by('step_order').values_list('step_order', 'description'))
+        self.assertEqual(steps[1], (2, 'Nhận kết quả qua bưu chính.'))
+
+        # Chunk RAG phản ánh nội dung mới
+        fee_chunk = DocumentChunk.objects.get(procedure=self.proc, reference='Lệ phí')
+        self.assertIn('8.000 đồng/lần đăng ký', fee_chunk.content)
+        self.assertEqual(body['total_chunks'], DocumentChunk.objects.filter(procedure=self.proc).count())
+
+    def test_api19_keeps_admin_validity_labels_on_reindex(self, _emb):
+        from core.indexing import rebuild_procedure_chunks
+        rebuild_procedure_chunks(self.proc)
+        c = DocumentChunk.objects.get(procedure=self.proc, reference='Cơ quan thực hiện')
+        c.metadata = {**c.metadata, 'validity_status': 'amended', 'amended_by': '151/2025/NĐ-CP'}
+        c.save()
+        self.assertEqual(self._put({'fee': '10.000 đồng cho mỗi lần cấp bản sao trích lục'}).status_code, 200)
+        c = DocumentChunk.objects.get(procedure=self.proc, reference='Cơ quan thực hiện')
+        self.assertEqual(c.metadata.get('validity_status'), 'amended')
+
+    def test_api19_validation(self, _emb):
+        self.assertEqual(self.client.post(f'/api/admin/procedures/{self.proc.id}/', data='{}', content_type='application/json').status_code, 405)
+        self.assertEqual(self.client.put(f'/api/admin/procedures/{self.proc.id}/', data='{bad', content_type='application/json').status_code, 400)
+        self.assertEqual(self._put({'required_docs': 'không phải danh sách'}).status_code, 400)
+        self.assertEqual(self._put({'category': 'Hình sự'}).status_code, 400)
+        self.assertEqual(self._put({'fee': 'x' * 501}).status_code, 400)
+        self.assertEqual(self._put({'fee': '1'}, pid=999999).status_code, 404)
+        self.proc.refresh_from_db()
+        self.assertEqual(self.proc.fee, 'Miễn phí')
+
+    def test_api19_requires_admin(self, _emb):
+        self.client.logout()
+        self.assertIn(self._put({'fee': '1'}).status_code, (401, 403))
+
+    def test_api18_creates_procedure_with_steps_and_chunks(self, _emb):
+        resp = self.client.post('/api/admin/procedures/', data=json.dumps({
+            'name': 'Đăng ký kết hôn', 'procedure_code': 'HT-02', 'category': 'Hộ tịch', 'fee': 'Miễn phí',
+            'processing_time': 'Ngay trong ngày', 'submission_place': 'UBND cấp xã',
+            'steps': [{'title': 'Nộp hồ sơ', 'description': 'Hai bên nộp tờ khai tại UBND cấp xã.'}],
+            'required_docs': [{'name': 'Tờ khai đăng ký kết hôn', 'type': 'Bản chính'}],
+        }), content_type='application/json')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        body = resp.json()
+        proc = Procedure.objects.get(id=body['id'])
+        self.assertEqual(proc.steps, 'Bước 1: Hai bên nộp tờ khai tại UBND cấp xã.')
+        self.assertEqual(proc.required_documents, '- Tờ khai đăng ký kết hôn (Bản chính)')
+        self.assertEqual(ProcedureStep.objects.filter(procedure=proc).count(), 1)
+        self.assertGreater(body['total_chunks'], 0)
+        self.assertTrue(DocumentChunk.objects.filter(procedure=proc, reference='Trình tự thực hiện').exists())
+
+    def test_api18_duplicate_or_missing_code_is_400_not_500(self, _emb):
+        def create(code):
+            return self.client.post('/api/admin/procedures/', data=json.dumps({'name': 'Thủ tục X', 'procedure_code': code, 'category': 'Hộ tịch'}),
+                                    content_type='application/json').status_code
+        self.assertEqual(create('HT-01'), 400)   # trùng mã đã có
+        self.assertEqual(create(''), 201)        # lần đầu để trống mã vẫn tạo được
+        self.assertEqual(create(''), 400)        # lần thứ hai: 400 thay vì lỗi 500 do ràng buộc unique
+
+    def test_api18_reports_embedding_failure_without_losing_data(self, emb):
+        emb.side_effect = RuntimeError('model chưa sẵn sàng')
+        resp = self.client.post('/api/admin/procedures/', data=json.dumps({'name': 'Thủ tục Y', 'procedure_code': 'HT-09', 'category': 'Hộ tịch', 'fee': 'Miễn lệ phí đăng ký đối với mọi trường hợp theo quy định'}),
+                                content_type='application/json')
+        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(resp.json()['index_status'], 'embedding_failed')
+        self.assertTrue(Procedure.objects.filter(procedure_code='HT-09').exists())
+
+
+class AdminQuestionsAndStatsApiTests(TestCase):
+    def setUp(self):
+        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        self.session = ChatSession.objects.create(title='s')
+
+        def pair(question, answer, **bot):
+            ChatMessage.objects.create(session=self.session, role='user', sender='user', content=question)
+            return ChatMessage.objects.create(session=self.session, role='assistant', sender='bot', content=answer, **bot)
+
+        self.refused = pair('mức phạt nồng độ cồn', 'Hệ thống chưa tìm thấy căn cứ...', is_unanswered=True,
+                            is_resolved=False, confidence_score=0.12, intent='legal')
+        self.llm_err = pair('thủ tục kết hôn', 'Hệ thống đang quá tải...', is_unanswered=True, is_resolved=False,
+                            confidence_score=0.9, intent='legal', timing={'total_ms': 99999.0, 'llm_error': True})
+        self.ok1 = pair('khai sinh', 'Trả lời [1]', intent='legal', is_resolved=True, timing={'total_ms': 1000.0}, rating=1)
+        self.ok2 = pair('kết hôn', 'Trả lời [1]', intent='legal', is_resolved=True, timing={'total_ms': 3000.0}, rating=-1)
+        pair('xin chào', 'Chào bạn', intent='greeting', is_resolved=True, timing={'total_ms': 5.0})
+
+    def test_api20_lists_unanswered_with_original_question_and_pagination(self):
+        resp = self.client.get('/api/admin/unanswered-questions/?page=1&limit=1&is_resolved=false')
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual((body['total'], len(body['items'])), (2, 1))
+        first = body['items'][0]
+        self.assertEqual(first['query'], 'thủ tục kết hôn')
+        self.assertEqual(first['reason'], 'llm_error')
+        second = self.client.get('/api/admin/unanswered-questions/?page=2&limit=1').json()['items'][0]
+        self.assertEqual((second['query'], second['confidence_score'], second['reason']), ('mức phạt nồng độ cồn', 0.12, 'low_confidence'))
+
+    def test_api20_patch_marks_resolved(self):
+        url = f'/api/admin/unanswered-questions/{self.refused.id}/'
+        resp = self.client.patch(url, data=json.dumps({'is_resolved': True}), content_type='application/json')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.refused.refresh_from_db()
+        self.assertTrue(self.refused.is_resolved)
+        self.assertEqual(self.client.get('/api/admin/unanswered-questions/?is_resolved=false').json()['total'], 1)
+        self.assertEqual(self.client.patch(url, data='{}', content_type='application/json').status_code, 400)
+        # Câu trả lời bình thường không phải "câu hỏi chưa trả lời được"
+        self.assertEqual(self.client.patch(f'/api/admin/unanswered-questions/{self.ok1.id}/', data=json.dumps({'is_resolved': True}),
+                                           content_type='application/json').status_code, 404)
+
+    def test_api21_stats_follow_spec_keys_and_real_values(self):
+        DocumentChunk.objects.create(legal_document=LegalDocument.objects.create(document_number='1/2024/QH15', title='L', document_type='Luật'),
+                                     reference='Điều 1', content='x')
+        # Bấm like nhiều lần chỉ tạo thêm dòng Feedback, không được làm tăng số like
+        from chatbot.models import Feedback
+        for _ in range(3):
+            Feedback.objects.create(message=self.ok1, feedback_type='MESSAGE_RATING', rating=1)
+        body = self.client.get('/api/admin/system-stats/').json()
+        self.assertEqual((body['total_docs'], body['total_procedures'], body['total_chunks']), (1, 0, 1))
+        self.assertEqual(body['avg_latency_ms'], 2000.0)  # chỉ 2 câu pháp lý đã trả lời
+        d = body['details']
+        self.assertEqual((d['latency_sample_size'], d['unanswered_questions'], d['unanswered_unresolved']), (2, 2, 2))
+        self.assertEqual((d['feedback_summary']['likes'], d['feedback_summary']['dislikes']), (1, 1))
+
+    def test_api21_empty_database_has_no_fake_numbers(self):
+        ChatMessage.objects.all().delete()
+        body = self.client.get('/api/admin/system-stats/').json()
+        self.assertEqual((body['total_docs'], body['total_chunks'], body['avg_latency_ms']), (0, 0, None))
+
+    def test_admin_endpoints_require_admin(self):
+        self.client.logout()
+        for url in ('/api/admin/unanswered-questions/', '/api/admin/system-stats/'):
+            self.assertIn(self.client.get(url).status_code, (401, 403))

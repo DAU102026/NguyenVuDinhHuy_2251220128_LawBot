@@ -73,6 +73,7 @@ urlpatterns = [
     
     # API 20: Quản lý câu hỏi chưa trả lời được (IsAdminUser)
     path('api/admin/unanswered-questions/', views.admin_unanswered_questions_api, name='admin_unanswered_questions_api'),
+    path('api/admin/unanswered-questions/<int:message_id>/', views.admin_unanswered_questions_api, name='admin_unanswered_question_update_api'),
     
     # API 21: Thống kê hệ thống & Cảnh báo >90 ngày chưa rà soát (IsAdminUser)
     path('api/admin/system-stats/', views.admin_system_stats_api, name='admin_system_stats_api'),
