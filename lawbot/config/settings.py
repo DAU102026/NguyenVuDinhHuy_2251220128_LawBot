@@ -190,6 +190,10 @@ RAG_CONFIDENCE_THRESHOLD = float(os.getenv('RAG_CONFIDENCE_THRESHOLD', '0.20'))
 # Số ứng viên Bi-Encoder đưa vào Reranker (Top-20, mục 3.5 & 5.2.2). Trần 40 chỉ để thử nghiệm trên RAG Inspector.
 RAG_INITIAL_TOP_K = int(os.getenv('RAG_INITIAL_TOP_K', '20'))
 RAG_INITIAL_TOP_K_MAX = 40
+
+# BR-06: lịch sử trò chuyện ẩn danh được giữ tối đa 30 ngày kể từ lần hoạt động cuối, sau đó xóa vĩnh viễn
+CHAT_RETENTION_DAYS = int(os.getenv('CHAT_RETENTION_DAYS', '30'))
+
 CITATION_DISPLAY_RATIO = float(os.getenv('CITATION_DISPLAY_RATIO', '0.50'))
 CITATION_DISPLAY_MAX = int(os.getenv('CITATION_DISPLAY_MAX', '5'))
 

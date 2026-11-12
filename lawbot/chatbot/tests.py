@@ -606,3 +606,66 @@ class SessionTokenMigrationTests(TransactionTestCase):
         self.assertEqual(len(tokens), 3)
         self.assertEqual(len(set(tokens)), 3)
         self.assertTrue(all(t and t not in ids for t in tokens))
+
+
+class CleanupExpiredSessionsTests(TestCase):
+    """BR-06: xóa vĩnh viễn phiên không hoạt động quá 30 ngày."""
+
+    def _make(self, title, days_ago, msg_days_ago=None):
+        from django.utils import timezone
+        from datetime import timedelta
+        s = ChatSession.objects.create(title=title)
+        old = timezone.now() - timedelta(days=days_ago)
+        ChatSession.objects.filter(pk=s.pk).update(created_at=old, updated_at=old)
+        if msg_days_ago is not None:
+            m = ChatMessage.objects.create(session=s, role='user', sender='user', content='q')
+            ChatMessage.objects.filter(pk=m.pk).update(created_at=timezone.now() - timedelta(days=msg_days_ago))
+        return s
+
+    def _run(self, *args):
+        from io import StringIO
+        from django.core.management import call_command
+        out = StringIO()
+        call_command('cleanup_expired_sessions', *args, stdout=out)
+        return out.getvalue()
+
+    def test_deletes_only_inactive_sessions_with_messages_and_citations(self):
+        from chatbot.models import Feedback
+        old = self._make('cũ', 31, msg_days_ago=31)
+        recent = self._make('mới', 2, msg_days_ago=2)
+        # updated_at cũ nhưng vẫn có tin nhắn gần đây (nhánh xã giao không cập nhật updated_at): phải giữ
+        active = self._make('đang dùng', 40, msg_days_ago=1)
+        empty_old = self._make('rỗng', 45)
+
+        doc = LegalDocument.objects.create(document_number='9/2024/QH15', title='L', document_type='Luật', status='active')
+        chunk = DocumentChunk.objects.create(legal_document=doc, reference='Điều 1', content='x')
+        bot = ChatMessage.objects.create(session=old, role='assistant', sender='bot', content='a')
+        from django.utils import timezone
+        from datetime import timedelta
+        ChatMessage.objects.filter(pk=bot.pk).update(created_at=timezone.now() - timedelta(days=31))
+        Citation.objects.create(message=bot, chunk=chunk, article_reference='Điều 1')
+        fb = Feedback.objects.create(message=bot, feedback_type='MESSAGE_RATING', rating=1)
+
+        out = self._run()
+        self.assertIn('Đã xóa 2 phiên, 2 tin nhắn, 1 căn cứ', out)
+        remaining = set(ChatSession.objects.values_list('pk', flat=True))
+        self.assertEqual(remaining, {recent.pk, active.pk})
+        self.assertFalse(ChatMessage.objects.filter(session_id=old.pk).exists())
+        self.assertFalse(Citation.objects.filter(message_id=bot.pk).exists())
+        self.assertFalse(ChatSession.objects.filter(pk=empty_old.pk).exists())
+        fb.refresh_from_db()
+        self.assertIsNone(fb.message_id)
+        self.assertTrue(DocumentChunk.objects.filter(pk=chunk.pk).exists())
+
+    def test_dry_run_deletes_nothing(self):
+        self._make('cũ', 31, msg_days_ago=31)
+        out = self._run('--dry-run')
+        self.assertIn('[dry-run] Sẽ xóa 1 phiên', out)
+        self.assertEqual(ChatSession.objects.count(), 1)
+
+    def test_custom_days(self):
+        self._make('10 ngày', 10, msg_days_ago=10)
+        self._run()
+        self.assertEqual(ChatSession.objects.count(), 1)
+        self._run('--days', '7')
+        self.assertEqual(ChatSession.objects.count(), 0)

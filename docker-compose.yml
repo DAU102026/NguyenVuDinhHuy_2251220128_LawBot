@@ -63,6 +63,24 @@ services:
     ports:
       - "80:80"
 
+  # -------------------------------------------------------------
+  # 4. Dọn dẹp định kỳ (BR-06): xóa phiên chat không hoạt động quá 30 ngày, chạy mỗi 24 giờ
+  # -------------------------------------------------------------
+  cleanup:
+    image: huykosao/lawbot-backend:latest
+    container_name: lawbot_cleanup
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ./lawbot/.env
+    environment:
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-postgrespassword}@db:5432/lawbot_db
+      - DB_SSL_REQUIRE=false
+    command: >
+      sh -c "while true; do python -u manage.py cleanup_expired_sessions; sleep 86400; done"
+
 volumes:
   postgres_data:
     name: lawbot_postgres_data
