@@ -3,6 +3,7 @@ import re
 from unittest.mock import patch, MagicMock
 from django.test import TestCase, Client
 from django.conf import settings
+from django.core.cache import cache
 
 from chatbot.models import ChatSession, ChatMessage, Citation
 from core.models import DocumentChunk, LegalDocument
@@ -37,6 +38,7 @@ class ChatbotStreamIntegrationTests(TestCase):
     """
 
     def setUp(self):
+        cache.clear()  # bộ đếm giới hạn BR-04 dùng cache, không để dồn giữa các test
         self.client = Client()
 
     @patch('chatbot.views.ask_gemini_stream')
@@ -118,14 +120,10 @@ class ChatbotStreamIntegrationTests(TestCase):
             content_type='application/json',
             HTTP_X_SESSION_TOKEN=session.session_token,
         )
-        self.assertEqual(response.status_code, 200)
-        content = b''.join(response.streaming_content).decode('utf-8')
-        events = parse_sse_events(content)
-
-        done_event = next((d for t, d in events if t == 'done'), None)
-        self.assertIsNotNone(done_event)
-        self.assertTrue(done_event.get('is_refused'))
-        self.assertEqual(done_event.get('error'), 'SESSION_LIMIT_EXCEEDED')
+        # Mục 3.6 bước 1 & sơ đồ tuần tự (4a): vượt hạn mức phiên trả 429, không mở luồng SSE
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json()['code'], 'SESSION_LIMIT_EXCEEDED')
+        self.assertEqual(session.messages.count(), 20)
 
     @patch('chatbot.views.ask_gemini_stream')
     @patch('chatbot.views.rerank')
@@ -379,8 +377,83 @@ class ChatbotStreamIntegrationTests(TestCase):
         self.assertTrue(bot_msg.is_unanswered)
 
 
+class RateLimitTests(TestCase):
+    """BR-04: 5 phiên mới/giờ/IP, 30 câu hỏi/phút/IP, 5 lượt góp ý/giờ/IP, câu hỏi tối đa 500 ký tự."""
+
+    def setUp(self):
+        cache.clear()
+
+    def _ask(self, q='xin chào', **extra):
+        resp = self.client.post('/api/chat/stream/', data=json.dumps({'q': q}), content_type='application/json', **extra)
+        if hasattr(resp, 'streaming_content'):
+            b''.join(resp.streaming_content)
+        return resp
+
+    def test_question_longer_than_500_chars_rejected(self):
+        resp = self._ask('a' * 501)
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()['code'], 'QUESTION_TOO_LONG')
+        self.assertEqual(ChatSession.objects.count(), 0)
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_question_of_exactly_500_chars_accepted(self, _r, _rr):
+        self.assertEqual(self._ask('a' * 500).status_code, 200)
+
+    def test_new_sessions_via_chat_stream_limited_to_5_per_hour(self):
+        for _ in range(5):
+            self.assertEqual(self._ask().status_code, 200)
+        resp = self._ask()
+        self.assertEqual(resp.status_code, 429)
+        body = resp.json()
+        self.assertEqual(body['code'], 'SESSION_CREATE_LIMIT')
+        self.assertIn('Vui lòng thử lại sau', body['error'])
+        self.assertTrue(0 < int(resp['Retry-After']) <= 3600)
+        self.assertEqual(ChatSession.objects.count(), 5)
+
+    def test_api5_and_chat_stream_share_session_quota(self):
+        for _ in range(3):
+            self.assertEqual(self.client.post('/api/chat/sessions/new/', data='{}', content_type='application/json').status_code, 201)
+        self.assertEqual(self._ask().status_code, 200)
+        self.assertEqual(self._ask().status_code, 200)
+        self.assertEqual(self.client.post('/api/chat/sessions/new/', data='{}', content_type='application/json').status_code, 429)
+
+    def test_30_questions_per_minute(self):
+        session = ChatSession.objects.create(title='rate')
+        for _ in range(30):
+            resp = self.client.post('/api/chat/stream/', data=json.dumps({'q': 'xin chào', 'session_id': str(session.session_id)}),
+                                    content_type='application/json', HTTP_X_SESSION_TOKEN=session.session_token)
+            if hasattr(resp, 'streaming_content'):
+                b''.join(resp.streaming_content)
+        resp = self._ask()
+        self.assertEqual(resp.status_code, 429)
+        self.assertEqual(resp.json()['code'], 'RATE_LIMIT_EXCEEDED')
+
+    def test_feedback_limited_to_5_per_hour(self):
+        for _ in range(5):
+            r = self.client.post('/api/feedback/', data=json.dumps({'content': 'góp ý thử'}), content_type='application/json')
+            self.assertEqual(r.status_code, 201)
+        r = self.client.post('/api/feedback/', data=json.dumps({'content': 'góp ý thử'}), content_type='application/json')
+        self.assertEqual(r.status_code, 429)
+        self.assertEqual(r.json()['code'], 'FEEDBACK_LIMIT')
+
+    def test_spoofed_x_forwarded_for_does_not_bypass_limit(self):
+        for i in range(5):
+            self.assertEqual(self._ask(HTTP_X_FORWARDED_FOR=f'10.0.0.{i}').status_code, 200)
+        self.assertEqual(self._ask(HTTP_X_FORWARDED_FOR='10.0.0.99').status_code, 429)
+
+    def test_limits_are_per_real_ip_from_nginx(self):
+        for _ in range(5):
+            self.assertEqual(self._ask(HTTP_X_REAL_IP='203.0.113.1').status_code, 200)
+        self.assertEqual(self._ask(HTTP_X_REAL_IP='203.0.113.1').status_code, 429)
+        self.assertEqual(self._ask(HTTP_X_REAL_IP='203.0.113.2').status_code, 200)
+
+
 class RetrieverTopKTests(TestCase):
     """Số ứng viên Bi-Encoder đưa vào Reranker: mặc định Top-20 (mục 3.5 & 5.2.2), trần 40."""
+
+    def setUp(self):
+        cache.clear()
 
     def _ask(self, url, payload):
         resp = self.client.post(url, data=json.dumps(payload), content_type='application/json')
@@ -420,6 +493,7 @@ from chatbot.models import Feedback
 
 class SessionTokenTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.mine = ChatSession.objects.create(title='Phiên của tôi')
         self.other = ChatSession.objects.create(title='Phiên người khác')
 

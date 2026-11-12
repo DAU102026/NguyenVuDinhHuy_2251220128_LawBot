@@ -64,31 +64,78 @@ VALIDITY_DISPLAY_MAP = {
 # =====================================================================
 
 def get_client_ip(request) -> str:
-    """Lấy địa chỉ IP thật của client."""
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded_for:
-        return x_forwarded_for.split(',')[0].strip()
+    """
+    Lấy địa chỉ IP của client để giới hạn tần suất (BR-04).
+
+    Dùng X-Real-IP do Nginx ghi đè bằng $remote_addr; không dùng phần tử đầu của X-Forwarded-For
+    vì client tự đặt được giá trị đó và né được giới hạn theo IP.
+    """
+    real_ip = (request.META.get('HTTP_X_REAL_IP') or '').strip()
+    if real_ip:
+        return real_ip
     return request.META.get('REMOTE_ADDR', '127.0.0.1')
 
 
-def check_ip_session_limit(ip: str) -> bool:
+# Ngưỡng BR-04
+MAX_QUESTIONS_PER_SESSION = 20
+MAX_QUESTION_LENGTH = 500
+LIMIT_NEW_SESSIONS_PER_HOUR = 5
+LIMIT_FEEDBACK_PER_HOUR = 5
+LIMIT_QUESTIONS_PER_MINUTE = 30
+
+
+def hit_rate_limit(key: str, limit: int, window: int) -> tuple[bool, int]:
+    """
+    Đếm theo cửa sổ thời gian cố định (fixed window).
+    Trả về (được phép, số giây còn lại của cửa sổ). Cửa sổ bắt đầu từ lượt đầu tiên và không bị
+    kéo dài bởi các lượt sau.
+    """
+    now = int(time.time())
+    cache.add(f'{key}:start', now, timeout=window)
+    cache.add(key, 0, timeout=window)
+    try:
+        count = cache.incr(key)
+    except ValueError:
+        # Khóa vừa hết hạn giữa hai lệnh: mở cửa sổ mới
+        cache.set(f'{key}:start', now, timeout=window)
+        cache.set(key, 1, timeout=window)
+        count = 1
+    start = cache.get(f'{key}:start', now)
+    retry_after = max(1, window - (now - int(start)))
+    return count <= limit, retry_after
+
+
+def check_ip_session_limit(ip: str) -> tuple[bool, int]:
     """Giới hạn tối đa 5 phiên mới/giờ/IP (BR-04)."""
-    cache_key = f"rl:sess_create:{ip}"
-    cnt = cache.get(cache_key, 0)
-    if cnt >= 5:
-        return False
-    cache.set(cache_key, cnt + 1, timeout=3600)
-    return True
+    return hit_rate_limit(f'rl:sess_create:{ip}', LIMIT_NEW_SESSIONS_PER_HOUR, 3600)
 
 
-def check_ip_request_rate(ip: str) -> bool:
+def check_ip_request_rate(ip: str) -> tuple[bool, int]:
     """Giới hạn tối đa 30 câu hỏi/phút/IP (BR-04)."""
-    cache_key = f"rl:req_rate:{ip}"
-    cnt = cache.get(cache_key, 0)
-    if cnt >= 30:
-        return False
-    cache.set(cache_key, cnt + 1, timeout=60)
-    return True
+    return hit_rate_limit(f'rl:req_rate:{ip}', LIMIT_QUESTIONS_PER_MINUTE, 60)
+
+
+def check_ip_feedback_limit(ip: str) -> tuple[bool, int]:
+    """Giới hạn tối đa 5 lượt gửi góp ý/giờ/IP (BR-04)."""
+    return hit_rate_limit(f'rl:feedback:{ip}', LIMIT_FEEDBACK_PER_HOUR, 3600)
+
+
+def format_wait(seconds: int) -> str:
+    if seconds >= 60:
+        return f'{(seconds + 59) // 60} phút'
+    return f'{seconds} giây'
+
+
+def too_many_requests(code: str, message: str, retry_after: int) -> JsonResponse:
+    """Phản hồi 429 kèm thời gian cần chờ (header Retry-After và trong nội dung thông báo)."""
+    resp = JsonResponse({
+        'success': False,
+        'code': code,
+        'error': f'{message} Vui lòng thử lại sau {format_wait(retry_after)}.',
+        'retry_after': retry_after,
+    }, status=429)
+    resp['Retry-After'] = str(retry_after)
+    return resp
 
 
 MAX_SESSION_TOKENS_PER_REQUEST = 50
@@ -216,11 +263,9 @@ def chat_stream_api(request):
     Đã vá dứt điểm Bug 1 (Chốt chặn Gatekeeper < 0.20), lưu bảng CITATION, tối ưu Quota.
     """
     client_ip = get_client_ip(request)
-    if not check_ip_request_rate(client_ip):
-        return JsonResponse({
-            'success': False,
-            'error': 'Quá tần suất yêu cầu (tối đa 30 câu hỏi/phút). Vui lòng thử lại sau.'
-        }, status=429)
+    allowed, retry_after = check_ip_request_rate(client_ip)
+    if not allowed:
+        return too_many_requests('RATE_LIMIT_EXCEEDED', 'Quá tần suất gửi câu hỏi (tối đa 30 câu hỏi/phút).', retry_after)
 
     data = {}
     if request.body:
@@ -241,6 +286,13 @@ def chat_stream_api(request):
 
     if not user_query:
         return JsonResponse({'success': False, 'error': 'Vui lòng nhập câu hỏi.'}, status=400)
+
+    if len(user_query) > MAX_QUESTION_LENGTH:
+        return JsonResponse({
+            'success': False,
+            'code': 'QUESTION_TOO_LONG',
+            'error': f'Câu hỏi dài {len(user_query)} ký tự, vượt quá giới hạn {MAX_QUESTION_LENGTH} ký tự. Vui lòng rút gọn câu hỏi.',
+        }, status=400)
 
     session_id = data.get('session_id') or request.GET.get('session_id')
     use_rerank = str(data.get('rerank', 'true')).lower() in ('true', '1', 'yes')
@@ -264,19 +316,20 @@ def chat_stream_api(request):
         if existing_sess and not owns_session(request, existing_sess):
             return JsonResponse({'success': False, 'error': SESSION_FORBIDDEN_MSG}, status=403)
 
-    # Kiểm tra giới hạn 20 câu hỏi/phiên (BR-04)
+    # Kiểm tra giới hạn 20 câu hỏi/phiên (BR-04): vượt ngưỡng trả 429, không mở luồng SSE
     if existing_sess:
         user_msg_count = existing_sess.messages.filter(models.Q(role='user') | models.Q(sender='user')).count()
-        if user_msg_count >= 20:
-            def _limit_stream():
-                yield sse_event('token', {
-                    'text': 'Phiên hội thoại đã đạt giới hạn tối đa 20 câu hỏi (BR-04). Quý công dân vui lòng tạo phiên trò chuyện mới để tiếp tục tra cứu.'
-                })
-                yield sse_event('done', {'is_refused': True, 'error': 'SESSION_LIMIT_EXCEEDED'})
-            resp = StreamingHttpResponse(_limit_stream(), content_type='text/event-stream; charset=utf-8')
-            resp['Cache-Control'] = 'no-cache, no-transform'
-            resp['X-Accel-Buffering'] = 'no'
-            return resp
+        if user_msg_count >= MAX_QUESTIONS_PER_SESSION:
+            return JsonResponse({
+                'success': False,
+                'code': 'SESSION_LIMIT_EXCEEDED',
+                'error': f'Phiên hội thoại đã đạt giới hạn tối đa {MAX_QUESTIONS_PER_SESSION} câu hỏi. Vui lòng tạo phiên trò chuyện mới để tiếp tục tra cứu.',
+            }, status=429)
+    else:
+        # Câu hỏi không kèm phiên hợp lệ sẽ tạo phiên mới: áp cùng giới hạn 5 phiên mới/giờ/IP như API 5
+        allowed, retry_after = check_ip_session_limit(client_ip)
+        if not allowed:
+            return too_many_requests('SESSION_CREATE_LIMIT', 'Vượt quá giới hạn tạo phiên mới (tối đa 5 phiên/giờ).', retry_after)
 
     def _generate_events():
         start_time = time.time()
@@ -763,11 +816,9 @@ def sessions_list_api(request):
 def create_session_api(request):
     """API 5: Tạo phiên mới (AllowAny / Throttled 5 phiên/giờ/IP) -> Trả 201 hoặc 429."""
     client_ip = get_client_ip(request)
-    if not check_ip_session_limit(client_ip):
-        return JsonResponse({
-            'success': False,
-            'error': 'Vượt quá giới hạn tạo phiên mới (tối đa 5 phiên/giờ theo BR-04). Vui lòng thử lại sau.'
-        }, status=429)
+    allowed, retry_after = check_ip_session_limit(client_ip)
+    if not allowed:
+        return too_many_requests('SESSION_CREATE_LIMIT', 'Vượt quá giới hạn tạo phiên mới (tối đa 5 phiên/giờ).', retry_after)
 
     title = 'Cuộc trò chuyện mới'
     if request.body:
@@ -1111,6 +1162,10 @@ def feedback_create_api(request):
 
     if not content or len(str(content).strip()) < 3:
         return JsonResponse({'success': False, 'error': 'Nội dung góp ý tối thiểu 3 ký tự.'}, status=400)
+
+    allowed, retry_after = check_ip_feedback_limit(get_client_ip(request))
+    if not allowed:
+        return too_many_requests('FEEDBACK_LIMIT', 'Vượt quá giới hạn gửi góp ý (tối đa 5 lượt/giờ).', retry_after)
 
     fb = Feedback.objects.create(
         session_token=str(linked.session_id) if linked else '',
