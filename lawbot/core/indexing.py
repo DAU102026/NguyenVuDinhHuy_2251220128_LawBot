@@ -29,9 +29,8 @@ def rebuild_document_chunks(
     """
     Cắt văn bản theo Điều/Khoản, sinh embedding theo lô và thay toàn bộ chunk cũ của văn bản.
 
-    Trạng thái hiệu lực cấp điều khoản của chunk cũ được chép sang chunk mới có cùng `reference`.
-    Embedding chạy trước, việc xóa/ghi chunk chạy trong một transaction, nên nếu embedding lỗi
-    thì chunk cũ vẫn còn nguyên.
+    Chunk cùng `reference` được cập nhật tại chỗ (giữ ID, giữ nhãn hiệu lực) — xem _sync_chunks.
+    Embedding chạy trước transaction, nên nếu embedding lỗi thì chunk cũ vẫn còn nguyên.
 
     Args:
         progress: hàm nhận (lô_hiện_tại, tổng_số_lô, số_chunk_đã_nhúng) để ghi log tiến độ.
@@ -53,34 +52,20 @@ def rebuild_document_chunks(
         if progress:
             progress(batch_idx, total_batches, len(embeddings))
 
-    with transaction.atomic():
-        old_validity = {
-            c.reference: {k: c.metadata[k] for k in VALIDITY_KEYS if k in (c.metadata or {})}
-            for c in DocumentChunk.objects.filter(legal_document=doc)
-        }
-        new_chunks = []
-        for data, emb in zip(chunks_data, embeddings):
-            metadata = dict(data['metadata'])
-            metadata.update(old_validity.get(data['reference'], {}))
-            new_chunks.append(DocumentChunk(
-                legal_document=doc,
-                procedure=None,
-                chunk_type='law',
-                content=data['content'],
-                reference=data['reference'],
-                embedding=emb,
-                metadata=metadata,
-            ))
-        DocumentChunk.objects.filter(legal_document=doc).delete()
-        DocumentChunk.objects.bulk_create(new_chunks)
-
-    return len(new_chunks)
+    new_chunks = [
+        DocumentChunk(
+            legal_document=doc, procedure=None, chunk_type='law',
+            content=data['content'], reference=data['reference'], embedding=emb, metadata=dict(data['metadata']),
+        )
+        for data, emb in zip(chunks_data, embeddings)
+    ]
+    return _sync_chunks(DocumentChunk.objects.filter(legal_document=doc), new_chunks)
 
 
 def rebuild_procedure_chunks(proc: Procedure, batch_size: int = EMBED_BATCH_SIZE) -> int:
     """
     Cắt lại TTHC theo từng phần (trình tự, hồ sơ, thời hạn, lệ phí, cơ quan, căn cứ), sinh embedding
-    và thay toàn bộ chunk cũ của thủ tục. Nhãn hiệu lực do quản trị viên gắn được giữ theo `reference`.
+    và thay chunk cũ của thủ tục (cập nhật tại chỗ theo `reference`, giữ ID và nhãn hiệu lực).
     Embedding chạy trước transaction, nên nếu embedding lỗi thì chunk cũ vẫn còn nguyên.
 
     Returns:
@@ -92,25 +77,51 @@ def rebuild_procedure_chunks(proc: Procedure, batch_size: int = EMBED_BATCH_SIZE
     texts = [c['content'] for c in chunks_data]
     embeddings = get_embeddings_batch(texts, batch_size=batch_size) if texts else []
 
+    new_chunks = [
+        DocumentChunk(
+            legal_document=None, procedure=proc, chunk_type='procedure',
+            content=data['content'], reference=data['reference'], embedding=emb,
+            metadata=dict(data.get('metadata') or {'type': 'procedure'}),
+        )
+        for data, emb in zip(chunks_data, embeddings)
+    ]
+    return _sync_chunks(DocumentChunk.objects.filter(procedure=proc), new_chunks)
+
+
+def _sync_chunks(existing_qs, new_chunks: list) -> int:
+    """
+    Thay tập chunk cũ (existing_qs) bằng new_chunks trong một transaction.
+
+    Chunk mới có cùng `reference` với chunk cũ thì cập nhật tại chỗ (giữ nguyên ID), nên các dòng Citation,
+    thẻ căn cứ trong tin nhắn cũ (ChatMessage.sources) và đường dẫn API 9 vẫn trỏ đúng đoạn trích.
+    Nhãn hiệu lực cấp điều khoản do quản trị viên gắn (NFR-05) được giữ lại.
+    Chunk cũ không còn trong bản cắt mới bị xóa (Citation của nó giữ lại với chunk = NULL).
+    """
     with transaction.atomic():
-        old_validity = {
-            c.reference: {k: c.metadata[k] for k in VALIDITY_KEYS if k in (c.metadata or {})}
-            for c in DocumentChunk.objects.filter(procedure=proc)
-        }
-        new_chunks = []
-        for data, emb in zip(chunks_data, embeddings):
-            metadata = dict(data.get('metadata') or {'type': 'procedure'})
-            metadata.update(old_validity.get(data['reference'], {}))
-            new_chunks.append(DocumentChunk(
-                legal_document=None,
-                procedure=proc,
-                chunk_type='procedure',
-                content=data['content'],
-                reference=data['reference'],
-                embedding=emb,
-                metadata=metadata,
-            ))
-        DocumentChunk.objects.filter(procedure=proc).delete()
-        DocumentChunk.objects.bulk_create(new_chunks)
+        old_by_ref: dict = {}
+        for c in existing_qs.select_for_update().order_by('id'):
+            old_by_ref.setdefault(c.reference, []).append(c)
+
+        to_update, to_create = [], []
+        for chunk in new_chunks:
+            candidates = old_by_ref.get(chunk.reference)
+            if candidates:
+                old = candidates.pop(0)
+                old_meta = old.metadata or {}
+                chunk.metadata.update({k: old_meta[k] for k in VALIDITY_KEYS if k in old_meta})
+                chunk.pk = old.pk
+                to_update.append(chunk)
+            else:
+                to_create.append(chunk)
+
+        leftover_ids = [c.pk for group in old_by_ref.values() for c in group]
+        if leftover_ids:
+            DocumentChunk.objects.filter(pk__in=leftover_ids).delete()
+        if to_update:
+            DocumentChunk.objects.bulk_update(
+                to_update, ['legal_document', 'procedure', 'chunk_type', 'content', 'reference', 'embedding', 'metadata'],
+            )
+        if to_create:
+            DocumentChunk.objects.bulk_create(to_create)
 
     return len(new_chunks)

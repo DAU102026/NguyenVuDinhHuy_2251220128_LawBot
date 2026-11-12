@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.db import models
 from .models import LegalDocument, Procedure, ProcedureStep, ProcedureDocument, DocumentChunk
 from .chunking import chunk_procedure
-from .indexing import rebuild_document_chunks
+from .indexing import rebuild_document_chunks, rebuild_procedure_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -210,6 +210,24 @@ class ProcedureAdmin(admin.ModelAdmin):
             'fields': (('source_url', 'source_file'),)
         }),
     )
+
+    def save_related(self, request, form, formsets, change):
+        """
+        Sau khi lưu thủ tục (kể cả các bước ở inline), dựng lại chunk RAG để chatbot dùng ngay nội dung mới
+        (FR-10). Chunk cùng phần được cập nhật tại chỗ nên trích dẫn cũ không bị mất.
+        """
+        super().save_related(request, form, formsets, change)
+        proc = form.instance
+        try:
+            total = rebuild_procedure_chunks(proc)
+            self.message_user(request, f'Đã cập nhật dữ liệu tra cứu cho thủ tục: {total} đoạn (chunk).', messages.SUCCESS)
+        except Exception as e:
+            logger.error("Không dựng lại được chunk cho TTHC %s: %s", proc.pk, e)
+            self.message_user(
+                request,
+                'Đã lưu thủ tục nhưng chưa cập nhật được dữ liệu tra cứu (lỗi sinh vector). Vui lòng bấm Lưu lại sau.',
+                messages.WARNING,
+            )
 
     def name_display(self, obj):
         return (obj.name[:65] + '...') if len(obj.name) > 65 else obj.name

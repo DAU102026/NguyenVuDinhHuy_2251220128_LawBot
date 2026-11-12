@@ -428,3 +428,82 @@ class GeminiStreamFallbackTests(SimpleTestCase):
         from core.llm import GeminiUnavailableError
         with self.assertRaises(GeminiUnavailableError):
             self._collect({'m1': 'fail', 'm2': 'fail', 'm3': 'fail'})
+
+
+class ProcedureChunkingAndInPlaceRebuildTests(TestCase):
+    """Phần TTHC ngắn vẫn được cắt chunk; dựng lại chunk giữ ID để không mất Citation."""
+
+    def setUp(self):
+        from core.models import Procedure
+        self.proc = Procedure.objects.create(
+            name='Đăng ký khai sinh', procedure_code='HT-T1', category='Hộ tịch',
+            fee='Miễn phí', processing_time='03 ngày làm việc', submission_place='-',
+            steps='Bước 1: Nộp tờ khai tại UBND cấp xã.',
+        )
+
+    def test_short_meaningful_sections_are_chunked_and_empty_ones_skipped(self):
+        from core.chunking import chunk_procedure
+        refs = {c['reference']: c['content'] for c in chunk_procedure(self.proc)}
+        self.assertIn('Lệ phí', refs)
+        self.assertIn('Thời hạn giải quyết', refs)
+        self.assertIn('03 ngày làm việc', refs['Thời hạn giải quyết'])
+        self.assertTrue(refs['Lệ phí'].startswith('Thủ tục: Đăng ký khai sinh'))
+        self.assertNotIn('Cơ quan thực hiện', refs)  # chỉ có "-"
+
+    def test_placeholders_column_shift_and_truncated_steps_are_skipped(self):
+        from core.chunking import chunk_procedure
+        self.proc.processing_time = 'Phí,'                  # lệch cột khi crawl
+        self.proc.submission_place = 'Không có thông tin'   # giá trị giữ chỗ
+        self.proc.fee = 'Theo quy định.'
+        self.proc.steps = '- Nếu lựa chọn hình thức nộp'   # mẩu bị cắt cụt (< 30 ký tự)
+        refs = {c['reference'] for c in chunk_procedure(self.proc)}
+        self.assertEqual(refs & {'Thời hạn giải quyết', 'Cơ quan thực hiện', 'Lệ phí', 'Trình tự thực hiện'}, set())
+        self.proc.submission_place = 'Bộ Tư pháp'
+        self.assertIn('Cơ quan thực hiện', {c['reference'] for c in chunk_procedure(self.proc)})
+
+    @patch('core.embedding.get_embeddings_batch', side_effect=fake_embeddings)
+    def test_rebuild_keeps_chunk_ids_citations_and_validity(self, _emb):
+        from chatbot.models import ChatSession, ChatMessage, Citation
+        from core.indexing import rebuild_procedure_chunks
+        rebuild_procedure_chunks(self.proc)
+        fee = DocumentChunk.objects.get(procedure=self.proc, reference='Lệ phí')
+        time_chunk = DocumentChunk.objects.get(procedure=self.proc, reference='Thời hạn giải quyết')
+        fee.metadata = {**fee.metadata, 'validity_status': 'amended'}
+        fee.save()
+        msg = ChatMessage.objects.create(session=ChatSession.objects.create(title='s'), role='assistant', content='a')
+        cit_fee = Citation.objects.create(message=msg, chunk=fee, article_reference='Lệ phí')
+        cit_time = Citation.objects.create(message=msg, chunk=time_chunk, article_reference='Thời hạn giải quyết')
+
+        self.proc.fee = '8.000 đồng'
+        self.proc.processing_time = ''   # phần này biến mất khỏi bản cắt mới
+        self.proc.save()
+        rebuild_procedure_chunks(self.proc)
+
+        fee_after = DocumentChunk.objects.get(procedure=self.proc, reference='Lệ phí')
+        self.assertEqual(fee_after.pk, fee.pk)
+        self.assertIn('8.000 đồng', fee_after.content)
+        self.assertEqual(fee_after.metadata.get('validity_status'), 'amended')
+        self.assertFalse(DocumentChunk.objects.filter(pk=time_chunk.pk).exists())
+        cit_fee.refresh_from_db()
+        cit_time.refresh_from_db()
+        self.assertEqual(cit_fee.chunk_id, fee.pk)
+        self.assertIsNone(cit_time.chunk_id)
+        self.assertEqual(cit_time.article_reference, 'Thời hạn giải quyết')
+
+    @patch('core.embedding.get_embeddings_batch', side_effect=fake_embeddings)
+    def test_django_admin_save_rebuilds_chunks(self, _emb):
+        from django.contrib.auth.models import User
+        self.client.force_login(User.objects.create_superuser('admin2', 'b@example.com', 'pw-test-123'))
+        url = f'/admin/core/procedure/{self.proc.pk}/change/'
+        form = self.client.get(url).context['adminform'].form
+        data = {k: ('' if v is None else v) for k, v in form.initial.items() if not isinstance(v, (list, dict))}
+        data.update({'name': self.proc.name, 'procedure_code': self.proc.procedure_code, 'category': 'Hộ tịch',
+                     'fee': 'Miễn lệ phí khi đăng ký khai sinh đúng hạn', 'required_docs': '[]',
+                     'step_items-TOTAL_FORMS': '0', 'step_items-INITIAL_FORMS': '0',
+                     'procedure_documents-TOTAL_FORMS': '0', 'procedure_documents-INITIAL_FORMS': '0'})
+        data.pop('created_by', None)
+        resp = self.client.post(url, data, follow=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotIn('errorlist', resp.content.decode('utf8'))
+        fee_chunk = DocumentChunk.objects.get(procedure=self.proc, reference='Lệ phí')
+        self.assertIn('Miễn lệ phí khi đăng ký khai sinh đúng hạn', fee_chunk.content)

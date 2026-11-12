@@ -206,6 +206,30 @@ def _fallback_paragraph_chunking(
 # 2. CHUNKING THỦ TỤC HÀNH CHÍNH (theo phần/section)
 # ============================================================
 
+# Trường TTHC vốn ngắn: giá trị ngắn vẫn có nghĩa ("Miễn phí", "Bộ Tư pháp", "03 ngày làm việc")
+SHORT_PROCEDURE_FIELDS = {'fee', 'processing_time', 'submission_place'}
+# Giá trị giữ chỗ trong dữ liệu crawl, không mang thông tin
+PROCEDURE_PLACEHOLDERS = {'không có thông tin', 'chưa có thông tin', 'đang cập nhật', 'theo quy định', 'không rõ'}
+
+
+def _is_meaningful_procedure_section(field_name: str, value) -> bool:
+    """
+    Trường dài (trình tự, hồ sơ, căn cứ): giữ ngưỡng MIN_CHUNK_LENGTH, vì ngắn hơn thường là mẩu bị cắt cụt.
+    Trường ngắn (lệ phí, thời hạn, cơ quan): nhận cả giá trị ngắn, trừ giá trị giữ chỗ và mẩu lệch cột
+    khi crawl (ví dụ "Phí," nằm nhầm ở thời hạn giải quyết).
+    """
+    text = (value or '').strip()
+    if not any(ch.isalnum() for ch in text):
+        return False
+    if field_name not in SHORT_PROCEDURE_FIELDS:
+        return len(text) >= MIN_CHUNK_LENGTH
+    if text.lower().rstrip('.').strip() in PROCEDURE_PLACEHOLDERS:
+        return False
+    if len(text) < 15 and text[-1] in ',:;':
+        return False
+    return True
+
+
 def chunk_procedure(procedure) -> list[dict]:
     """
     Cắt thủ tục hành chính thành các chunk theo từng phần nội dung.
@@ -234,7 +258,7 @@ def chunk_procedure(procedure) -> list[dict]:
     ]
 
     for field_name, section_title, section_content in sections:
-        if not section_content or len(section_content.strip()) < MIN_CHUNK_LENGTH:
+        if not _is_meaningful_procedure_section(field_name, section_content):
             continue
 
         content = f"{prefix}{section_title}:\n{section_content.strip()}"

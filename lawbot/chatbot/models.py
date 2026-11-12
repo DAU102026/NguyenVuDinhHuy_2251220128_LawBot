@@ -136,8 +136,10 @@ class Citation(models.Model):
         ChatMessage, on_delete=models.CASCADE,
         related_name='citations', verbose_name='Tin nhắn'
     )
+    # SET_NULL: khi chunk bị xóa (cắt lại văn bản, xóa văn bản) vẫn giữ dòng trích dẫn và article_reference
+    # để thống kê Citation Accuracy / match_type của các câu trả lời đã có không bị mất
     chunk = models.ForeignKey(
-        DocumentChunk, on_delete=models.CASCADE,
+        DocumentChunk, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='citations', verbose_name='Đoạn trích dẫn'
     )
     article_reference = models.CharField('Tham chiếu điều khoản', max_length=255, blank=True)

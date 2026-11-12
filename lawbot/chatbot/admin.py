@@ -263,6 +263,8 @@ class CitationAdmin(admin.ModelAdmin):
     message_link.short_description = 'Tin nhắn'
 
     def chunk_link(self, obj):
+        if obj.chunk_id is None:
+            return 'Đã xóa'
         url = reverse('admin:core_documentchunk_change', args=[obj.chunk_id])
         return format_html(f'<a href="{url}">Chunk #{obj.chunk_id}</a>')
     chunk_link.short_description = 'Chunk'
