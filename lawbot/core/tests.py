@@ -537,3 +537,77 @@ class CurrentWordingInPromptTests(TestCase):
         self.assertIn('10 ngày làm việc', c.metadata['note'])
         self.assertNotIn('validity_status', other.metadata or {})
         self.assertEqual((bhxh.status, vl.status), ('partially_expired', 'expired'))
+
+
+class DistrictAuthorityTests(TestCase):
+    """Ghi chú thẩm quyền sau khi bỏ cấp huyện, lấy từ toàn văn Nghị định 151/2025 và 120/2025."""
+
+    ND151 = ('Điều 4. Thẩm quyền của Ủy ban nhân dân cấp huyện chuyển giao cho Chủ tịch Ủy ban nhân dân cấp tỉnh\n'
+             'Thẩm quyền của Ủy ban nhân dân cấp huyện quyết định việc sử dụng đất có mặt nước quy định tại khoản 2 Điều 188 Luật Đất đai chuyển giao cho Chủ tịch Ủy ban nhân dân cấp tỉnh thực hiện.\n'
+             'Điều 5. Thẩm quyền của Ủy ban nhân dân cấp huyện chuyển giao cho Chủ tịch Ủy ban nhân dân cấp xã\n'
+             '1. Thẩm quyền của Ủy ban nhân dân cấp huyện theo quy định của Luật Đất đai chuyển giao cho Chủ tịch Ủy ban nhân dân cấp xã thực hiện, bao gồm:\n'
+             'a) Quyết định thu hồi đất quy định tại khoản 2 Điều 83 Luật Đất đai; thu hồi đất liên quan đến quy định tại điểm b khoản 3, khoản 5 Điều 87 Luật Đất đai;\n'
+             'b) Cấp Giấy chứng nhận quy định tại điểm b khoản 1 Điều 136 và điểm d khoản 2 Điều 142 Luật Đất đai;\n'
+             'Điều 6. Thẩm quyền của cơ quan có chức năng quản lý đất đai cấp huyện chuyển giao cho cơ quan có chức năng quản lý đất đai cấp xã\n'
+             'Thẩm quyền ban hành kế hoạch kiểm tra quy định tại điểm b khoản 2 Điều 103 Nghị định số 102/2024/NĐ-CP chuyển giao cho cơ quan có chức năng quản lý đất đai cấp xã thực hiện.\n'
+             'Điều 7. Khác\n')
+    ND120 = ('Điều 4. Thẩm quyền đăng ký hộ tịch\nỦy ban nhân dân xã, phường, đặc khu thực hiện thẩm quyền đăng ký hộ tịch quy định tại '
+             'khoản 2 Điều 7, Chương III của Luật Hộ tịch năm 2014, các Điều 1, 29 và 31 của Nghị định số 123/2015/NĐ-CP.\n'
+             'Điều 5. Khác\nĐiều 9. Trách nhiệm quản lý nuôi con nuôi\nViệc kiểm tra quy định tại điểm c khoản 2 Điều 49 của Luật Nuôi con nuôi do Ủy ban nhân dân cấp xã thực hiện.\nĐiều 10. Khác\n')
+    HO_TICH = 'Điều 7. Thẩm quyền\nCHƯƠNG III\nĐĂNG KÝ TẠI CẤP HUYỆN\nĐiều 35. A\nĐiều 36. B\nCHƯƠNG IV\nĐiều 53. C\n'
+
+    def setUp(self):
+        mk = lambda n, t='': LegalDocument.objects.create(document_number=n, title=n, document_type='Nghị định', content=t)
+        mk('151/2025/NĐ-CP', self.ND151)
+        mk('120/2025/NĐ-CP', self.ND120)
+        self.land = mk('31/2024/QH15')
+        self.ht = mk('60/2014/QH13', self.HO_TICH)
+        self.nha_o = mk('27/2023/QH15')
+        ch = lambda d, ref, text='Ủy ban nhân dân cấp huyện quyết định.', meta=None: DocumentChunk.objects.create(
+            legal_document=d, reference=ref, content=text, chunk_type='law', metadata=meta or {})
+        self.c136 = ch(self.land, 'Điều 136, Khoản 1')
+        self.c136k3 = ch(self.land, 'Điều 136, Khoản 3', 'Nội dung khác không nhắc cấp xã.')
+        self.c142 = ch(self.land, 'Điều 142, Khoản 2')
+        self.c87 = ch(self.land, 'Điều 87, Khoản 5')
+        self.c188 = ch(self.land, 'Điều 188')
+        self.ht36 = ch(self.ht, 'Điều 36', 'Đăng ký khai sinh.')
+        self.ht53 = ch(self.ht, 'Điều 53', 'Cơ quan đại diện.')
+        self.nha = ch(self.nha_o, 'Điều 10', 'Chủ tịch Ủy ban nhân dân cấp huyện quyết định.')
+        self.bhxh = ch(self.nha_o, 'Điều 11', 'Ủy ban nhân dân cấp huyện.', {
+            'validity_status': 'amended', 'amended_by': 'Luật khác', 'note': 'nội dung hiện hành'})
+        self.old = ch(self.land, 'Điều 200', 'Không nhắc tới.', {
+            'validity_status': 'amended', 'amended_by': 'Mô hình chính quyền địa phương 2 cấp từ 01/07/2025 (Nghị định 151/2025/NĐ-CP)'})
+
+    def test_parser_handles_shared_document_name_and_clause_lists(self):
+        from core.district_authority import _refs
+        self.assertEqual(_refs('tại điểm b khoản 1 Điều 136 và điểm d khoản 2 Điều 142 Luật Đất đai;'),
+                         [('31/2024/QH15', '136', {'1'}), ('31/2024/QH15', '142', {'2'})])
+        self.assertEqual(_refs('tại điểm b khoản 3, khoản 5, điểm b khoản 6 Điều 87 và khoản 7 Điều 91 Luật Đất đai;'),
+                         [('31/2024/QH15', '87', {'3', '5', '6'}), ('31/2024/QH15', '91', {'7'})])
+
+    def test_specific_generic_and_preserved_labels(self):
+        from core.district_authority import apply_district_labels, DISTRICT_AMENDED_BY
+        stats = apply_district_labels(verbose=False)
+        get = lambda c: DocumentChunk.objects.get(pk=c.pk).metadata
+        self.assertIn('điểm b khoản 1 Điều 5 Nghị định 151/2025/NĐ-CP', get(self.c136)['district_note'])
+        self.assertIn('Chủ tịch Ủy ban nhân dân cấp xã', get(self.c136)['district_note'])
+        self.assertNotIn('district_note', get(self.c136k3))            # khoản khác, không nhắc cấp huyện
+        self.assertIn('Điều 5', get(self.c142)['district_note'])
+        self.assertIn('Điều 5', get(self.c87)['district_note'])
+        self.assertIn('Chủ tịch Ủy ban nhân dân cấp tỉnh', get(self.c188)['district_note'])
+        self.assertIn('Điều 4 Nghị định 120/2025/NĐ-CP', get(self.ht36)['district_note'])   # Chương III Luật Hộ tịch
+        self.assertNotIn('district_note', get(self.ht53))              # Chương IV
+        self.assertTrue(get(self.nha)['district_note'].startswith('Điều khoản này nhắc tới cấp huyện'))
+        self.assertEqual(get(self.nha)['amended_by'], DISTRICT_AMENDED_BY)
+        self.assertEqual(get(self.bhxh)['amended_by'], 'Luật khác')    # không đè nhãn sửa đổi khác
+        self.assertEqual(get(self.bhxh)['note'], 'nội dung hiện hành')
+        self.assertNotIn('validity_status', get(self.old))             # gỡ nhãn cũ dựa trên bản tự soạn
+        again = apply_district_labels(verbose=False)                   # chạy lại không đổi kết quả
+        self.assertEqual((again['specific'], again['generic']), (stats['specific'], stats['generic']))
+
+    def test_district_note_reaches_llm_context(self):
+        from core.district_authority import apply_district_labels
+        from core.retriever import format_context_for_llm
+        apply_district_labels(verbose=False)
+        ctx = format_context_for_llm([DocumentChunk.objects.get(pk=self.c136.pk)])
+        self.assertIn('[THẨM QUYỀN TỪ 01/7/2025: Theo điểm b khoản 1 Điều 5 Nghị định 151/2025/NĐ-CP', ctx)

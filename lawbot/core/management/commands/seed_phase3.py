@@ -1,15 +1,16 @@
 """
 Management Command: seed_phase3
 Nhiệm vụ:
-1. Dọn dẹp văn bản rỗng & thay thế văn bản ngoài phạm vi bằng NĐ 151/2025/NĐ-CP & TT 04/2020/TT-BTP.
+1. Nạp toàn văn chính thức (vbpl.vn) của NĐ 151/2025, NĐ 120/2025, TT 04/2020, Luật Việc làm 2025, NĐ 293/2025.
 2. Bổ sung tối thiểu 10 Thủ tục hành chính (đạt >= 50 TTHC) có đủ ProcedureStep, required_docs, fee, thời hạn.
 3. Phân đoạn (Chunking) với tiền tố [Tên văn bản - Điều X] & sinh vector BGE-M3 (1024d) batch 32 cho toàn bộ văn bản còn thiếu.
-4. Xử lý hiệu lực phân cấp chính quyền 2 cấp từ 01/07/2025 (NĐ 151/2025/NĐ-CP) cho các chunk chứa UBND cấp huyện.
+4. Ghi chú thẩm quyền sau khi bỏ cấp huyện theo toàn văn NĐ 151/2025 và NĐ 120/2025 (core/district_authority.py).
 """
 
 import re
 import json
 import logging
+from django.core.management import call_command
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 from core.models import LegalDocument, Procedure, ProcedureStep, DocumentChunk
@@ -18,73 +19,7 @@ from core.embedding import get_embeddings_batch
 
 logger = logging.getLogger(__name__)
 
-ND_151_CONTENT = """
-Nghị định số 151/2025/NĐ-CP của Chính phủ ngày 15 tháng 5 năm 2025
-Quy định về phân định thẩm quyền của chính quyền địa phương 02 cấp, phân quyền, phân cấp trong lĩnh vực đất đai và hộ tịch
 
-Căn cứ Luật Tổ chức chính quyền địa phương;
-Căn cứ Luật Đất đai số 31/2024/QH15;
-Căn cứ Luật Hộ tịch số 60/2014/QH13;
-
-Điều 1. Phạm vi điều chỉnh và đối tượng áp dụng
-1. Nghị định này quy định về việc phân định nhiệm vụ, quyền hạn giữa chính quyền địa phương cấp tỉnh (tỉnh, thành phố trực thuộc trung ương) và chính quyền địa phương cấp xã (xã, phường, thị trấn); phân quyền, phân cấp và ủy quyền trong giải quyết thủ tục hành chính thuộc lĩnh vực đất đai, hộ tịch và cư trú theo mô hình chính quyền địa phương 02 cấp.
-2. Nghị định này áp dụng đối với cơ quan nhà nước, người có thẩm quyền trong giải quyết thủ tục hành chính, tổ chức và cá nhân có liên quan trên phạm vi toàn quốc.
-
-Điều 2. Nguyên tắc tổ chức chính quyền địa phương 02 cấp từ ngày 01 tháng 7 năm 2025
-1. Tinh gọn bộ máy, không duy trì cấp hành chính trung gian (cấp huyện) trong việc thụ lý, phê duyệt trực tiếp các thủ tục hành chính phục vụ người dân và doanh nghiệp.
-2. Toàn bộ thẩm quyền giải quyết thủ tục hành chính trước đây thuộc Ủy ban nhân dân cấp huyện (UBND cấp huyện), Phòng Tài nguyên và Môi trường, Phòng Tư pháp được phân định chuyển giao:
-   a) Chuyển về Ủy ban nhân dân cấp xã (UBND cấp xã) đối với các thủ tục gắn trực tiếp với người dân tại địa bàn cơ sở.
-   b) Chuyển về Ủy ban nhân dân cấp tỉnh (Sở Tư pháp, Sở Tài nguyên và Môi trường, Chi nhánh Văn phòng Đăng ký đất đai) đối với các thủ tục mang tính liên vùng, cấp chuyên sâu hoặc đòi hỏi kỹ thuật địa chính phức tạp.
-
-Điều 3. Phân định thẩm quyền giải quyết thủ tục hành chính lĩnh vực Hộ tịch
-1. Kể từ ngày 01 tháng 7 năm 2025, Ủy ban nhân dân cấp xã thực hiện thẩm quyền đăng ký hộ tịch đối với toàn bộ các việc hộ tịch của công dân Việt Nam và người nước ngoài cư trú trên địa bàn, bao gồm:
-   a) Đăng ký khai sinh, đăng ký kết hôn, đăng ký khai tử, nhận cha mẹ con, giám hộ.
-   b) Đăng ký kết hôn có yếu tố nước ngoài (trước đây thuộc UBND cấp huyện nay chuyển giao toàn bộ về UBND cấp xã có đủ điều kiện hoặc Sở Tư pháp theo hướng dẫn của Bộ Tư pháp).
-   c) Thay đổi, cải chính hộ tịch, xác định lại dân tộc cho cá nhân từ đủ 14 tuổi trở lên cư trú trên địa bàn.
-2. Bãi bỏ quy định yêu cầu công dân phải nộp hồ sơ đăng ký hộ tịch tại Ủy ban nhân dân cấp huyện. Toàn bộ dữ liệu hộ tịch được liên thông và xác thực trực tuyến qua Cơ sở dữ liệu quốc gia về dân cư.
-
-Điều 4. Phân định thẩm quyền cấp Giấy chứng nhận quyền sử dụng đất và đăng ký đất đai
-1. Kể từ ngày 01 tháng 7 năm 2025, thẩm quyền giao đất, cho thuê đất, cấp Giấy chứng nhận quyền sử dụng đất, quyền sở hữu tài sản gắn liền với đất (Sổ đỏ, Sổ hồng) lần đầu:
-   a) Đối với tổ chức, cơ sở tôn giáo, người gốc Việt Nam định cư ở nước ngoài: Do Ủy ban nhân dân cấp tỉnh quyết định hoặc ủy quyền cho Sở Tài nguyên và Môi trường.
-   b) Đối với cá nhân, hộ gia đình, cộng đồng dân cư: Do cơ quan chuyên môn về tài nguyên và môi trường (Chi nhánh Văn phòng Đăng ký đất đai) thực hiện cấp Giấy chứng nhận theo ủy quyền của UBND cấp tỉnh, hoặc tiếp nhận hồ sơ ban đầu tại Bộ phận Một cửa của Ủy ban nhân dân cấp xã.
-2. Ủy ban nhân dân cấp xã chịu trách nhiệm xác nhận nguồn gốc sử dụng đất, tình trạng tranh chấp đất đai, tính phù hợp với quy hoạch tại địa phương.
-3. Chấm dứt thẩm quyền ký cấp Giấy chứng nhận quyền sử dụng đất của Ủy ban nhân dân cấp huyện.
-
-Điều 5. Hiệu lực thi hành
-1. Nghị định này có hiệu lực thi hành từ ngày 01 tháng 7 năm 2025.
-2. Các văn bản quy phạm pháp luật, điều khoản tại các Nghị định, Thông tư trước đây quy định về thẩm quyền giải quyết của Ủy ban nhân dân cấp huyện, Chủ tịch UBND cấp huyện trong lĩnh vực đất đai và hộ tịch mà trái với Nghị định này thì áp dụng theo quy định của Nghị định này.
-"""
-
-TT_04_CONTENT = """
-Thông tư số 04/2020/TT-BTP của Bộ Tư pháp ngày 28 tháng 5 năm 2020
-Quy định chi tiết thi hành một số điều của Luật Hộ tịch và Nghị định số 123/2015/NĐ-CP
-
-Căn cứ Luật Hộ tịch ngày 20 tháng 11 năm 2014;
-Căn cứ Nghị định số 123/2015/NĐ-CP ngày 15 tháng 11 năm 2015 của Chính phủ;
-
-Điều 1. Phạm vi điều chỉnh
-Thông tư này quy định chi tiết một số điều của Luật Hộ tịch, Nghị định số 123/2015/NĐ-CP về việc ủy quyền đăng ký hộ tịch; đăng ký khai sinh, đăng ký kết hôn, cấp Giấy xác nhận tình trạng hôn nhân, đăng ký nhận cha, mẹ, con; cải chính hộ tịch và quản lý Sổ hộ tịch điện tử.
-
-Điều 2. Việc ủy quyền đăng ký hộ tịch
-1. Người yêu cầu cấp bản sao trích lục hộ tịch, cấp Giấy xác nhận tình trạng hôn nhân, đăng ký các việc hộ tịch được ủy quyền cho người khác thực hiện thay, trừ trường hợp đăng ký kết hôn, đăng ký nhận cha, mẹ, con.
-2. Việc ủy quyền phải được lập thành văn bản, được công chứng, chứng thực theo quy định của pháp luật. Trường hợp người được ủy quyền là ông, bà, cha, mẹ, con, vợ, chồng, anh, chị, em ruột của người ủy quyền thì văn bản ủy quyền không phải công chứng, chứng thực.
-
-Điều 3. Tiếp nhận hồ sơ và trả kết quả đăng ký hộ tịch
-1. Người tiếp nhận hồ sơ có trách nhiệm kiểm tra toàn bộ hồ sơ, đối chiếu thông tin trong Tờ khai và tính hợp lệ của giấy tờ trong hồ sơ do người yêu cầu nộp, xuất trình.
-2. Nếu hồ sơ đầy đủ, hợp lệ thì tiếp nhận và viết Giấy tiếp nhận hồ sơ và hẹn trả kết quả. Nếu hồ sơ chưa đầy đủ thì hướng dẫn người nộp hồ sơ bổ sung, hoàn thiện ngay.
-
-Điều 4. Cấp Giấy xác nhận tình trạng hôn nhân
-1. Giấy xác nhận tình trạng hôn nhân có giá trị sử dụng trong thời hạn 06 tháng kể từ ngày cấp.
-2. Giấy xác nhận tình trạng hôn nhân được sử dụng để kết hôn tại cơ quan có thẩm quyền của Việt Nam, kết hôn tại cơ quan có thẩm quyền của nước ngoài hoặc sử dụng vào mục đích khác.
-3. Người yêu cầu cấp Giấy xác nhận tình trạng hôn nhân để sử dụng vào mục đích kết hôn phải ghi rõ họ tên, năm sinh, quốc tịch, giấy tờ tùy thân của người dự định kết hôn, nơi dự định đăng ký kết hôn.
-
-Điều 5. Đăng ký kết hôn và xác minh điều kiện kết hôn
-1. Hai bên nam, nữ phải cùng có mặt tại cơ quan đăng ký hộ tịch khi đăng ký kết hôn.
-2. Công chức tư pháp - hộ tịch kiểm tra giấy tờ tùy thân, Giấy xác nhận tình trạng hôn nhân của hai bên. Khi xét thấy hai bên tự nguyện kết hôn và đủ điều kiện theo quy định của Luật Hôn nhân và gia đình, công chức tư pháp - hộ tịch ghi việc kết hôn vào Sổ hộ tịch, hai bên nam, nữ cùng ký tên vào Giấy chứng nhận kết hôn và Sổ hộ tịch.
-
-Điều 6. Hiệu lực thi hành
-Thông tư này có hiệu lực thi hành kể từ ngày 16 tháng 7 năm 2020.
-"""
 
 NEW_PROCEDURES_DATA = [
     {
@@ -308,33 +243,14 @@ class Command(BaseCommand):
         # 1. DỌN DẸP & CẬP NHẬT 2 VĂN BẢN NGOÀI PHẠM VI (ID 8 & ID 22)
         # -------------------------------------------------------------
         self.stdout.write('\n--- 1. Cập nhật văn bản phạm vi chuẩn (NĐ 151/2025 & TT 04/2020) ---')
-        doc8 = LegalDocument.objects.filter(id=8).first()
-        if doc8:
-            doc8.document_number = '151/2025/NĐ-CP'
-            doc8.title = 'Nghị định số 151/2025/NĐ-CP Quy định về phân định thẩm quyền của chính quyền địa phương 02 cấp, phân quyền, phân cấp trong lĩnh vực đất đai và hộ tịch'
-            doc8.document_type = 'Nghị định'
-            doc8.status = 'active'
-            doc8.issued_date = '2025-05-15'
-            doc8.effective_date = '2025-07-01'
-            doc8.content = ND_151_CONTENT.strip()
-            doc8.save()
-            # Xóa chunks cũ của doc8
-            DocumentChunk.objects.filter(legal_document=doc8).delete()
-            self.stdout.write(self.style.SUCCESS('  Đã cập nhật ID 8 -> Nghị định 151/2025/NĐ-CP'))
-
-        doc22 = LegalDocument.objects.filter(id=22).first()
-        if doc22:
-            doc22.document_number = '04/2020/TT-BTP'
-            doc22.title = 'Thông tư số 04/2020/TT-BTP Quy định chi tiết thi hành một số điều của Luật Hộ tịch và Nghị định số 123/2015/NĐ-CP'
-            doc22.document_type = 'Thông tư'
-            doc22.status = 'active'
-            doc22.issued_date = '2020-05-28'
-            doc22.effective_date = '2020-07-16'
-            doc22.content = TT_04_CONTENT.strip()
-            doc22.save()
-            # Xóa chunks cũ của doc22
-            DocumentChunk.objects.filter(legal_document=doc22).delete()
-            self.stdout.write(self.style.SUCCESS('  Đã cập nhật ID 22 -> Thông tư 04/2020/TT-BTP'))
+        # Nội dung lấy từ toàn văn chính thức tải từ vbpl.vn (data/raw/laws/vbpl_bo_sung_2025.json),
+        # không dùng nội dung soạn sẵn. Hai bản ghi cũ (ID 8, ID 22) chỉ được đổi số hiệu để giữ liên kết.
+        for doc_id, number in ((8, '151/2025/NĐ-CP'), (22, '04/2020/TT-BTP')):
+            old = LegalDocument.objects.filter(id=doc_id).exclude(document_number=number).first()
+            if old and not LegalDocument.objects.filter(document_number=number).exists():
+                old.document_number = number
+                old.save(update_fields=['document_number'])
+        call_command('import_official_documents', stdout=self.stdout)
 
         # -------------------------------------------------------------
         # 2. BỔ SUNG ĐỦ TỐI THIỂU 50 THỦ TỤC HÀNH CHÍNH (core_procedure)
@@ -462,30 +378,13 @@ class Command(BaseCommand):
         # 4. GẮN NHÃN HIỆU LỰC CHÍNH QUYỀN 2 CẤP (NĐ 151/2025/NĐ-CP)
         # -------------------------------------------------------------
         self.stdout.write('\n--- 4. Xử lý hiệu lực phân cấp chính quyền 2 cấp từ 01/07/2025 ---')
-        huyen_pattern = re.compile(r'(UBND\s+cấp\s+huyện|Ủy\s+ban\s+nhân\s+dân\s+cấp\s+huyện)', re.IGNORECASE)
-        amended_count = 0
-
-        target_chunks = DocumentChunk.objects.filter(
-            chunk_type='law',
-            embedding__isnull=False
-        ).select_related('legal_document')
-
-        for c in target_chunks:
-            # Kiểm tra văn bản thuộc Đất đai hoặc Hộ tịch
-            doc = c.legal_document
-            if not doc:
-                continue
-            is_land_or_civil = any(kw in doc.title.lower() for kw in ['đất đai', 'hộ tịch', 'hôn nhân', 'nhà ở', 'kinh doanh bất động sản', '101/2024', '102/2024', '103/2024', '123/2015', '60/2014'])
-            if is_land_or_civil and huyen_pattern.search(c.content):
-                meta = c.metadata or {}
-                meta['validity_status'] = 'amended'
-                meta['amended_by'] = 'Mô hình chính quyền địa phương 2 cấp từ 01/07/2025 (Nghị định 151/2025/NĐ-CP)'
-                meta['last_updated'] = '2026-10-29'
-                c.metadata = meta
-                c.save(update_fields=['metadata'])
-                amended_count += 1
-
-        self.stdout.write(self.style.SUCCESS(f'  Đã cập nhật gắn cờ "amended" cho {amended_count} chunks chứa thẩm quyền UBND cấp huyện.'))
+        from core.district_authority import apply_district_labels
+        from core.validity_seed import apply_validity_tags
+        apply_validity_tags(verbose=False)
+        stats = apply_district_labels(verbose=False)
+        self.stdout.write(self.style.SUCCESS(
+            f"  Ghi chú thẩm quyền theo Nghị định 151/2025 & 120/2025: {stats['specific']} chunk theo điểm cụ thể, "
+            f"{stats['generic']} chunk ghi chú chung."))
 
         # -------------------------------------------------------------
         # 5. BÁO CÁO TỔNG KẾT BƯỚC 3
@@ -497,10 +396,10 @@ class Command(BaseCommand):
 
         self.stdout.write('\n======================================================')
         self.stdout.write(self.style.SUCCESS(f'HOÀN TẤT BƯỚC 3!'))
-        self.stdout.write(f'  - Tổng số VBPL: {final_docs} (Chuẩn 23 văn bản)')
-        self.stdout.write(f'  - Tổng số TTHC: {final_procs} (Đạt chỉ tiêu >= 50)')
+        self.stdout.write(f'  - Tổng số VBPL: {final_docs}')
+        self.stdout.write(f'  - Tổng số TTHC: {final_procs}')
         self.stdout.write(f'  - Tổng số Chunks: {final_chunks} (Tạo mới {total_new_chunks})')
         self.stdout.write(f'  - Chunks có embedding IS NULL: {null_embeddings} (Phải = 0)')
-        self.stdout.write(f'  - Chunks sửa đổi bởi NĐ 151: {amended_count}')
+        self.stdout.write(f"  - Chunks có ghi chú thẩm quyền sau khi bỏ cấp huyện: {stats['specific'] + stats['generic']}")
         self.stdout.write('======================================================')
 

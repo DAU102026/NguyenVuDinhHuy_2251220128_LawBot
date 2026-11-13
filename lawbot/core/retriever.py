@@ -130,6 +130,10 @@ def format_context_for_llm(chunks: list[DocumentChunk]) -> str:
             current_text = (meta.get('note') or '').strip()
             if current_text:
                 amended_note += f" [NỘI DUNG HIỆN HÀNH: {current_text}]"
+        # Thẩm quyền sau khi bỏ cấp huyện (core/district_authority.py)
+        district_text = (meta.get('district_note') or '').strip()
+        if district_text:
+            amended_note += f" [THẨM QUYỀN TỪ 01/7/2025: {district_text}]"
 
         # Xác định nguồn kèm trạng thái hiệu lực văn bản (nếu không phải Còn hiệu lực)
         if chunk.legal_document:
