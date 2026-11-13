@@ -179,16 +179,17 @@ export async function runRAGAnalysis(params: {
   const data = await res.json();
   return {
     success: data.success,
-    query: data.query?.original || params.q,
-    rewritten_query: data.query?.rewritten || null,
+    // Khóa theo Bảng 3.3: rewritten_q, initial_chunks, reranked_chunks, llm_answer
+    query: data.query || params.q,
+    rewritten_query: data.rewritten_q || null,
     use_rerank: params.use_rerank ?? true,
     use_llm: params.use_llm ?? true,
     use_rewrite: params.use_rewrite ?? true,
-    ai_answer: null,
+    ai_answer: data.llm_answer || null,
     timing: data.timing || {},
-    initial_count: data.results?.initial_stage?.length || 0,
-    initial_results: data.results?.initial_stage || [],
-    reranked_results: data.results?.reranked_stage || [],
+    initial_count: data.initial_chunks?.length || 0,
+    initial_results: data.initial_chunks || [],
+    reranked_results: data.reranked_chunks || [],
   };
 }
 

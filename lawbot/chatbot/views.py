@@ -124,6 +124,20 @@ def check_ip_feedback_limit(ip: str) -> tuple[bool, int]:
     return hit_rate_limit(f'rl:feedback:{ip}', LIMIT_FEEDBACK_PER_HOUR, 3600)
 
 
+LIMIT_LOGIN_FAILURES = 5
+LOGIN_FAILURE_WINDOW = 15 * 60
+
+
+def login_blocked(ip: str) -> tuple[bool, int]:
+    """IP đã đăng nhập sai quá LIMIT_LOGIN_FAILURES lần trong cửa sổ hiện tại chưa (không tính thêm lượt)."""
+    key = f'rl:login_fail:{ip}'
+    count = cache.get(key, 0)
+    if count < LIMIT_LOGIN_FAILURES:
+        return False, 0
+    start = cache.get(f'{key}:start', int(time.time()))
+    return True, max(1, LOGIN_FAILURE_WINDOW - (int(time.time()) - int(start)))
+
+
 def format_wait(seconds: int) -> str:
     if seconds >= 60:
         return f'{(seconds + 59) // 60} phút'
@@ -191,6 +205,20 @@ def authenticate_admin_request(request):
         return False, 401, f'Token không hợp lệ hoặc đã hết hạn: {str(e)}', None
     except Exception as e:
         return False, 401, f'Lỗi xác thực: {str(e)}', None
+
+
+def build_legal_prompt(context_chunks, question: str) -> str:
+    """Prompt gửi Gemini: ngữ cảnh đánh số [1..N] theo thứ tự context_chunks + câu hỏi (dùng chung API 2 và API 3)."""
+    context_text = format_context_for_llm(context_chunks)
+    return f"""[NGỮ CẢNH TÀI LIỆU PHÁP LUẬT VÀ THỦ TỤC ĐÃ ĐƯỢC TRA CỨU]:
+{context_text}
+
+---
+[CÂU HỎI CỦA NGƯỜI DÙNG]:
+{question}
+
+---
+Hãy căn cứ nghiêm ngặt vào các thông tin trong phần [NGỮ CẢNH TÀI LIỆU] ở trên để trả lời đầy đủ, chính xác, có trích dẫn điều khoản luật rõ ràng cho người dùng:"""
 
 
 def sse_event(event_type: str, data: dict) -> str:
@@ -659,16 +687,7 @@ def chat_stream_api(request):
         })
 
         # 7. Chuẩn bị Context và gọi Gemini Streaming
-        context_text = format_context_for_llm(context_chunks)
-        llm_prompt = f"""[NGỮ CẢNH TÀI LIỆU PHÁP LUẬT VÀ THỦ TỤC ĐÃ ĐƯỢC TRA CỨU]:
-{context_text}
-
----
-[CÂU HỎI CỦA NGƯỜI DÙNG]:
-{user_query}
-
----
-Hãy căn cứ nghiêm ngặt vào các thông tin trong phần [NGỮ CẢNH TÀI LIỆU] ở trên để trả lời đầy đủ, chính xác, có trích dẫn điều khoản luật rõ ràng cho người dùng:"""
+        llm_prompt = build_legal_prompt(context_chunks, user_query)
 
         full_answer_parts = []
         t3_start = time.time()
@@ -1195,20 +1214,14 @@ def query_api(request):
     if not is_admin:
         return JsonResponse({'success': False, 'error': err_msg}, status=status_code)
 
-    data = {}
-    if request.body:
-        try:
-            data = json.loads(request.body.decode('utf-8'))
-        except Exception:
-            pass
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
-    if not data:
-        if request.method == 'POST' and request.POST:
-            data = request.POST.dict()
-        else:
-            data = request.GET.dict()
+    data, error = parse_json_object(request)
+    if error:
+        return error
 
-    query = data.get('q', '').strip()
+    query = str(data.get('q', '')).strip()
     if not query:
         query = request.GET.get('q', '').strip()
 
@@ -1289,6 +1302,8 @@ def query_api(request):
     rerank_duration = 0.0
     final_list = []
     cross_ref_chunks = []
+    cross_ref_objs = []
+    rerank_output = []
     confidence_score = 0.0
 
     if use_rerank and initial_results:
@@ -1338,6 +1353,7 @@ def query_api(request):
                     chunk, seen_chunk_ids=active_ids, max_refs_per_chunk=2
                 )
                 for rc in matched_rcs:
+                    cross_ref_objs.append(rc)
                     cross_ref_chunks.append({
                         'id': rc.id,
                         'source_title': rc.legal_document.title if rc.legal_document else '',
@@ -1351,56 +1367,97 @@ def query_api(request):
         if final_list:
             confidence_score = max(item['similarity_score'] for item in final_list)
 
+    # Bước 4: Sinh câu trả lời (use_llm). Áp dụng cùng chốt chặn Gatekeeper như API 2 (BR-02):
+    # điểm tin cậy dưới ngưỡng thì không gọi Gemini.
+    llm_answer = None
+    llm_status = 'skipped'
+    used_sources = []
+    llm_duration = 0.0
+    threshold = getattr(settings, 'RAG_CONFIDENCE_THRESHOLD', 0.20)
+    if use_llm and final_list:
+        if confidence_score < threshold:
+            llm_status = 'refused_low_confidence'
+        else:
+            context_chunks = [c for c, _ in rerank_output] if rerank_output else [
+                c for c, _ in initial_results[:top_k]
+            ]
+            context_chunks = context_chunks + cross_ref_objs
+            t3_start = time.time()
+            try:
+                llm_answer = clean_legal_markdown(''.join(
+                    part for part in ask_gemini_stream(
+                        prompt=build_legal_prompt(context_chunks, query),
+                        system_instruction=LEGAL_SYSTEM_PROMPT,
+                        temperature=0.2,
+                    ) if part
+                ))
+                llm_status = 'answered'
+                matches = extract_used_sources(llm_answer, [c.reference or '' for c in context_chunks])
+                used_sources = [{'index': i, 'chunk_id': context_chunks[i - 1].id, 'match_type': t}
+                                for i, t in sorted(matches.items())]
+            except Exception as e:
+                logger.error("API 3: Gemini không trả lời được: %s", e)
+                llm_answer = None
+                llm_status = 'llm_error'
+            llm_duration = round((time.time() - t3_start) * 1000, 1)
+
     total_duration = round((time.time() - start_time) * 1000, 1)
 
+    # Khóa theo Bảng 3.3: rewritten_q, initial_chunks, reranked_chunks, llm_answer
     return JsonResponse({
         'success': True,
-        'query': {
-            'original': query,
-            'rewritten': rewritten_query,
-            'search_used': search_query,
-            'confidence_score': confidence_score,
-        },
+        'query': query,
+        'rewritten_q': rewritten_query,
+        'search_used': search_query,
+        'confidence_score': confidence_score,
+        'initial_chunks': initial_list,
+        'reranked_chunks': final_list,
+        'cross_references_expanded': cross_ref_chunks,
+        'llm_answer': llm_answer,
+        'llm_status': llm_status,
+        'used_sources': used_sources,
         'timing': {
             'total_ms': total_duration,
             'rewrite_ms': rewrite_duration,
             'retriever_ms': t1_duration,
             'reranker_ms': rerank_duration,
+            'llm_ms': llm_duration,
         },
-        'results': {
-            'initial_stage': initial_list,
-            'reranked_stage': final_list,
-            'cross_references_expanded': cross_ref_chunks,
-        }
     }, status=200)
 
 
 @csrf_exempt
 def admin_login_api(request):
-    """API 14: Đăng nhập Quản trị viên, cấp JWT Token Pair (AllowAny)."""
+    """
+    API 14: Đăng nhập Quản trị viên, cấp JWT Token đôi (AllowAny).
+    Chặn dò mật khẩu: sai quá 5 lần trong 15 phút từ cùng IP thì khóa tới hết cửa sổ (429).
+    """
     if request.method != 'POST':
         return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
-    data = {}
-    if request.body:
-        try:
-            data = json.loads(request.body.decode('utf-8'))
-        except Exception:
-            pass
+    data, error = parse_json_object(request)
+    if error:
+        return error
 
-    username = data.get('username', '').strip()
-    password = data.get('password', '').strip()
+    client_ip = get_client_ip(request)
+    blocked, retry_after = login_blocked(client_ip)
+    if blocked:
+        return too_many_requests('LOGIN_LOCKED', f'Đăng nhập sai quá {LIMIT_LOGIN_FAILURES} lần.', retry_after)
 
-    if not username or not password:
+    username = str(data.get('username') or '').strip()
+    password = data.get('password') or ''   # không strip: khoảng trắng là một phần của mật khẩu
+    if not username or not isinstance(password, str) or not password:
         return JsonResponse({'success': False, 'error': 'Vui lòng cung cấp username và password.'}, status=400)
 
     user = authenticate(request, username=username, password=password)
     if not user:
+        hit_rate_limit(f'rl:login_fail:{client_ip}', LIMIT_LOGIN_FAILURES, LOGIN_FAILURE_WINDOW)
         return JsonResponse({'success': False, 'error': 'Tài khoản hoặc mật khẩu không chính xác.'}, status=401)
 
     if not (user.is_staff or user.is_superuser):
         return JsonResponse({'success': False, 'error': 'Tài khoản không có quyền Quản trị viên.'}, status=403)
 
+    cache.delete_many([f'rl:login_fail:{client_ip}', f'rl:login_fail:{client_ip}:start'])
     refresh = RefreshToken.for_user(user)
     return JsonResponse({
         'success': True,
@@ -1412,12 +1469,17 @@ def admin_login_api(request):
         },
         'access': str(refresh.access_token),
         'refresh': str(refresh),
+        'expires_in': int(settings.SIMPLE_JWT['ACCESS_TOKEN_LIFETIME'].total_seconds()),
     }, status=200)
 
 
 @csrf_exempt
 def admin_document_upload_api(request):
-    """API 15: Tải lên VBPL (PDF/HTML), cắt đoạn & embedding batch (32 chunks/batch) -> Trả 201 (IsAdminUser)."""
+    """
+    API 15: Tải lên VBPL mới (PDF/HTML/TXT hoặc nội dung văn bản), cắt Điều/Khoản & embedding theo lô 32 -> 201.
+    Multipart (Bảng 3.3): file, title, doc_type, number (nhận thêm document_type, document_number, content).
+    Số hiệu đã có trả 409: sửa văn bản có sẵn dùng API 23, để không ghi đè trạng thái hiệu lực.
+    """
     is_admin, status_code, err_msg, user = authenticate_admin_request(request)
     if not is_admin:
         return JsonResponse({'success': False, 'error': err_msg}, status=status_code)
@@ -1426,83 +1488,124 @@ def admin_document_upload_api(request):
         return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
     title = request.POST.get('title', '').strip()
-    doc_number = request.POST.get('document_number', '').strip()
-    doc_type = request.POST.get('document_type', 'Luật')
+    doc_number = (request.POST.get('number') or request.POST.get('document_number') or '').strip()
+    doc_type = (request.POST.get('doc_type') or request.POST.get('document_type') or 'Luật').strip()
     content = request.POST.get('content', '').strip()
 
-    # Nếu tải file đính kèm
+    if doc_type not in DOCUMENT_TYPES:
+        return JsonResponse({'success': False, 'error': f'"doc_type" phải là một trong: {", ".join(DOCUMENT_TYPES)}.'}, status=400)
+
     uploaded_file = request.FILES.get('file')
     if uploaded_file and not content:
         try:
-            from pypdf import PdfReader
-            reader = PdfReader(uploaded_file)
-            extracted_text = []
-            for page in reader.pages:
-                t = page.extract_text()
-                if t:
-                    extracted_text.append(t)
-            content = "\n\n".join(extracted_text)
-        except Exception as e:
-            return JsonResponse({'success': False, 'error': f'Lỗi đọc file PDF: {e}'}, status=400)
+            content = extract_uploaded_text(uploaded_file)
+        except ValueError as e:
+            return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        if not content:
+            return JsonResponse({
+                'success': False,
+                'error': 'Không trích xuất được chữ từ tệp (có thể là PDF dạng ảnh scan; hệ thống chưa hỗ trợ OCR).',
+            }, status=400)
 
     if not title or not doc_number or not content:
-        return JsonResponse({'success': False, 'error': 'Vui lòng cung cấp tiêu đề, số hiệu và nội dung văn bản.'}, status=400)
+        return JsonResponse({'success': False, 'error': 'Vui lòng cung cấp tiêu đề, số hiệu và nội dung (hoặc tệp) văn bản.'}, status=400)
+
+    existing = LegalDocument.objects.filter(document_number=doc_number).first()
+    if existing:
+        return JsonResponse({
+            'success': False,
+            'error': f'Văn bản số {doc_number} đã có trong hệ thống (id={existing.id}). Dùng API 23 để sửa nội dung.',
+            'document_id': existing.id,
+        }, status=409)
 
     from core.indexing import rebuild_document_chunks
 
-    doc, created = LegalDocument.objects.update_or_create(
-        document_number=doc_number,
-        defaults={
-            'title': title,
-            'document_type': doc_type,
-            'content': content,
-            'status': 'active',
-            'uploaded_by': user,
-            'last_checked_at': timezone.now(),
-        }
-    )
-
-    # Cắt chunk theo Điều/Khoản và embedding theo lô 32
-    total_chunks = rebuild_document_chunks(doc)
+    # Lưu văn bản và chunk trong cùng transaction: nếu sinh vector lỗi thì không để lại văn bản thiếu chunk
+    try:
+        with transaction.atomic():
+            doc = LegalDocument.objects.create(
+                document_number=doc_number,
+                title=title,
+                document_type=doc_type,
+                content=content,
+                status='active',
+                uploaded_by=user,
+                last_checked_at=timezone.now(),
+            )
+            total_chunks = rebuild_document_chunks(doc)
+    except Exception as e:
+        logger.error("API 15: không nạp được văn bản %s: %s", doc_number, e)
+        return JsonResponse({
+            'success': False,
+            'error': 'Không sinh được vector cho văn bản; văn bản chưa được lưu. Vui lòng thử lại sau.',
+        }, status=503)
 
     return JsonResponse({
         'success': True,
         'document_id': doc.id,
         'document_number': doc.document_number,
         'total_chunks': total_chunks,
+        'status': 'embedded_success',
         'message': f'Đã nạp và nhúng thành công {total_chunks} chunks cho văn bản {doc.document_number}.',
     }, status=201)
 
 
 @csrf_exempt
 def admin_document_validity_api(request, document_id):
-    """API 16: Cập nhật status, last_checked_at, replaced_by (PATCH - IsAdminUser)."""
+    """
+    API 16: Cập nhật trạng thái hiệu lực văn bản (PATCH - IsAdminUser).
+    Body: {"status": "active"|"partially_expired"|"expired", "last_checked_at": "YYYY-MM-DD", "replaced_by_id": 5|null}
+    """
     is_admin, status_code, err_msg, _ = authenticate_admin_request(request)
     if not is_admin:
         return JsonResponse({'success': False, 'error': err_msg}, status=status_code)
 
-    if request.method not in ('PATCH', 'POST', 'PUT'):
+    if request.method != 'PATCH':
         return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
     doc = LegalDocument.objects.filter(id=document_id).first()
     if not doc:
         return JsonResponse({'success': False, 'error': 'Không tìm thấy văn bản'}, status=404)
 
-    data = {}
-    if request.body:
-        try:
-            data = json.loads(request.body.decode('utf-8'))
-        except Exception:
-            pass
+    data, error = parse_json_object(request)
+    if error:
+        return error
 
-    status_val = data.get('status')
-    if status_val in ('active', 'partially_expired', 'expired'):
-        doc.status = status_val
+    def bad(msg):
+        return JsonResponse({'success': False, 'error': msg}, status=400)
+
+    if 'status' in data:
+        if data['status'] not in DOCUMENT_STATUSES:
+            return bad(f'"status" phải là một trong: {", ".join(DOCUMENT_STATUSES)}.')
+        doc.status = data['status']
 
     if 'replaced_by_id' in data:
-        doc.replaced_by_id = data.get('replaced_by_id')
+        rid = data['replaced_by_id']
+        if rid is None:
+            doc.replaced_by = None
+        else:
+            if not isinstance(rid, int) or isinstance(rid, bool):
+                return bad('"replaced_by_id" phải là số nguyên hoặc null.')
+            if rid == doc.id:
+                return bad('Văn bản không thể thay thế chính nó.')
+            target = LegalDocument.objects.filter(id=rid).first()
+            if not target:
+                return bad(f'Không tìm thấy văn bản thay thế id={rid}.')
+            doc.replaced_by = target
 
-    doc.last_checked_at = timezone.now()
+    checked = timezone.now()
+    if data.get('last_checked_at'):
+        from datetime import date, datetime as dt
+        try:
+            day = date.fromisoformat(str(data['last_checked_at']))
+        except ValueError:
+            return bad('"last_checked_at" phải có dạng YYYY-MM-DD.')
+        if day > timezone.localdate():
+            return bad('"last_checked_at" không được ở tương lai.')
+        if day != timezone.localdate():
+            checked = timezone.make_aware(dt.combine(day, dt.min.time()))
+    doc.last_checked_at = checked
+
     doc.save(update_fields=['status', 'replaced_by', 'last_checked_at', 'updated_at'])
 
     return JsonResponse({
@@ -1510,7 +1613,9 @@ def admin_document_validity_api(request, document_id):
         'document_id': doc.id,
         'status': doc.status,
         'status_display': STATUS_DISPLAY_MAP.get(doc.status, doc.status),
-        'last_checked_at': doc.last_checked_at.strftime('%d/%m/%Y %H:%M'),
+        'replaced_by_id': doc.replaced_by_id,
+        'last_checked_at': timezone.localtime(doc.last_checked_at).strftime('%d/%m/%Y %H:%M'),
+        'updated_at': doc.updated_at.isoformat(),
     }, status=200)
 
 
@@ -1553,6 +1658,32 @@ def admin_chunk_validity_api(request, chunk_id):
 
 
 PROCEDURE_CATEGORIES = [value for value, _ in Procedure.CATEGORY_CHOICES]
+DOCUMENT_TYPES = [value for value, _ in LegalDocument.DOCUMENT_TYPE_CHOICES]
+DOCUMENT_STATUSES = ('active', 'partially_expired', 'expired')
+
+
+def extract_uploaded_text(uploaded_file) -> str:
+    """Trích chữ từ tệp tải lên: PDF (pypdf), HTML (BeautifulSoup) hoặc TXT (UTF-8)."""
+    name = (uploaded_file.name or '').lower()
+    if name.endswith('.pdf'):
+        try:
+            from pypdf import PdfReader
+            reader = PdfReader(uploaded_file)
+            return "\n\n".join(t for t in (page.extract_text() for page in reader.pages) if t).strip()
+        except Exception as e:
+            raise ValueError(f'Không đọc được tệp PDF: {e}')
+    if name.endswith(('.html', '.htm')):
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(uploaded_file.read(), 'html.parser')
+        for tag in soup(['script', 'style']):
+            tag.decompose()
+        return soup.get_text('\n').strip()
+    if name.endswith('.txt'):
+        try:
+            return uploaded_file.read().decode('utf-8').strip()
+        except UnicodeDecodeError:
+            raise ValueError('Tệp .txt phải được mã hóa UTF-8.')
+    raise ValueError('Chỉ hỗ trợ tệp PDF, HTML hoặc TXT.')
 PROCEDURE_TEXT_FIELDS = ('level', 'description', 'submission_place', 'fee', 'processing_time',
                          'legal_basis', 'required_documents')
 
@@ -1892,8 +2023,8 @@ def admin_documents_list_api(request):
 @csrf_exempt
 def admin_document_detail_api(request, document_id):
     """
-    API 23: Sửa thông tin văn bản luật (PUT - IsAdminUser).
-    API 24: Xóa văn bản luật (cascade xóa chunks) (DELETE - IsAdminUser).
+    API 23: Sửa thông tin văn bản luật (PUT - IsAdminUser). Đổi nội dung thì cắt lại chunk + vector.
+    API 24: Xóa văn bản luật, xóa kèm toàn bộ chunk và vector (DELETE - IsAdminUser).
     """
     is_admin, status_code, err_msg, _ = authenticate_admin_request(request)
     if not is_admin:
@@ -1903,34 +2034,75 @@ def admin_document_detail_api(request, document_id):
     if not doc:
         return JsonResponse({'success': False, 'error': 'Không tìm thấy văn bản'}, status=404)
 
-    # API 24: Xóa văn bản
+    # API 24: Xóa văn bản (chunk xóa theo CASCADE; trích dẫn cũ giữ lại với chunk = NULL)
     if request.method == 'DELETE':
         num_chunks = doc.chunks.count()
+        doc_id = doc.id
         doc.delete()
         return JsonResponse({
             'success': True,
-            'message': f'Đã xóa văn bản và giải phóng {num_chunks} chunks liên quan.'
+            'document_id': doc_id,
+            'deleted_chunks': num_chunks,
+            'message': 'Xóa văn bản và toàn bộ chunks thành công',
         }, status=200)
 
-    # API 23: Chỉnh sửa văn bản
-    if request.method in ('PUT', 'POST'):
-        data = {}
-        if request.body:
-            try:
-                data = json.loads(request.body.decode('utf-8'))
-            except Exception:
-                pass
-        if 'title' in data:
-            doc.title = data['title'].strip()
-        if 'document_number' in data:
-            doc.document_number = data['document_number'].strip()
-        if 'document_type' in data:
-            doc.document_type = data['document_type']
-        if 'content' in data:
-            doc.content = data['content']
-        if 'status' in data:
-            doc.status = data['status']
-        doc.save()
-        return JsonResponse({'success': True, 'id': doc.id, 'title': doc.title}, status=200)
+    if request.method != 'PUT':
+        return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
-    return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
+    # API 23: Chỉnh sửa văn bản
+    data, error = parse_json_object(request)
+    if error:
+        return error
+
+    def bad(msg):
+        return JsonResponse({'success': False, 'error': msg}, status=400)
+
+    for key in ('title', 'document_number', 'document_type', 'content', 'status'):
+        if key in data and not isinstance(data[key], str):
+            return bad(f'"{key}" phải là chuỗi văn bản.')
+    if 'title' in data:
+        if not data['title'].strip():
+            return bad('"title" không được để trống.')
+        doc.title = data['title'].strip()
+    if 'document_number' in data:
+        number = data['document_number'].strip()
+        if not number:
+            return bad('"document_number" không được để trống.')
+        if LegalDocument.objects.filter(document_number=number).exclude(id=doc.id).exists():
+            return bad(f'Số hiệu {number} đã thuộc văn bản khác.')
+        doc.document_number = number
+    if 'document_type' in data:
+        if data['document_type'] not in DOCUMENT_TYPES:
+            return bad(f'"document_type" phải là một trong: {", ".join(DOCUMENT_TYPES)}.')
+        doc.document_type = data['document_type']
+    if 'status' in data:
+        if data['status'] not in DOCUMENT_STATUSES:
+            return bad(f'"status" phải là một trong: {", ".join(DOCUMENT_STATUSES)}.')
+        doc.status = data['status']
+    content_changed = 'content' in data and data['content'].strip() != (doc.content or '').strip()
+    if 'content' in data:
+        if not data['content'].strip():
+            return bad('"content" không được để trống.')
+        doc.content = data['content']
+
+    from core.indexing import rebuild_document_chunks
+    total_chunks = None
+    try:
+        with transaction.atomic():
+            doc.save()
+            if content_changed:
+                total_chunks = rebuild_document_chunks(doc)
+    except Exception as e:
+        logger.error("API 23: không cập nhật được văn bản %s: %s", doc.id, e)
+        return JsonResponse({
+            'success': False,
+            'error': 'Không sinh được vector cho nội dung mới; văn bản giữ nguyên như trước. Vui lòng thử lại sau.',
+        }, status=503)
+
+    return JsonResponse({
+        'success': True,
+        'id': doc.id,
+        'title': doc.title,
+        'rechunked': content_changed,
+        'total_chunks': total_chunks if total_chunks is not None else doc.chunks.count(),
+    }, status=200)

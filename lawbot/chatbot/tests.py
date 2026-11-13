@@ -843,3 +843,188 @@ class AdminQuestionsAndStatsApiTests(TestCase):
         self.client.logout()
         for url in ('/api/admin/unanswered-questions/', '/api/admin/system-stats/'):
             self.assertIn(self.client.get(url).status_code, (401, 403))
+
+
+# =====================================================================
+# API 3, 14, 15, 16, 23, 24 — Bảng 3.3
+# =====================================================================
+from django.core.files.uploadedfile import SimpleUploadedFile
+
+_LAW_TEXT = (
+    "Điều 1. Phạm vi điều chỉnh\nLuật này quy định về việc thử nghiệm hệ thống tra cứu pháp luật tự động.\n\n"
+    "Điều 2. Đối tượng áp dụng\nLuật này áp dụng đối với cơ quan, tổ chức, cá nhân có liên quan đến thử nghiệm."
+)
+
+
+@patch('core.embedding.get_embeddings_batch', side_effect=_fake_embeddings)
+class AdminDocumentApiTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        self.doc = LegalDocument.objects.create(document_number='60/2014/QH13', title='Luật Hộ tịch',
+                                                document_type='Luật', status='active', content=_LAW_TEXT)
+
+    def _upload(self, **fields):
+        return self.client.post('/api/admin/documents/upload/', fields)
+
+    def test_api15_spec_field_names_html_file_and_status(self, _emb):
+        html = ('<html><body><script>x()</script><h1>Luật</h1><p>' + _LAW_TEXT.replace('\n', '</p><p>') + '</p></body></html>').encode('utf8')
+        resp = self._upload(title='Luật Thử', doc_type='Luật', number='99/2026/QH15',
+                            file=SimpleUploadedFile('luat.html', html, content_type='text/html'))
+        self.assertEqual(resp.status_code, 201, resp.content)
+        body = resp.json()
+        self.assertEqual((body['status'], body['total_chunks']), ('embedded_success', 2))
+        doc = LegalDocument.objects.get(id=body['document_id'])
+        self.assertNotIn('x()', doc.content)
+
+    def test_api15_existing_number_is_409_and_keeps_status(self, _emb):
+        self.doc.status = 'expired'
+        self.doc.save()
+        resp = self._upload(title='Ghi đè', doc_type='Luật', number='60/2014/QH13', content=_LAW_TEXT)
+        self.assertEqual(resp.status_code, 409)
+        self.doc.refresh_from_db()
+        self.assertEqual((self.doc.status, self.doc.title), ('expired', 'Luật Hộ tịch'))
+
+    def test_api15_rejects_bad_type_and_unsupported_file(self, _emb):
+        self.assertEqual(self._upload(title='X', doc_type='Hiến pháp', number='1/X', content=_LAW_TEXT).status_code, 400)
+        resp = self._upload(title='X', doc_type='Luật', number='2/X', file=SimpleUploadedFile('a.docx', b'xx'))
+        self.assertEqual(resp.status_code, 400)
+        self.assertFalse(LegalDocument.objects.filter(document_number__in=['1/X', '2/X']).exists())
+
+    def test_api15_embedding_failure_leaves_no_half_saved_document(self, emb):
+        emb.side_effect = RuntimeError('model lỗi')
+        resp = self._upload(title='Y', doc_type='Luật', number='3/Y', content=_LAW_TEXT)
+        self.assertEqual(resp.status_code, 503)
+        self.assertFalse(LegalDocument.objects.filter(document_number='3/Y').exists())
+
+    def _patch(self, payload):
+        return self.client.patch(f'/api/admin/documents/{self.doc.id}/validity/', data=json.dumps(payload),
+                                 content_type='application/json')
+
+    def test_api16_updates_status_date_and_replacement(self, _emb):
+        new = LegalDocument.objects.create(document_number='99/2025/QH15', title='Luật mới', document_type='Luật')
+        resp = self._patch({'status': 'expired', 'last_checked_at': '2026-11-01', 'replaced_by_id': new.id})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        body = resp.json()
+        self.assertEqual((body['status'], body['replaced_by_id']), ('expired', new.id))
+        self.assertIn('updated_at', body)
+        self.doc.refresh_from_db()
+        self.assertEqual(timezone_local_date(self.doc.last_checked_at), '2026-11-01')
+
+    def test_api16_validation(self, _emb):
+        for payload in ({'status': 'Hết hiệu lực'}, {'replaced_by_id': 999999}, {'replaced_by_id': self.doc.id},
+                        {'last_checked_at': '01/11/2026'}, {'last_checked_at': '2999-01-01'}, {'replaced_by_id': 'abc'}):
+            self.assertEqual(self._patch(payload).status_code, 400, payload)
+        self.assertEqual(self.client.post(f'/api/admin/documents/{self.doc.id}/validity/', data='{}',
+                                          content_type='application/json').status_code, 405)
+        self.doc.refresh_from_db()
+        self.assertEqual(self.doc.status, 'active')
+
+    def test_api23_content_change_rechunks_and_api24_reports_deleted_chunks(self, _emb):
+        resp = self.client.put(f'/api/admin/documents/{self.doc.id}/', data=json.dumps({'content': _LAW_TEXT + '\n\nĐiều 3. Hiệu lực\nLuật này có hiệu lực từ ngày ký ban hành.'}),
+                               content_type='application/json')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertTrue(resp.json()['rechunked'])
+        self.assertEqual(DocumentChunk.objects.filter(legal_document=self.doc).count(), 3)
+        self.assertEqual(self.client.put(f'/api/admin/documents/{self.doc.id}/', data=json.dumps({'status': 'xyz'}),
+                                         content_type='application/json').status_code, 400)
+
+        resp = self.client.delete(f'/api/admin/documents/{self.doc.id}/')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual((resp.json()['document_id'], resp.json()['deleted_chunks']), (self.doc.id, 3))
+        self.assertFalse(DocumentChunk.objects.filter(legal_document_id=self.doc.id).exists())
+
+
+def timezone_local_date(value):
+    from django.utils import timezone
+    return timezone.localtime(value).date().isoformat()
+
+
+class AdminLoginApiTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        _User.objects.create_superuser('admin', 'a@example.com', ' pw with spaces ')
+
+    def _login(self, pw, ip='198.51.100.7'):
+        return self.client.post('/api/admin/login/', data=json.dumps({'username': 'admin', 'password': pw}),
+                                content_type='application/json', HTTP_X_REAL_IP=ip)
+
+    def test_login_returns_tokens_and_expires_in(self):
+        resp = self._login(' pw with spaces ')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        body = resp.json()
+        self.assertTrue(body['access'] and body['refresh'])
+        self.assertEqual(body['expires_in'], int(settings.SIMPLE_JWT['ACCESS_TOKEN_LIFETIME'].total_seconds()))
+
+    def test_bruteforce_locked_after_5_failures_per_ip(self):
+        for _ in range(5):
+            self.assertEqual(self._login('sai').status_code, 401)
+        resp = self._login(' pw with spaces ')   # đúng mật khẩu nhưng IP đang bị khóa
+        self.assertEqual(resp.status_code, 429)
+        self.assertEqual(resp.json()['code'], 'LOGIN_LOCKED')
+        self.assertEqual(self._login(' pw with spaces ', ip='198.51.100.8').status_code, 200)
+
+    def test_successful_login_resets_failure_counter(self):
+        for _ in range(4):
+            self._login('sai')
+        self.assertEqual(self._login(' pw with spaces ').status_code, 200)
+        for _ in range(4):
+            self.assertEqual(self._login('sai').status_code, 401)
+
+
+class InspectorQueryApiTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        doc = LegalDocument.objects.create(document_number='60/2014/QH13', title='Luật Hộ tịch', document_type='Luật', status='active')
+        self.c1 = DocumentChunk.objects.create(legal_document=doc, reference='Điều 16', content='Thủ tục đăng ký khai sinh')
+        self.c2 = DocumentChunk.objects.create(legal_document=doc, reference='Điều 13', content='Thẩm quyền đăng ký khai sinh')
+
+    def _q(self, **extra):
+        payload = {'q': 'đăng ký khai sinh', 'top_k': 5, 'rerank': True, 'use_llm': True, 'use_rewrite': False}
+        payload.update(extra)
+        return self.client.post('/api/query/', data=json.dumps(payload), content_type='application/json')
+
+    @patch('chatbot.views.ask_gemini_stream', return_value=iter(['Theo Điều 13 [2], UBND cấp xã đăng ký khai sinh.']))
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_api3_spec_keys_and_llm_answer(self, mock_ret, mock_rr, mock_llm):
+        mock_ret.return_value = [(self.c1, 0.8), (self.c2, 0.7)]
+        mock_rr.return_value = [(self.c1, 0.9), (self.c2, 0.85)]
+        resp = self._q()
+        self.assertEqual(resp.status_code, 200, resp.content)
+        body = resp.json()
+        for key in ('rewritten_q', 'initial_chunks', 'reranked_chunks', 'llm_answer'):
+            self.assertIn(key, body)
+        self.assertEqual(len(body['initial_chunks']), 2)
+        self.assertIn('UBND cấp xã', body['llm_answer'])
+        self.assertEqual(body['llm_status'], 'answered')
+        self.assertEqual(body['used_sources'], [{'index': 2, 'chunk_id': self.c2.id, 'match_type': 'marker'}])
+        self.assertIn('llm_ms', body['timing'])
+
+    @patch('chatbot.views.ask_gemini_stream')
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_api3_no_llm_when_disabled_or_below_threshold(self, mock_ret, mock_rr, mock_llm):
+        mock_ret.return_value = [(self.c1, 0.8)]
+        mock_rr.return_value = [(self.c1, 0.9)]
+        body = self._q(use_llm=False).json()
+        self.assertEqual((body['llm_answer'], body['llm_status']), (None, 'skipped'))
+        mock_rr.return_value = [(self.c1, 0.05)]
+        body = self._q().json()
+        self.assertEqual((body['llm_answer'], body['llm_status']), (None, 'refused_low_confidence'))
+        mock_llm.assert_not_called()
+
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_api3_gemini_failure_reported(self, mock_ret, mock_rr):
+        from core.llm import GeminiUnavailableError
+        mock_ret.return_value = [(self.c1, 0.8)]
+        mock_rr.return_value = [(self.c1, 0.9)]
+        with patch('chatbot.views.ask_gemini_stream', side_effect=GeminiUnavailableError('503')):
+            body = self._q().json()
+        self.assertEqual((body['llm_answer'], body['llm_status']), (None, 'llm_error'))
+
+    def test_api3_requires_post_and_valid_json(self):
+        self.assertEqual(self.client.get('/api/query/?q=x').status_code, 405)
+        self.assertEqual(self.client.post('/api/query/', data='{bad', content_type='application/json').status_code, 400)
