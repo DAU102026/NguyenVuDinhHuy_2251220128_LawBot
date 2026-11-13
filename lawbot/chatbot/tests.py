@@ -1177,3 +1177,14 @@ class AskGeminiFailureTests(_SimpleTestCase):
             with self.assertRaises(llm.GeminiUnavailableError):
                 llm.ask_gemini('q')
         self.assertEqual(client.models.generate_content.call_count, 2)
+
+
+class HealthCheckTests(TestCase):
+    def test_reports_real_count_and_degraded_when_db_fails(self):
+        resp = self.client.get('/')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual((resp.json()['status'], resp.json()['total_chunks']), ('online', DocumentChunk.objects.count()))
+        with patch('chatbot.views.DocumentChunk.objects.count', side_effect=RuntimeError('db down')):
+            resp = self.client.get('/')
+        self.assertEqual(resp.status_code, 503)
+        self.assertEqual((resp.json()['status'], resp.json()['total_chunks']), ('degraded', None))

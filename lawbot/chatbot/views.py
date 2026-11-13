@@ -282,14 +282,18 @@ def format_cross_references(refs: list) -> list:
 
 def index_view(request):
     """API 1: Health check & Service info (AllowAny)."""
+    # Báo đúng tình trạng: CSDL lỗi thì trả "degraded" (503), không trả số chunk giả
     try:
         total_chunks = DocumentChunk.objects.count()
-    except Exception:
-        total_chunks = 4883
+        db_ok = True
+    except Exception as e:
+        logger.error("Health check: không truy vấn được CSDL: %s", e)
+        total_chunks, db_ok = None, False
     return JsonResponse({
         'service': 'LawBot AI',
-        'status': 'online',
-        'total_chunks': total_chunks or 4883,
+        'status': 'online' if db_ok else 'degraded',
+        'database': 'ok' if db_ok else 'unavailable',
+        'total_chunks': total_chunks,
         'frontend_url': 'http://localhost:5173/',
         'admin_url': '/admin/',
         'endpoints': {
@@ -299,7 +303,7 @@ def index_view(request):
             'procedures': '/api/procedures/',
             'feedback': '/api/feedback/',
         }
-    }, status=200)
+    }, status=200 if db_ok else 503)
 
 
 @csrf_exempt
