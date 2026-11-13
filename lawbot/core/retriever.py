@@ -126,6 +126,10 @@ def format_context_for_llm(chunks: list[DocumentChunk]) -> str:
         if validity_status == 'amended':
             amended_by = meta.get('amended_by', '')
             amended_note = f" [LƯU Ý: Điều khoản này đã được sửa đổi, bổ sung bởi {amended_by}]" if amended_by else " [LƯU Ý: Điều khoản này đã có văn bản sửa đổi, bổ sung]"
+            # Nội dung hiện hành do quản trị viên ghi: LLM phải dùng nội dung này thay cho phần tương ứng của bản gốc
+            current_text = (meta.get('note') or '').strip()
+            if current_text:
+                amended_note += f" [NỘI DUNG HIỆN HÀNH: {current_text}]"
 
         # Xác định nguồn kèm trạng thái hiệu lực văn bản (nếu không phải Còn hiệu lực)
         if chunk.legal_document:

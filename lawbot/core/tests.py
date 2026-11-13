@@ -507,3 +507,33 @@ class ProcedureChunkingAndInPlaceRebuildTests(TestCase):
         self.assertNotIn('errorlist', resp.content.decode('utf8'))
         fee_chunk = DocumentChunk.objects.get(procedure=self.proc, reference='Lệ phí')
         self.assertIn('Miễn lệ phí khi đăng ký khai sinh đúng hạn', fee_chunk.content)
+
+
+class CurrentWordingInPromptTests(TestCase):
+    """Nội dung hiện hành (metadata.note) của điều khoản sửa đổi phải tới được LLM; quy tắc hiệu lực tái tạo được."""
+
+    def test_note_is_included_in_llm_context(self):
+        from core.retriever import format_context_for_llm
+        doc = LegalDocument.objects.create(document_number='41/2024/QH15', title='Luật BHXH', document_type='Luật',
+                                           status='partially_expired')
+        c = DocumentChunk.objects.create(legal_document=doc, reference='Điều 53, Khoản 2', content='Nội dung gốc', metadata={
+            'validity_status': 'amended', 'amended_by': 'Luật Dân số 113/2025/QH15',
+            'note': 'Điểm c khoản 2 hiện hành: vợ sinh con thứ hai thì được nghỉ 10 ngày làm việc.'})
+        ctx = format_context_for_llm([c])
+        self.assertIn('sửa đổi, bổ sung bởi Luật Dân số 113/2025/QH15', ctx)
+        self.assertIn('[NỘI DUNG HIỆN HÀNH: Điểm c khoản 2 hiện hành: vợ sinh con thứ hai thì được nghỉ 10 ngày làm việc.]', ctx)
+        self.assertIn('Hiệu lực: Hết hiệu lực một phần', ctx)
+
+    def test_apply_validity_tags_sets_note_and_document_status(self):
+        from core.validity_seed import apply_validity_tags
+        bhxh = LegalDocument.objects.create(document_number='41/2024/QH15', title='Luật BHXH', document_type='Luật', status='active')
+        vl = LegalDocument.objects.create(document_number='38/2013/QH13', title='Luật Việc làm', document_type='Luật', status='active')
+        c = DocumentChunk.objects.create(legal_document=bhxh, reference='Điều 53, Khoản 2', content='x')
+        other = DocumentChunk.objects.create(legal_document=bhxh, reference='Điều 53, Khoản 1', content='y')
+        apply_validity_tags(verbose=False)
+        c.refresh_from_db(); other.refresh_from_db(); bhxh.refresh_from_db(); vl.refresh_from_db()
+        self.assertEqual(c.metadata['validity_status'], 'amended')
+        self.assertIn('113/2025/QH15', c.metadata['amended_by'])
+        self.assertIn('10 ngày làm việc', c.metadata['note'])
+        self.assertNotIn('validity_status', other.metadata or {})
+        self.assertEqual((bhxh.status, vl.status), ('partially_expired', 'expired'))

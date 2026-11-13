@@ -229,6 +229,78 @@ CURATED_VALIDITY_RULES = [
         "amended_by": None,
         "description": "Bãi bỏ các Nghị định đất đai cũ (NĐ 43/2014, NĐ 01/2017, NĐ 148/2020)",
     },
+
+    # =========================================================================
+    # 4. LUẬT BẢO HIỂM XÃ HỘI 41/2024/QH15 — các chỗ sửa đổi theo văn bản hợp nhất 19/VBHN-VPQH ngày 12/02/2026
+    # =========================================================================
+    {
+        "doc_number": "41/2024/QH15",
+        "article_pattern": r"^Điều 16\b",
+        "validity_status": "amended",
+        "amended_by": "điểm s khoản 1 Điều 62 Luật Thanh tra 84/2025/QH15 (hiệu lực 01/7/2025)",
+        "note": "Khoản 1 hiện hành: Cơ quan bảo hiểm xã hội là cơ quan nhà nước có chức năng thực hiện chế độ, chính sách bảo hiểm xã hội; quản lý và sử dụng các quỹ bảo hiểm xã hội, quỹ bảo hiểm thất nghiệp, quỹ bảo hiểm y tế; nhiệm vụ khác theo quy định của Luật này và luật khác có liên quan. (Đã bỏ cụm từ \"thanh tra chuyên ngành về đóng bảo hiểm xã hội, bảo hiểm thất nghiệp, bảo hiểm y tế\".)",
+        "description": "Bỏ chức năng thanh tra chuyên ngành của cơ quan BHXH (khoản 1)",
+    },
+    {
+        "doc_number": "41/2024/QH15",
+        "article_pattern": r"^Điều 17, Khoản 5\b",
+        "validity_status": "amended",
+        "amended_by": "điểm s khoản 1 Điều 62 Luật Thanh tra 84/2025/QH15 (hiệu lực 01/7/2025)",
+        "note": "Khoản 5 hiện hành: Kiểm tra việc thực hiện pháp luật về bảo hiểm xã hội bắt buộc, bảo hiểm xã hội tự nguyện, việc thực hiện hợp đồng khám bệnh, chữa bệnh bảo hiểm y tế; việc đóng, chi trả bảo hiểm thất nghiệp, bảo hiểm y tế. (Đã bỏ câu \"Thanh tra chuyên ngành về đóng bảo hiểm xã hội, bảo hiểm thất nghiệp, bảo hiểm y tế.\")",
+        "description": "Bỏ nhiệm vụ thanh tra chuyên ngành của cơ quan BHXH",
+    },
+    {
+        "doc_number": "41/2024/QH15",
+        "article_pattern": r"^Điều 37, Khoản 1\b",
+        "validity_status": "amended",
+        "amended_by": "khoản 2 Điều 86 Luật Phục hồi, phá sản 142/2025/QH15 (hiệu lực 01/3/2026)",
+        "note": "Điểm a khoản 1 hiện hành: Trong trường hợp người sử dụng lao động gặp khó khăn phải tạm dừng sản xuất, kinh doanh dẫn đến việc người lao động và người sử dụng lao động không có khả năng đóng bảo hiểm xã hội hoặc người sử dụng lao động được áp dụng thủ tục phục hồi theo quy định của pháp luật về phục hồi, phá sản thì được tạm dừng đóng vào quỹ hưu trí và tử tuất.",
+        "description": "Bổ sung trường hợp áp dụng thủ tục phục hồi được tạm dừng đóng quỹ hưu trí, tử tuất",
+    },
+    {
+        "doc_number": "41/2024/QH15",
+        "article_pattern": r"^Điều 53, Khoản 2\b",
+        "validity_status": "amended",
+        "amended_by": "khoản 2 Điều 29 Luật Dân số 113/2025/QH15 (hiệu lực 01/7/2026)",
+        "note": "Điểm c khoản 2 hiện hành: Trường hợp vợ sinh đôi hoặc vợ sinh con thứ hai thì được nghỉ 10 ngày làm việc. Trường hợp sinh ba trở lên thì được nghỉ thêm 03 ngày làm việc cho mỗi con tính từ con thứ ba trở đi.",
+        "description": "Sửa số ngày lao động nam được nghỉ khi vợ sinh đôi / sinh con thứ hai",
+    },
+    {
+        "doc_number": "41/2024/QH15",
+        "article_pattern": r"^Điều 66, Khoản 3\b",
+        "validity_status": "amended",
+        "amended_by": "Điều 40 Luật Nhà giáo 73/2025/QH15 (hiệu lực 01/01/2026)",
+        "note": "Bổ sung khoản 3a: Mức lương hưu hằng tháng của đối tượng quy định tại khoản 2 Điều 26 của Luật Nhà giáo được tính như quy định tại khoản 1 Điều này, thời gian nghỉ hưu ở tuổi thấp hơn thì không giảm tỷ lệ phần trăm hưởng lương hưu theo quy định tại khoản 3 Điều này.",
+        "description": "Bổ sung khoản 3a về lương hưu của nhà giáo nghỉ hưu sớm",
+    },
+    {
+        "doc_number": "41/2024/QH15",
+        "article_pattern": r"^Điều 136, Khoản 5\b",
+        "validity_status": "amended",
+        "amended_by": "điểm s khoản 1 Điều 62 Luật Thanh tra 84/2025/QH15 (hiệu lực 01/7/2025)",
+        "note": "Khoản 5 hiện hành: Kiểm tra, xử lý vi phạm pháp luật, giải quyết khiếu nại, tố cáo về trợ cấp hưu trí xã hội, bảo hiểm xã hội bắt buộc, bảo hiểm xã hội tự nguyện, trừ quy định tại khoản 2 Điều 137 của Luật này. (Đã bỏ cụm từ \"thanh tra,\".)",
+        "description": "Bỏ thẩm quyền thanh tra (Bộ LĐ-TB&XH)",
+    },
+    {
+        "doc_number": "41/2024/QH15",
+        "article_pattern": r"^Điều 137\b",
+        "validity_status": "amended",
+        "amended_by": "điểm s khoản 1 Điều 62 Luật Thanh tra 84/2025/QH15 (hiệu lực 01/7/2025)",
+        "note": "Khoản 2 hiện hành: Kiểm tra, xử lý vi phạm pháp luật và giải quyết khiếu nại, tố cáo về quản lý tài chính bảo hiểm xã hội. Khoản 6 hiện hành: ...; theo dõi, đánh giá, kiểm tra tình hình thực hiện bảo hiểm hưu trí bổ sung; ... (Đã bỏ cụm từ \"thanh tra,\" ở khoản 2 và khoản 6.)",
+        "description": "Bỏ thẩm quyền thanh tra (Bộ Tài chính)",
+    },
+]
+
+
+# Trạng thái hiệu lực cấp văn bản (BR-03). expired: bị loại khỏi truy xuất; partially_expired: vẫn truy xuất,
+# kèm cảnh báo "Hết hiệu lực một phần" và các nhãn cấp điều khoản ở trên.
+DOCUMENT_STATUS_RULES = [
+    {"doc_number": "38/2013/QH13", "status": "expired",
+     "description": "Luật Việc làm 2013 hết hiệu lực toàn bộ (vbpl.vn)"},
+    {"doc_number": "74/2024/NĐ-CP", "status": "expired",
+     "description": "Nghị định lương tối thiểu 2024 hết hiệu lực toàn bộ (vbpl.vn)"},
+    {"doc_number": "41/2024/QH15", "status": "partially_expired",
+     "description": "Luật BHXH 2024 được sửa đổi, bổ sung bởi 4 luật năm 2025 (19/VBHN-VPQH)"},
 ]
 
 
@@ -249,6 +321,7 @@ def apply_validity_tags(verbose: bool = True) -> dict:
         art_regex = re.compile(rule["article_pattern"], re.IGNORECASE)
         status = rule["validity_status"]
         amended_by = rule["amended_by"]
+        note = rule.get("note")
 
         # Tìm các chunk của văn bản này
         chunks = DocumentChunk.objects.filter(
@@ -270,6 +343,9 @@ def apply_validity_tags(verbose: bool = True) -> dict:
                 meta["amended_by"] = amended_by
             elif "amended_by" in meta:
                 del meta["amended_by"]
+            # note: nội dung hiện hành của phần bị sửa đổi, được đưa vào prompt (core.retriever.format_context_for_llm)
+            if note:
+                meta["note"] = note
 
             c.metadata = meta
             c.save(update_fields=["metadata"])
@@ -283,6 +359,15 @@ def apply_validity_tags(verbose: bool = True) -> dict:
         if verbose:
             tag_name = "BÃI BỎ [repealed]" if status == "repealed" else "SỬA ĐỔI [amended]"
             print(f"- [{tag_name}] [{doc_num}] {rule['article_pattern']} -> Cập nhật {len(matched_chunks)} chunks ({rule['description']})")
+
+    from django.utils import timezone
+    stats["documents_updated"] = 0
+    for rule in DOCUMENT_STATUS_RULES:
+        n = LegalDocument.objects.filter(document_number=rule["doc_number"]).update(
+            status=rule["status"], last_checked_at=timezone.now(), updated_at=timezone.now())
+        stats["documents_updated"] += n
+        if verbose:
+            print(f"- [VĂN BẢN {rule['status']}] [{rule['doc_number']}] -> {n} văn bản ({rule['description']})")
 
     return stats
 
@@ -300,6 +385,7 @@ def reset_validity_tags(verbose: bool = True) -> int:
         if 'validity_status' in meta or 'amended_by' in meta:
             meta.pop('validity_status', None)
             meta.pop('amended_by', None)
+            meta.pop('note', None)
             c.metadata = meta
             c.save(update_fields=['metadata'])
             count += 1
