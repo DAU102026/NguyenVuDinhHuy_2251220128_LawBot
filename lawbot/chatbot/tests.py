@@ -435,6 +435,7 @@ class RateLimitTests(TestCase):
         for _ in range(5):
             r = self.client.post('/api/feedback/', data=json.dumps({'content': 'góp ý thử'}), content_type='application/json')
             self.assertEqual(r.status_code, 201)
+            self.assertIn('feedback_id', r.json())  # Bảng 3.3 API 13
         r = self.client.post('/api/feedback/', data=json.dumps({'content': 'góp ý thử'}), content_type='application/json')
         self.assertEqual(r.status_code, 429)
         self.assertEqual(r.json()['code'], 'FEEDBACK_LIMIT')

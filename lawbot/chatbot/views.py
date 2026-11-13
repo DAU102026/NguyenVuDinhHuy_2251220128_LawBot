@@ -1198,7 +1198,7 @@ def feedback_create_api(request):
     )
     return JsonResponse({
         'success': True,
-        'id': fb.id,
+        'feedback_id': fb.id,
         'message': 'Cảm ơn quý công dân đã đóng góp ý kiến hoàn thiện hệ thống.',
     }, status=201)
 
