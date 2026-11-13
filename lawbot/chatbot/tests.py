@@ -954,7 +954,7 @@ class AdminLoginApiTests(TestCase):
         self.assertEqual(resp.status_code, 200, resp.content)
         body = resp.json()
         self.assertTrue(body['access'] and body['refresh'])
-        self.assertEqual(body['expires_in'], int(settings.SIMPLE_JWT['ACCESS_TOKEN_LIFETIME'].total_seconds()))
+        self.assertEqual(body['expires_in'], 3600)  # Bảng 3.3
 
     def test_bruteforce_locked_after_5_failures_per_ip(self):
         for _ in range(5):
