@@ -164,7 +164,9 @@ def ask_gemini(
 ) -> str:
     """
     Gửi prompt đến Gemini và nhận câu trả lời hoàn chỉnh.
-    Tự động chuyển sang model dự phòng nếu model chính gặp lỗi tải cao (503/429).
+    Tự động chuyển sang model dự phòng khi model đang dùng gặp lỗi (429, 503, 404...).
+    Raises:
+        GeminiUnavailableError: khi mọi model trong chuỗi đều không phản hồi.
     """
     client = get_gemini_client()
     target_model = model or DEFAULT_MODEL
@@ -197,7 +199,9 @@ def ask_gemini(
             continue
 
     logger.error("Tất cả các model Gemini đều không phản hồi: %s", last_error)
-    return "Hệ thống trợ lý AI hiện đang quá tải hoặc gặp gián đoạn tạm thời từ dịch vụ AI. Quý công dân vui lòng thử lại sau ít phút."
+    # Báo lỗi thay vì trả câu thông báo như một câu trả lời, để nơi gọi (benchmark, Rewriter) không
+    # nhầm thông báo quá tải là nội dung do mô hình sinh ra
+    raise GeminiUnavailableError(f"Tất cả các model Gemini đều không phản hồi: {last_error}")
 
 
 LLM_UNAVAILABLE_MESSAGE = "Hệ thống đang quá tải hoặc đã hết hạn mức xử lý. Vui lòng thử lại sau ít phút."

@@ -11,6 +11,33 @@ from typing import Dict, List, Any
 
 RELEVANCE_THRESHOLD = 0.20
 
+# Giãn cách tối thiểu giữa hai lượt gọi Gemini khi chạy benchmark: mô hình chính giới hạn 15 RPM
+# (60/15 = 4 giây), cộng thêm biên an toàn để không kích hoạt mô hình dự phòng hạn mức thấp.
+LLM_MIN_INTERVAL_SEC = float(os.getenv('BENCHMARK_LLM_INTERVAL_SEC', '4.5'))
+_last_llm_call = 0.0
+
+
+def call_llm_paced(query: str, context_text: str) -> Dict[str, Any]:
+    """
+    Gọi Gemini sinh câu trả lời cho một câu benchmark, có giãn cách theo LLM_MIN_INTERVAL_SEC.
+
+    Returns: {"answer": str | None, "error": str | None, "waited_sec": float}
+    Khi Gemini lỗi, answer = None: câu đó phải được loại khỏi phần chấm điểm chất lượng câu trả lời,
+    không được chấm thông báo lỗi như một câu trả lời.
+    """
+    global _last_llm_call
+    from core.llm import answer_legal_question
+
+    waited = max(0.0, LLM_MIN_INTERVAL_SEC - (time.monotonic() - _last_llm_call))
+    if waited:
+        time.sleep(waited)
+    try:
+        return {'answer': answer_legal_question(query, context_text, stream=False), 'error': None, 'waited_sec': waited}
+    except Exception as e:
+        return {'answer': None, 'error': str(e), 'waited_sec': waited}
+    finally:
+        _last_llm_call = time.monotonic()
+
 
 def normalize_str(s: str) -> str:
     if not s:
@@ -101,8 +128,6 @@ def evaluate_single_case(test_case: Dict[str, Any], mode: str = 'retrieval') -> 
     """Đánh giá chi tiết 1 test case cụ thể."""
     from core.retriever import retrieve_with_scores, format_context_for_llm
     from core.reranker import rerank
-    from core.llm import answer_legal_question
-
     query = test_case.get('question', '')
     tc_type = test_case.get('type', '')
     is_refusal_case = (tc_type in ['Từ chối', 'Từ chối/Cảnh báo'])
@@ -125,6 +150,8 @@ def evaluate_single_case(test_case: Dict[str, Any], mode: str = 'retrieval') -> 
     ai_answer = ""
     is_refused = False
     llm_ms = 0.0
+    llm_error = None
+    waited_sec = 0.0
 
     if not is_refusal_case:
         hit_info = check_hit_for_test_case(reranked, test_case)
@@ -151,19 +178,17 @@ def evaluate_single_case(test_case: Dict[str, Any], mode: str = 'retrieval') -> 
         t_llm_start = time.time()
         filtered_chunks = [c for c, s in reranked if float(s) >= RELEVANCE_THRESHOLD]
         if filtered_chunks:
-            context_text = format_context_for_llm(filtered_chunks)
-            try:
-                ai_answer = answer_legal_question(query, context_text, stream=False)
-            except Exception as e:
-                ai_answer = f"Lỗi gọi LLM: {e}"
+            llm = call_llm_paced(query, format_context_for_llm(filtered_chunks))
+            ai_answer, llm_error, waited_sec = llm['answer'], llm['error'], llm['waited_sec']
         else:
             ai_answer = "Hệ thống từ chối trả lời: Không tìm thấy tài liệu phù hợp đạt ngưỡng tin cậy trong phạm vi dữ liệu phân công."
 
-        if is_refusal_case and not is_refused:
+        if is_refusal_case and not is_refused and llm_error is None:
             is_refused = is_refusal_answer(ai_answer)
-        llm_ms = round((time.time() - t_llm_start) * 1000, 1)
+        llm_ms = round((time.time() - t_llm_start - waited_sec) * 1000, 1)
 
-    total_ms = round((time.time() - t0) * 1000, 1)
+    # Không tính thời gian chờ giãn cách vào độ trễ của hệ thống
+    total_ms = round((time.time() - t0 - waited_sec) * 1000, 1)
 
     return {
         'id': test_case.get('id'),
@@ -173,8 +198,11 @@ def evaluate_single_case(test_case: Dict[str, Any], mode: str = 'retrieval') -> 
         'expected_answer': test_case.get('expected_answer'),
         'hit_info': hit_info if not is_refusal_case else None,
         'max_rerank_score': round(max_score, 4),
-        'is_refused': is_refused if is_refusal_case else None,
+        # Câu Gemini lỗi: không chấm từ chối / chất lượng câu trả lời (Retrieval vẫn chấm bình thường)
+        'is_refused': (is_refused if llm_error is None else None) if is_refusal_case else None,
         'ai_answer': ai_answer if mode == 'full' else None,
+        'llm_error': llm_error,
+        'excluded_from_answer_scoring': llm_error is not None,
         'top_chunks': top_chunks,
         'timing': {
             'total_ms': total_ms,
