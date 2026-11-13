@@ -4,6 +4,7 @@ djangorestframework>=3.15.0
 djangorestframework-simplejwt>=5.3.0
 gunicorn>=22.0.0
 whitenoise>=6.6.0
+django-cors-headers>=4.3.0
 
 # Database & Supabase PostgreSQL (pgvector)
 psycopg2-binary>=2.9.9
@@ -22,8 +23,12 @@ transformers>=4.40.0
 torch>=2.2.0
 accelerate>=0.28.0
 
-# PDF Processing
+# PDF Processing & OCR (Tesseract cài trong Dockerfile)
 pypdf>=4.0.0
+pypdfium2>=4.30.0
+pytesseract>=0.3.10
+Pillow>=10.0.0
+numpy>=1.26.0
 
 # Environment & Utilities
 python-dotenv>=1.0.0

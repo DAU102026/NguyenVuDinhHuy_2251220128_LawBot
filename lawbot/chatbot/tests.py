@@ -1029,3 +1029,151 @@ class InspectorQueryApiTests(TestCase):
     def test_api3_requires_post_and_valid_json(self):
         self.assertEqual(self.client.get('/api/query/?q=x').status_code, 405)
         self.assertEqual(self.client.post('/api/query/', data='{bad', content_type='application/json').status_code, 400)
+
+
+# =====================================================================
+# Input Sanitization, CORS Whitelist (mục 3.8) và OCR (mục 4.1.2)
+# =====================================================================
+from django.test import SimpleTestCase as _SimpleTestCase, override_settings as _override_settings
+
+
+class InputSanitizationTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def test_html_and_script_removed_before_processing(self):
+        resp = self.client.post('/api/chat/stream/', data=json.dumps({'q': '<script>alert(1)</script><b>xin chào</b>'}),
+                                content_type='application/json')
+        events = parse_sse_events(b''.join(resp.streaming_content).decode('utf-8'))
+        done = next(d for t, d in events if t == 'done')
+        self.assertEqual(done['intent'], 'greeting')   # sau khi lọc còn "xin chào" -> đi tắt xã giao
+        user_msg = ChatMessage.objects.get(session__session_id=done['session_id'], role='user')
+        self.assertEqual(user_msg.content, 'xin chào')
+
+    def test_only_tags_is_rejected_and_comparisons_kept(self):
+        from chatbot.views import sanitize_question
+        resp = self.client.post('/api/chat/stream/', data=json.dumps({'q': '<img src=x onerror=alert(1)>'}),
+                                content_type='application/json')
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(sanitize_question('lương < 5 triệu và > 3 triệu'), 'lương < 5 triệu và > 3 triệu')
+        self.assertEqual(sanitize_question('<p onclick="x">hỏi\n  luật</p>'), 'hỏi luật')
+
+    def test_oversized_raw_payload_rejected(self):
+        resp = self.client.post('/api/chat/stream/', data=json.dumps({'q': '<b>' * 3000}), content_type='application/json')
+        self.assertEqual(resp.status_code, 400)
+
+
+@_override_settings(CORS_ALLOWED_ORIGINS=['http://localhost:5173'])
+class CorsWhitelistTests(TestCase):
+    def test_allowed_origin_gets_cors_headers_including_session_token(self):
+        resp = self.client.options('/api/chat/sessions/', HTTP_ORIGIN='http://localhost:5173',
+                                   HTTP_ACCESS_CONTROL_REQUEST_METHOD='GET',
+                                   HTTP_ACCESS_CONTROL_REQUEST_HEADERS='x-session-token')
+        self.assertEqual(resp['Access-Control-Allow-Origin'], 'http://localhost:5173')
+        self.assertIn('x-session-token', resp['Access-Control-Allow-Headers'].lower())
+
+    def test_other_origin_gets_no_cors_headers(self):
+        resp = self.client.get('/api/chat/sessions/', HTTP_ORIGIN='https://evil.example', HTTP_X_SESSION_TOKEN='x')
+        self.assertNotIn('Access-Control-Allow-Origin', resp)
+
+
+class PostOcrCorrectionTests(_SimpleTestCase):
+    def test_heading_normalisation_and_false_positives(self):
+        from core.ocr import post_ocr_correct
+        text = ('Ðiều l. Phạm vi điều chỉnh\nNội dung.\nĐiều 2 Đối tượng áp dụng\nĐiều lệ công ty không áp dụng.\n'
+                'Điều 5 của Luật này được hiểu như sau\nĐiều 3: Giải thích từ ngữ\nĐiều 4O. Hiệu lực')
+        fixed, warnings = post_ocr_correct(text)
+        lines = fixed.splitlines()
+        self.assertEqual(lines[0], 'Điều 1. Phạm vi điều chỉnh')
+        self.assertEqual(lines[2], 'Điều 2. Đối tượng áp dụng')
+        self.assertEqual(lines[3], 'Điều lệ công ty không áp dụng.')
+        self.assertEqual(lines[4], 'Điều 5 của Luật này được hiểu như sau')
+        self.assertEqual(lines[5], 'Điều 3. Giải thích từ ngữ')
+        self.assertEqual(lines[6], 'Điều 40. Hiệu lực')
+        self.assertEqual(warnings, ['Thiếu Điều 4–39 (nhảy từ Điều 3 sang Điều 40).'])
+
+    def test_sequence_warnings(self):
+        from core.ocr import check_article_sequence
+        self.assertEqual(check_article_sequence('Điều 1. A\nĐiều 2. B\nĐiều 2a. C\nĐiều 3. D'), [])
+        w = check_article_sequence('Điều 2. A\nĐiều 4. B\nĐiều 4. C\nĐiều 1. D')
+        self.assertIn('Dãy Điều bắt đầu từ Điều 2 (không phải Điều 1).', w)
+        self.assertIn('Thiếu Điều 3 (nhảy từ Điều 2 sang Điều 4).', w)
+        self.assertIn('Điều 4 xuất hiện lặp lại.', w)
+        self.assertIn('Thứ tự Điều bị đảo: Điều 4 đứng trước Điều 1.', w)
+        self.assertTrue(check_article_sequence('không có điều nào')[0].startswith('Không nhận diện được'))
+
+    def test_needs_ocr(self):
+        from core.ocr import needs_ocr
+        self.assertTrue(needs_ocr('', 3))
+        self.assertTrue(needs_ocr('12 34', 1))
+        self.assertFalse(needs_ocr('Điều 1. Phạm vi điều chỉnh của luật về đăng ký hộ tịch cho công dân', 1))
+
+    def test_deskew_recovers_rotation(self):
+        from PIL import Image, ImageDraw
+        from core.ocr import estimate_skew
+        img = Image.new('L', (1200, 900), 255)
+        draw = ImageDraw.Draw(img)
+        for y in range(80, 860, 40):
+            draw.rectangle([100, y, 1100, y + 12], fill=0)   # các "dòng chữ"
+        skewed = img.rotate(-3, expand=True, fillcolor=255)
+        self.assertAlmostEqual(estimate_skew(skewed), 3.0, delta=0.5)
+
+
+@patch('core.embedding.get_embeddings_batch', side_effect=_fake_embeddings)
+class UploadScannedPdfTests(TestCase):
+    def setUp(self):
+        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+
+    def _upload(self):
+        return self.client.post('/api/admin/documents/upload/', {
+            'title': 'Luật scan', 'doc_type': 'Luật', 'number': '77/2026/QH15',
+            'file': SimpleUploadedFile('scan.pdf', b'%PDF-1.4 fake', content_type='application/pdf'),
+        })
+
+    def test_scanned_pdf_goes_through_ocr_and_returns_warnings(self, _emb):
+        with patch('core.ocr.extract_pdf_text', return_value={
+                'text': _LAW_TEXT, 'pages': 2, 'method': 'ocr', 'warnings': ['Thiếu Điều 3 (nhảy từ Điều 2 sang Điều 4).']}):
+            resp = self._upload()
+        self.assertEqual(resp.status_code, 201, resp.content)
+        ext = resp.json()['extraction']
+        self.assertEqual((ext['method'], ext['pages']), ('ocr', 2))
+        self.assertEqual(ext['ocr_warnings'], ['Thiếu Điều 3 (nhảy từ Điều 2 sang Điều 4).'])
+        self.assertEqual(resp.json()['total_chunks'], 2)
+
+    def test_ocr_failure_is_reported_and_nothing_saved(self, _emb):
+        from core.ocr import OcrError
+        with patch('core.ocr.extract_pdf_text', side_effect=OcrError('Máy chủ chưa cài Tesseract OCR.')):
+            resp = self._upload()
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn('Tesseract', resp.json()['error'])
+        self.assertFalse(LegalDocument.objects.filter(document_number='77/2026/QH15').exists())
+
+
+class BenchmarkPacingTests(_SimpleTestCase):
+    def test_llm_error_is_flagged_not_scored_and_calls_are_spaced(self):
+        from core import benchmark_eval
+        from core.llm import GeminiUnavailableError
+        sleeps = []
+        with patch.object(benchmark_eval, 'LLM_MIN_INTERVAL_SEC', 4.5), \
+             patch.object(benchmark_eval, '_last_llm_call', 0.0), \
+             patch('core.benchmark_eval.time.sleep', side_effect=sleeps.append), \
+             patch('core.benchmark_eval.time.monotonic', side_effect=[100.0, 100.0, 101.0, 101.0]), \
+             patch('core.llm.answer_legal_question', side_effect=['Trả lời [1]', GeminiUnavailableError('503')]):
+            ok = benchmark_eval.call_llm_paced('q', 'ctx')
+            bad = benchmark_eval.call_llm_paced('q', 'ctx')
+        self.assertEqual((ok['answer'], ok['error']), ('Trả lời [1]', None))
+        self.assertIsNone(bad['answer'])
+        self.assertIn('503', bad['error'])
+        self.assertEqual(sleeps, [3.5])   # lượt 2 cách lượt 1 chỉ 1 giây -> chờ thêm 3,5 giây
+
+
+class AskGeminiFailureTests(_SimpleTestCase):
+    def test_all_models_failing_raises_instead_of_returning_message(self):
+        from core import llm
+        client = MagicMock()
+        client.models.generate_content.side_effect = RuntimeError('503 UNAVAILABLE')
+        with patch.object(llm, 'get_gemini_client', return_value=client), \
+             patch.object(llm, 'DEFAULT_MODEL', 'm1'), patch.object(llm, 'FALLBACK_MODELS', ['m2']):
+            with self.assertRaises(llm.GeminiUnavailableError):
+                llm.ask_gemini('q')
+        self.assertEqual(client.models.generate_content.call_count, 2)

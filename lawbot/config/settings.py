@@ -61,12 +61,14 @@ INSTALLED_APPS = [
     # Third-party
     'rest_framework',
     'rest_framework_simplejwt',
+    'corsheaders',
     # Project apps
     'core',
     'chatbot',
 ]
 
 MIDDLEWARE = [
+    'corsheaders.middleware.CorsMiddleware',   # phải đứng trước CommonMiddleware
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -78,6 +80,20 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = 'config.urls'
+
+# CORS Whitelist (mục 3.8.2): chỉ tên miền Frontend được gửi yêu cầu từ trình duyệt.
+# Khi chạy Docker, Frontend và API cùng một tên miền qua Nginx nên không cần CORS; danh sách mặc định
+# cho phép thêm Vite dev server. Triển khai thật: đặt CORS_ALLOWED_ORIGINS=https://ten-mien-cua-ban
+CORS_ALLOWED_ORIGINS = [
+    o.strip() for o in os.getenv(
+        'CORS_ALLOWED_ORIGINS',
+        'http://localhost,http://127.0.0.1,http://localhost:5173,http://127.0.0.1:5173',
+    ).split(',') if o.strip()
+]
+CORS_ALLOW_CREDENTIALS = False   # xác thực bằng header (X-Session-Token, Bearer), không dùng cookie
+from corsheaders.defaults import default_headers  # noqa: E402
+CORS_ALLOW_HEADERS = (*default_headers, 'x-session-token')
+CORS_EXPOSE_HEADERS = ['Retry-After']
 
 TEMPLATES = [
     {

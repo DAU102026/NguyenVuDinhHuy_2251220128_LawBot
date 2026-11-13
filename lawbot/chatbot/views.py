@@ -14,7 +14,9 @@ import logging
 from datetime import timedelta
 from typing import Optional
 
+import re
 from django.shortcuts import render
+from django.utils.html import strip_tags
 from django.http import JsonResponse, StreamingHttpResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.db import models, connection, transaction
@@ -207,6 +209,18 @@ def authenticate_admin_request(request):
         return False, 401, f'Lỗi xác thực: {str(e)}', None
 
 
+_SCRIPT_STYLE_BLOCK = re.compile(r'(?is)<(script|style)\b[^>]*>.*?</\1\s*>')
+
+
+def sanitize_question(text: str) -> str:
+    """
+    Input Sanitization (mục 4.x Đề cương): bỏ khối <script>/<style> kèm nội dung, bỏ mọi thẻ HTML còn lại
+    và gộp khoảng trắng. Dấu so sánh trong câu bình thường ("lương < 5 triệu") được giữ nguyên.
+    """
+    text = _SCRIPT_STYLE_BLOCK.sub(' ', text or '')
+    return ' '.join(strip_tags(text).split())
+
+
 def build_legal_prompt(context_chunks, question: str) -> str:
     """Prompt gửi Gemini: ngữ cảnh đánh số [1..N] theo thứ tự context_chunks + câu hỏi (dùng chung API 2 và API 3)."""
     context_text = format_context_for_llm(context_chunks)
@@ -312,9 +326,14 @@ def chat_stream_api(request):
         else:
             data = request.GET.dict()
 
-    user_query = data.get('q', '').strip()
-    if not user_query:
-        user_query = request.GET.get('q', '').strip()
+    raw_query = str(data.get('q', '') or request.GET.get('q', ''))
+    if len(raw_query) > MAX_QUESTION_LENGTH * 10:
+        return JsonResponse({
+            'success': False,
+            'code': 'QUESTION_TOO_LONG',
+            'error': f'Câu hỏi vượt quá giới hạn {MAX_QUESTION_LENGTH} ký tự. Vui lòng rút gọn câu hỏi.',
+        }, status=400)
+    user_query = sanitize_question(raw_query)
 
     if not user_query:
         return JsonResponse({'success': False, 'error': 'Vui lòng nhập câu hỏi.'}, status=400)
@@ -1221,7 +1240,7 @@ def query_api(request):
     if error:
         return error
 
-    query = str(data.get('q', '')).strip()
+    query = sanitize_question(str(data.get('q', '')))
     if not query:
         query = request.GET.get('q', '').strip()
 
@@ -1496,16 +1515,19 @@ def admin_document_upload_api(request):
         return JsonResponse({'success': False, 'error': f'"doc_type" phải là một trong: {", ".join(DOCUMENT_TYPES)}.'}, status=400)
 
     uploaded_file = request.FILES.get('file')
+    extraction = {'method': 'content', 'pages': None, 'warnings': []}
     if uploaded_file and not content:
+        from core.ocr import OcrError
         try:
-            content = extract_uploaded_text(uploaded_file)
+            extraction = extract_uploaded_text(uploaded_file)
         except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except OcrError as e:
+            logger.error("API 15: OCR lỗi: %s", e)
+            return JsonResponse({'success': False, 'error': f'Không OCR được tệp scan: {e}'}, status=422)
+        content = extraction['text']
         if not content:
-            return JsonResponse({
-                'success': False,
-                'error': 'Không trích xuất được chữ từ tệp (có thể là PDF dạng ảnh scan; hệ thống chưa hỗ trợ OCR).',
-            }, status=400)
+            return JsonResponse({'success': False, 'error': 'Không trích xuất được chữ từ tệp, kể cả sau OCR.'}, status=400)
 
     if not title or not doc_number or not content:
         return JsonResponse({'success': False, 'error': 'Vui lòng cung cấp tiêu đề, số hiệu và nội dung (hoặc tệp) văn bản.'}, status=400)
@@ -1546,6 +1568,8 @@ def admin_document_upload_api(request):
         'document_number': doc.document_number,
         'total_chunks': total_chunks,
         'status': 'embedded_success',
+        # method = "ocr" khi PDF là ảnh scan; ocr_warnings: các điểm quản trị viên cần đối soát thủ công
+        'extraction': {'method': extraction['method'], 'pages': extraction['pages'], 'ocr_warnings': extraction['warnings']},
         'message': f'Đã nạp và nhúng thành công {total_chunks} chunks cho văn bản {doc.document_number}.',
     }, status=201)
 
@@ -1662,16 +1686,25 @@ DOCUMENT_TYPES = [value for value, _ in LegalDocument.DOCUMENT_TYPE_CHOICES]
 DOCUMENT_STATUSES = ('active', 'partially_expired', 'expired')
 
 
-def extract_uploaded_text(uploaded_file) -> str:
-    """Trích chữ từ tệp tải lên: PDF (pypdf), HTML (BeautifulSoup) hoặc TXT (UTF-8)."""
+def extract_uploaded_text(uploaded_file) -> dict:
+    """
+    Trích chữ từ tệp tải lên: PDF (lớp chữ bằng pypdf; PDF scan ảnh thì OCR Tesseract tiếng Việt,
+    xem core/ocr.py), HTML (BeautifulSoup) hoặc TXT (UTF-8).
+    Returns {"text", "method", "pages", "warnings"}. Raises ValueError (400) hoặc OcrError.
+    """
     name = (uploaded_file.name or '').lower()
     if name.endswith('.pdf'):
+        from core.ocr import extract_pdf_text, OcrError
         try:
-            from pypdf import PdfReader
-            reader = PdfReader(uploaded_file)
-            return "\n\n".join(t for t in (page.extract_text() for page in reader.pages) if t).strip()
+            return extract_pdf_text(uploaded_file.read())
+        except OcrError:
+            raise
         except Exception as e:
             raise ValueError(f'Không đọc được tệp PDF: {e}')
+    return {'text': _extract_non_pdf(uploaded_file, name), 'method': 'text', 'pages': None, 'warnings': []}
+
+
+def _extract_non_pdf(uploaded_file, name: str) -> str:
     if name.endswith(('.html', '.htm')):
         from bs4 import BeautifulSoup
         soup = BeautifulSoup(uploaded_file.read(), 'html.parser')
@@ -1684,6 +1717,8 @@ def extract_uploaded_text(uploaded_file) -> str:
         except UnicodeDecodeError:
             raise ValueError('Tệp .txt phải được mã hóa UTF-8.')
     raise ValueError('Chỉ hỗ trợ tệp PDF, HTML hoặc TXT.')
+
+
 PROCEDURE_TEXT_FIELDS = ('level', 'description', 'submission_place', 'fee', 'processing_time',
                          'legal_basis', 'required_documents')
 
