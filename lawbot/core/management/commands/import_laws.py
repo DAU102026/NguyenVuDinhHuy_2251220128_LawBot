@@ -53,11 +53,9 @@ LAWS_METADATA = {
         'title': 'Nghị định về quản lý, cung cấp, sử dụng dịch vụ Internet và thông tin trên mạng',
         'type': 'Nghị định',
     },
-    'nghi_dinh_174_2026_nd-cp.txt': {
-        'number': '174/2026/NĐ-CP',
-        'title': 'Nghị định hướng dẫn Luật Bảo hiểm xã hội',
-        'type': 'Nghị định',
-    },
+    # nghi_dinh_174_2026_nd-cp.txt KHÔNG nạp: nội dung file là Nghị định xử phạt vi phạm hành chính về bưu chính,
+    # viễn thông (ngoài phạm vi), trước đây bị gán nhầm tiêu đề "hướng dẫn Luật Bảo hiểm xã hội".
+    # Nghị định hướng dẫn Luật BHXH thật là 158/2025/NĐ-CP, nạp bằng import_official_documents.
     'le_phi_ho_tich.txt': {
         'number': '281/2016/TT-BTC',
         'title': 'Thông tư quy định lệ phí hộ tịch',

@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, FileText, ChevronRight, Share2 } from 'lucide-react';
+import { BookOpen, FileText, ChevronRight, Share2, AlertTriangle } from 'lucide-react';
 import type { CitationSource } from '../types';
 
 interface CitationCardProps {
@@ -29,6 +29,15 @@ export const CitationCard: React.FC<CitationCardProps> = ({ source, onClick, sho
             <span className="flex items-center gap-0.5 text-[10px] px-1 rounded bg-amber-950/60 text-amber-300 border border-amber-600/30">
               <Share2 className="w-2.5 h-2.5" />
               Dẫn chiếu
+            </span>
+          )}
+          {source.has_validity_warning && (
+            <span
+              className="flex items-center gap-0.5 text-[10px] px-1 rounded bg-amber-950/60 text-amber-300 border border-amber-600/30"
+              title={source.document_status ? `Hiệu lực: ${source.document_status}` : 'Lưu ý hiệu lực'}
+            >
+              <AlertTriangle className="w-2.5 h-2.5 text-amber-400" />
+              Lưu ý hiệu lực
             </span>
           )}
         </div>

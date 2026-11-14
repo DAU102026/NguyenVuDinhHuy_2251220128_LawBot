@@ -153,7 +153,12 @@ def crawl_laws():
                 print(f"  [x] Không tìm thấy kết quả cho {kw}")
                 continue
 
-            target_doc = docs[0]
+            # Bỏ bản dịch tiếng Anh (ID "vbpqta_...", số hiệu "ND-CP"); ưu tiên kết quả đúng số hiệu tìm kiếm
+            vi_docs = [d for d in docs if not str(d.get("id", "")).startswith("vbpqta")]
+            if not vi_docs:
+                print(f"  [x] Chỉ có bản dịch tiếng Anh cho {kw}, bỏ qua")
+                continue
+            target_doc = next((d for d in vi_docs if d.get("docNum") == kw), vi_docs[0])
             doc_id = target_doc["id"]
             title = target_doc.get("title", "")
             doc_num = target_doc.get("docNum", "")

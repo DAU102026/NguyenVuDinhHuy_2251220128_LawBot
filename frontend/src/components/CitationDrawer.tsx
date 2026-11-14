@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { X, ExternalLink, BookOpen, FileText, CheckCircle2, AlertCircle, Share2, Loader2 } from 'lucide-react';
+import { X, ExternalLink, BookOpen, FileText, CheckCircle2, AlertCircle, AlertTriangle, XCircle, Share2, Loader2 } from 'lucide-react';
 import type { ChunkDetail } from '../types';
 import { fetchChunkDetail } from '../services/api';
+import { formatDocumentStatus, cleanLegalContent } from '../utils/formatters';
 
 interface CitationDrawerProps {
   chunkId: number | null;
@@ -100,16 +101,17 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({ chunkId, onClose
                           </h4>
                         </div>
 
-                        {detail.document_info.status && (
-                          <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border flex-shrink-0 ${
-                            detail.document_info.status.includes('Còn')
-                              ? 'bg-emerald-950/60 text-emerald-400 border-emerald-500/30'
-                              : 'bg-rose-950/60 text-rose-400 border-rose-500/30'
-                          }`}>
-                            <CheckCircle2 className="w-3 h-3" />
-                            {detail.document_info.status}
-                          </span>
-                        )}
+                        {detail.document_info.status && (() => {
+                          const badge = formatDocumentStatus(detail.document_info.status);
+                          return (
+                            <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border flex-shrink-0 ${badge.colorClass}`}>
+                              {badge.icon === 'check' && <CheckCircle2 className="w-3 h-3" />}
+                              {badge.icon === 'warning' && <AlertTriangle className="w-3 h-3" />}
+                              {badge.icon === 'expired' && <XCircle className="w-3 h-3" />}
+                              {badge.label}
+                            </span>
+                          );
+                        })()}
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 text-xs text-ink-muted pt-2 border-t border-white/5">
@@ -150,13 +152,26 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({ chunkId, onClose
                 </div>
               )}
 
+              {/* Clause Validity Warning Banner */}
+              {((detail.metadata?.validity_status === 'amended') || detail.metadata?.amended_by) && (
+                <div className="p-3.5 rounded-xl bg-amber-950/40 border border-amber-500/40 text-amber-200 text-xs flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-semibold text-amber-300">Lưu ý điều khoản đã được sửa đổi, bổ sung:</span>
+                    <p className="mt-0.5 text-amber-200/90 leading-relaxed">
+                      {detail.metadata.amended_by || 'Điều khoản này đã có văn bản sửa đổi, phân cấp mới.'}
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Full Content */}
               <div>
                 <h5 className="text-xs font-semibold text-ink-muted mb-2">
                   Toàn văn điều khoản trích xuất:
                 </h5>
                 <div className="p-4 rounded-xl bg-[#0B0F17] border border-white/10 text-[#F0EDE6] text-sm leading-relaxed whitespace-pre-wrap font-sans select-text shadow-inner">
-                  {detail.content}
+                  {cleanLegalContent(detail.content)}
                 </div>
               </div>
 

@@ -9,9 +9,10 @@ services:
     environment:
       POSTGRES_DB: lawbot_db
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgrespassword}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Thiếu POSTGRES_PASSWORD trong file .env ở thư mục gốc}
+    # Chỉ mở cho chính máy chủ (127.0.0.1), không mở ra mạng LAN/Internet
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     command: >
@@ -41,12 +42,13 @@ services:
     env_file:
       - ./lawbot/.env
     environment:
-      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-postgrespassword}@db:5432/lawbot_db
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:?Thiếu POSTGRES_PASSWORD trong file .env ở thư mục gốc}@db:5432/lawbot_db
       - DB_SSL_REQUIRE=false
     volumes:
       - hf_cache:/root/.cache/huggingface
+    # Người dùng đi qua Nginx (cổng 80). Cổng 8000 chỉ mở cho máy chủ (Vite dev proxy, script kiểm thử)
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
 
   # -------------------------------------------------------------
   # 3. Nginx Reverse Proxy & React Frontend SPA
@@ -62,6 +64,24 @@ services:
       - web
     ports:
       - "80:80"
+
+  # -------------------------------------------------------------
+  # 4. Dọn dẹp định kỳ (BR-06): xóa phiên chat không hoạt động quá 30 ngày, chạy mỗi 24 giờ
+  # -------------------------------------------------------------
+  cleanup:
+    image: huykosao/lawbot-backend:latest
+    container_name: lawbot_cleanup
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ./lawbot/.env
+    environment:
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:?Thiếu POSTGRES_PASSWORD trong file .env ở thư mục gốc}@db:5432/lawbot_db
+      - DB_SSL_REQUIRE=false
+    command: >
+      sh -c "while true; do python -u manage.py cleanup_expired_sessions; sleep 86400; done"
 
 volumes:
   postgres_data:

@@ -77,3 +77,14 @@ Desktop.ini
 /lawbot/pyproject.toml
 pyrefly.toml
 pyrightconfig.json
+
+# Bản sao lưu CSDL (pg_dump)
+backups/
+
+# Dump/SQL CSDL, khóa, cấu hình công cụ AI, trọng số mô hình
+*.dump
+*.sql
+*.pem
+*.key
+.claude/
+*.safetensors

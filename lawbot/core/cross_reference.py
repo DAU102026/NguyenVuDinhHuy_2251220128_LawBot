@@ -22,6 +22,9 @@ from django.db.models import Q
 
 logger = logging.getLogger(__name__)
 
+# Trạng thái văn bản hết hiệu lực toàn bộ (giữ cả giá trị tiếng Việt của dữ liệu cũ) — khớp bộ lọc ở core/retriever.py
+EXPIRED_STATUSES = ('expired', 'Hết hiệu lực')
+
 # Regex nhận diện khối tham chiếu
 # Bắt đầu bằng cụm từ dẫn chiếu: theo quy định tại / quy định tại / hướng dẫn tại / căn cứ / tại ...
 # Tiếp nối là các Điều X, Điều Y và tên văn bản (nếu có)
@@ -138,9 +141,12 @@ def extract_cross_references(text: str) -> List[Dict[str, Any]]:
     return unique_refs
 
 
-def resolve_target_document(target_name: str) -> Optional[Any]:
+def resolve_target_document(target_name: str, include_expired: bool = False) -> Optional[Any]:
     """
     Tìm LegalDocument trong CSDL dựa vào chuỗi tên hoặc số hiệu văn bản được dẫn chiếu.
+
+    Mặc định không trả về văn bản hết hiệu lực (BR-03): tham chiếu tới văn bản expired bị bỏ,
+    không tự chuyển sang văn bản thay thế (replaced_by) vì số Điều giữa hai văn bản không tương ứng.
     """
     from core.models import LegalDocument
 
@@ -155,6 +161,8 @@ def resolve_target_document(target_name: str) -> Optional[Any]:
         num = doc_num_match.group(0).upper()
         doc = LegalDocument.objects.filter(document_number__icontains=num).first()
         if doc:
+            if not include_expired and doc.status in EXPIRED_STATUSES:
+                return None
             return doc
 
     # 2. Xác định document_type mong muốn
@@ -169,6 +177,8 @@ def resolve_target_document(target_name: str) -> Optional[Any]:
         expected_types = ['Quyết định']
 
     qs = LegalDocument.objects.all()
+    if not include_expired:
+        qs = qs.exclude(status__in=EXPIRED_STATUSES)
     if expected_types:
         qs = qs.filter(document_type__in=expected_types)
 
@@ -234,6 +244,8 @@ def resolve_cross_reference_chunks(
         ref_candidates = DocumentChunk.objects.filter(
             legal_document=target_doc_obj,
             reference__istartswith=f"Điều {art_num}"
+        ).exclude(
+            legal_document__status__in=EXPIRED_STATUSES
         ).filter(
             ~Q(metadata__contains={'validity_status': 'repealed'})
         ).exclude(id__in=seen_chunk_ids).order_by('id')
@@ -256,6 +268,32 @@ def resolve_cross_reference_chunks(
             resolved_chunks.append(first_candidate)
 
     return resolved_chunks
+
+
+def filter_valid_references(refs: List[Dict[str, Any]], current_doc: Optional[Any]) -> List[Dict[str, Any]]:
+    """
+    Giữ lại các tham chiếu trỏ tới văn bản còn hiệu lực trong CSDL (BR-03), để hiển thị
+    "Điều khoản dẫn chiếu liên quan" mà không đưa ra văn bản đã hết hiệu lực.
+
+    - Tham chiếu nội bộ: hợp lệ khi văn bản hiện tại không hết hiệu lực.
+    - Tham chiếu ra văn bản khác: hợp lệ khi tìm được văn bản đó trong CSDL và văn bản chưa hết hiệu lực.
+      Văn bản không có trong CSDL bị bỏ, vì hệ thống không kiểm chứng được hiệu lực của nó.
+    """
+    valid = []
+    cache: Dict[str, bool] = {}
+    for ref in refs or []:
+        if not isinstance(ref, dict):
+            continue
+        if ref.get('is_internal', True) or ref.get('target_doc') in (None, '', 'this'):
+            if current_doc is None or current_doc.status not in EXPIRED_STATUSES:
+                valid.append(ref)
+            continue
+        target = ref.get('target_doc')
+        if target not in cache:
+            cache[target] = resolve_target_document(target) is not None
+        if cache[target]:
+            valid.append(ref)
+    return valid
 
 
 def enrich_chunks_with_references(

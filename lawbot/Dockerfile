@@ -11,10 +11,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     HF_HOME=/root/.cache/huggingface
 
 # Cài đặt các gói hệ thống tối thiểu
+# tesseract-ocr + tesseract-ocr-vie: OCR văn bản PDF scan ảnh (mục 4.1.2, core/ocr.py)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     build-essential \
     libpq-dev \
+    tesseract-ocr \
+    tesseract-ocr-vie \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -33,4 +36,4 @@ COPY . /app/
 EXPOSE 8000
 
 # Khởi chạy Gunicorn (1 worker, 4 threads, cờ --preload chia sẻ bộ nhớ BGE-M3 & Reranker)
-CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers=1", "--threads=4", "--preload", "--timeout=120"]
+CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers=1", "--threads=4", "--preload", "--timeout=300"]

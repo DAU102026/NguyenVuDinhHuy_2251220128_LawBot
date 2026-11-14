@@ -1,10 +1,10 @@
 <mxfile host="Electron" scale="1" border="0">
   <diagram id="udreeLmNLBNJ8nE7Qn4j" name="Page-4">
-    <mxGraphModel dx="-1732" dy="-4938" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+    <mxGraphModel dx="-904" dy="-4429" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
-        <UserObject label="" mermaidData="{&#xa;  &quot;data&quot;: &quot;erDiagram\n    %% Quản trị hệ thống\n    USER ||--o{ LEGAL_DOCUMENT : \&quot;tải lên / quản lý\&quot;\n    USER ||--o{ PROCEDURE : \&quot;tạo / quản lý\&quot;\n\n    %% Tri thức pháp luật &amp; Vector RAG\n    LEGAL_DOCUMENT ||--o{ DOCUMENT_CHUNK : \&quot;chia thành\&quot;\n    DOCUMENT_CHUNK ||--o{ CITATION : \&quot;được trích dẫn\&quot;\n\n    %% Thủ tục hành chính &amp; Căn cứ pháp lý (Chuẩn hóa N-N qua bảng trung gian)\n    PROCEDURE ||--o{ PROCEDURE_STEP : \&quot;gồm các bước\&quot;\n    PROCEDURE ||--o{ PROCEDURE_DOCUMENT : \&quot;căn cứ vào\&quot;\n    LEGAL_DOCUMENT ||--o{ PROCEDURE_DOCUMENT : \&quot;quy định cho\&quot;\n\n    %% Hỏi đáp người dân (Phiên làm việc ẩn danh)\n    CONVERSATION ||--o{ MESSAGE : \&quot;chứa các lượt chat\&quot;\n    MESSAGE ||--o{ CITATION : \&quot;kèm trích dẫn căn cứ\&quot;\n    MESSAGE ||--o{ FEEDBACK : \&quot;nhận đánh giá (tùy chọn)\&quot;\n\n    USER {\n        int id PK\n        string username \&quot;Tên đăng nhập admin\&quot;\n        string password_hash \&quot;Mật khẩu mã hóa\&quot;\n        string role \&quot;admin\&quot;\n        datetime created_at\n    }\n\n    LEGAL_DOCUMENT {\n        int id PK\n        int uploaded_by FK \&quot;Admin tải lên\&quot;\n        string title \&quot;Tên văn bản luật\&quot;\n        string document_number \&quot;Số hiệu (VD: 100/2019/NĐ-CP)\&quot;\n        string document_type \&quot;Luật/NĐ/TT/QĐ\&quot;\n        date issued_date \&quot;Ngày ban hành\&quot;\n        date effective_date \&quot;Ngày hiệu lực\&quot;\n        date last_checked_at \&quot;Ngày kiểm tra hiệu lực gần nhất\&quot;\n        string status \&quot;Còn hiệu lực/Hết hiệu lực\&quot;\n        text content \&quot;Nội dung đầy đủ\&quot;\n        string source_url \&quot;URL nguồn chính thống\&quot;\n        datetime updated_at\n    }\n\n    DOCUMENT_CHUNK {\n        int id PK\n        int document_id FK \&quot;Thuộc văn bản nào\&quot;\n        text content \&quot;Nội dung đoạn trích\&quot;\n        string article_ref \&quot;Điều X, Khoản Y\&quot;\n        vector embedding \&quot;Vector 1024d (BGE-M3)\&quot;\n        json metadata \&quot;Chương, mục, trạng thái hiệu lực\&quot;\n    }\n\n    PROCEDURE {\n        int id PK\n        int created_by FK \&quot;Admin tạo\&quot;\n        string title \&quot;Tên thủ tục (VD: Cấp đổi thẻ Căn cước)\&quot;\n        string category \&quot;Hộ tịch/Đất đai/Lao động\&quot;\n        text description \&quot;Mô tả tổng quan\&quot;\n        string required_docs \&quot;Giấy tờ cần thiết\&quot;\n        string submission_place \&quot;Nơi nộp hồ sơ\&quot;\n        string fee \&quot;Lệ phí\&quot;\n        string processing_time \&quot;Thời hạn giải quyết\&quot;\n        datetime updated_at\n    }\n\n    PROCEDURE_STEP {\n        int id PK\n        int procedure_id FK \&quot;Thuộc thủ tục nào\&quot;\n        int step_order \&quot;Thứ tự bước (1, 2, 3...)\&quot;\n        string title \&quot;Tên bước\&quot;\n        text description \&quot;Chi tiết cách thực hiện\&quot;\n        string note \&quot;Lưu ý\&quot;\n    }\n\n    PROCEDURE_DOCUMENT {\n        int id PK\n        int procedure_id FK \&quot;Mã thủ tục\&quot;\n        int document_id FK \&quot;Mã văn bản luật căn cứ\&quot;\n        string note \&quot;Căn cứ chính / hướng dẫn thi hành\&quot;\n    }\n\n    CONVERSATION {\n        int id PK\n        string session_token \&quot;Mã phiên làm việc (UUID)\&quot;\n        string title \&quot;Tóm tắt chủ đề hỏi (tự sinh)\&quot;\n        datetime created_at\n    }\n\n    MESSAGE {\n        int id PK\n        int conversation_id FK \&quot;Thuộc phiên nào\&quot;\n        string role \&quot;user/assistant\&quot;\n        text content \&quot;Nội dung hỏi hoặc giải đáp\&quot;\n        json sources \&quot;Danh sách nguồn tham khảo\&quot;\n        float confidence_score \&quot;Điểm tin cậy RAG (0.0 - 1.0)\&quot;\n        boolean is_unanswered \&quot;Cờ: Chưa trả lời được (cho UC8)\&quot;\n        datetime created_at\n    }\n\n    CITATION {\n        int id PK\n        int message_id FK \&quot;Câu trả lời nào\&quot;\n        int chunk_id FK \&quot;Đoạn luật nào được trích\&quot;\n        string article_reference \&quot;Điều X, Khoản Y\&quot;\n        float relevance_score \&quot;Điểm tương đồng sau Rerank\&quot;\n    }\n\n    FEEDBACK {\n        int id PK\n        string session_token \&quot;Mã phiên (Soft Reference - không FK cứng)\&quot;\n        int message_id FK \&quot;NULLABLE (có: đánh giá câu trả lời, null: góp ý chung)\&quot;\n        string feedback_type \&quot;MESSAGE_RATING hoặc SYSTEM_FEEDBACK\&quot;\n        int rating \&quot;1: Like / -1: Dislike\&quot;\n        text comment \&quot;Nhận xét chi tiết hoặc nội dung góp ý\&quot;\n        datetime created_at\n    }\n&quot;,&#xa;  &quot;config&quot;: null&#xa;}" id="Es3FD_FlCOEAcv7KqMRy-1">
+        <UserObject label="" mermaidData="{&#xa;  &quot;data&quot;: &quot;erDiagram\n    %% Quản trị hệ thống\n    USER ||--o{ LEGAL_DOCUMENT : \&quot;tải lên / quản lý\&quot;\n    USER ||--o{ PROCEDURE : \&quot;tạo / quản lý\&quot;\n\n    %% Tri thức pháp luật &amp; Vector RAG\n    LEGAL_DOCUMENT ||--o{ DOCUMENT_CHUNK : \&quot;chia thành\&quot;\n    DOCUMENT_CHUNK ||--o{ CITATION : \&quot;được trích dẫn\&quot;\n\n    %% Thủ tục hành chính &amp; Căn cứ pháp lý (Chuẩn hóa N-N qua bảng trung gian)\n    PROCEDURE ||--o{ PROCEDURE_STEP : \&quot;gồm các bước\&quot;\n    PROCEDURE ||--o{ PROCEDURE_DOCUMENT : \&quot;căn cứ vào\&quot;\n    LEGAL_DOCUMENT ||--o{ PROCEDURE_DOCUMENT : \&quot;quy định cho\&quot;\n\n    %% Hỏi đáp người dân (Phiên làm việc ẩn danh)\n    CONVERSATION ||--o{ MESSAGE : \&quot;chứa các lượt chat\&quot;\n    MESSAGE ||--o{ CITATION : \&quot;kèm trích dẫn căn cứ\&quot;\n    MESSAGE ||--o{ FEEDBACK : \&quot;nhận đánh giá (tùy chọn)\&quot;\n\n    USER {\n        int id PK\n        string username \&quot;Tên đăng nhập admin\&quot;\n        string password_hash \&quot;Mật khẩu mã hóa\&quot;\n        string role \&quot;admin\&quot;\n        datetime created_at\n    }\n\n    LEGAL_DOCUMENT {\n        int id PK\n        int uploaded_by FK \&quot;Admin tải lên\&quot;\n        string title \&quot;Tên văn bản luật\&quot;\n        string document_number \&quot;Số hiệu (VD: 100/2019/NĐ-CP)\&quot;\n        string document_type \&quot;Luật/NĐ/TT/QĐ\&quot;\n        date issued_date \&quot;Ngày ban hành\&quot;\n        date effective_date \&quot;Ngày hiệu lực\&quot;\n        date last_checked_at \&quot;Ngày kiểm tra hiệu lực gần nhất\&quot;\n        string status \&quot;Còn hiệu lực/Hết hiệu lực\&quot;\n        text content \&quot;Nội dung đầy đủ\&quot;\n        string source_url \&quot;URL nguồn chính thống\&quot;\n        datetime updated_at\n    }\n\n    DOCUMENT_CHUNK {\n        int id PK\n        int document_id FK \&quot;Thuộc văn bản nào\&quot;\n        text content \&quot;Nội dung đoạn trích\&quot;\n        string article_ref \&quot;Điều X, Khoản Y\&quot;\n        vector embedding \&quot;Vector 1024d (BGE-M3)\&quot;\n        json metadata \&quot;Chương, mục, trạng thái hiệu lực\&quot;\n    }\n\n    PROCEDURE {\n        int id PK\n        int created_by FK \&quot;Admin tạo\&quot;\n        string title \&quot;Tên thủ tục (VD: Cấp đổi thẻ Căn cước)\&quot;\n        string category \&quot;Hộ tịch/Đất đai/Lao động\&quot;\n        text description \&quot;Mô tả tổng quan\&quot;\n        string required_docs \&quot;Giấy tờ cần thiết\&quot;\n        string submission_place \&quot;Nơi nộp hồ sơ\&quot;\n        string fee \&quot;Lệ phí\&quot;\n        string processing_time \&quot;Thời hạn giải quyết\&quot;\n        datetime updated_at\n    }\n\n    PROCEDURE_STEP {\n        int id PK\n        int procedure_id FK \&quot;Thuộc thủ tục nào\&quot;\n        int step_order \&quot;Thứ tự bước (1, 2, 3...)\&quot;\n        string title \&quot;Tên bước\&quot;\n        text description \&quot;Chi tiết cách thực hiện\&quot;\n        string note \&quot;Lưu ý\&quot;\n    }\n\n    PROCEDURE_DOCUMENT {\n        int id PK\n        int procedure_id FK \&quot;Mã thủ tục\&quot;\n        int document_id FK \&quot;Mã văn bản luật căn cứ\&quot;\n        string note \&quot;Căn cứ chính / hướng dẫn thi hành\&quot;\n    }\n\n    CONVERSATION {\n        int id PK\n        string session_token \&quot;Mã bí mật của phiên (UUID v4)\&quot;\n        string title \&quot;Tóm tắt chủ đề hỏi (tự sinh)\&quot;\n        datetime created_at\n    }\n\n    MESSAGE {\n        int id PK\n        int conversation_id FK \&quot;Thuộc phiên nào\&quot;\n        string role \&quot;user/assistant\&quot;\n        text content \&quot;Nội dung hỏi hoặc giải đáp\&quot;\n        json sources \&quot;Danh sách nguồn tham khảo\&quot;\n        float confidence_score \&quot;Điểm tin cậy RAG (0.0 - 1.0)\&quot;\n        boolean is_unanswered \&quot;Cờ: Chưa trả lời được (cho UC8)\&quot;\n        datetime created_at\n    }\n\n    CITATION {\n        int id PK\n        int message_id FK \&quot;Câu trả lời nào\&quot;\n        int chunk_id FK \&quot;Đoạn luật nào được trích\&quot;\n        string article_reference \&quot;Điều X, Khoản Y\&quot;\n        float relevance_score \&quot;Điểm tương đồng sau Rerank\&quot;\n    }\n\n    FEEDBACK {\n        int id PK\n        string session_token \&quot;Mã phiên (Soft Reference - không FK cứng)\&quot;\n        int message_id FK \&quot;NULLABLE (có: đánh giá câu trả lời, null: góp ý chung)\&quot;\n        string feedback_type \&quot;MESSAGE_RATING hoặc SYSTEM_FEEDBACK\&quot;\n        int rating \&quot;1: Like / -1: Dislike\&quot;\n        text comment \&quot;Nhận xét chi tiết hoặc nội dung góp ý\&quot;\n        datetime created_at\n    }\n&quot;,&#xa;  &quot;config&quot;: null&#xa;}" id="Es3FD_FlCOEAcv7KqMRy-1">
           <mxCell connectable="0" parent="1" style="group;editIcon=1;lockedGroup=0;groupPadding=10;" vertex="1">
             <mxGeometry height="1935" width="2180" x="2760" y="5570" as="geometry" />
           </mxCell>
@@ -601,7 +601,7 @@
         </mxCell>
         <UserObject label="CITATION" mermaidId="n:CITATION" mermaidBaseStyle="shape=table;startSize=43;container=1;collapsible=0;childLayout=tableLayout;fixedRows=1;rowLines=1;fontSize=16;fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;strokeWidth=1;align=center;resizeLast=1;html=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);" mermaidBaseValue="CITATION" id="Es3FD_FlCOEAcv7KqMRy-171">
           <mxCell parent="Es3FD_FlCOEAcv7KqMRy-1" style="shape=table;startSize=43;container=1;collapsible=0;childLayout=tableLayout;fixedRows=1;rowLines=1;fontSize=16;fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;strokeWidth=1;align=center;resizeLast=1;html=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);" vertex="1">
-            <mxGeometry height="258" width="491" x="96" y="1614" as="geometry" />
+            <mxGeometry height="301" width="491" x="96" y="1614" as="geometry" />
           </mxCell>
         </UserObject>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-172" parent="Es3FD_FlCOEAcv7KqMRy-171" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=1;fillColor=light-dark(#ffffff,#1f2020);strokeColor=inherit;strokeWidth=1;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;top=0;left=0;right=0;bottom=0;" vertex="1">
@@ -715,6 +715,29 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-196" parent="Es3FD_FlCOEAcv7KqMRy-192" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="Điểm tương đồng sau Rerank" vertex="1">
+          <mxGeometry height="43" width="233" x="258" as="geometry">
+            <mxRectangle height="43" width="233" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="UvYjZKZITuKXQLTzWbtj-1" parent="Es3FD_FlCOEAcv7KqMRy-171" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=1;fillColor=light-dark(#ffffff,#1f2020);strokeColor=inherit;strokeWidth=1;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;top=0;left=0;right=0;bottom=0;" vertex="1">
+          <mxGeometry height="43" width="491" y="258" as="geometry" />
+        </mxCell>
+        <mxCell id="UvYjZKZITuKXQLTzWbtj-2" parent="UvYjZKZITuKXQLTzWbtj-1" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="string" vertex="1">
+          <mxGeometry height="43" width="65" as="geometry">
+            <mxRectangle height="43" width="65" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="UvYjZKZITuKXQLTzWbtj-3" parent="UvYjZKZITuKXQLTzWbtj-1" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="match_type" vertex="1">
+          <mxGeometry height="43" width="150" x="65" as="geometry">
+            <mxRectangle height="43" width="150" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="UvYjZKZITuKXQLTzWbtj-4" parent="UvYjZKZITuKXQLTzWbtj-1" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" vertex="1">
+          <mxGeometry height="43" width="43" x="215" as="geometry">
+            <mxRectangle height="43" width="43" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="UvYjZKZITuKXQLTzWbtj-5" parent="UvYjZKZITuKXQLTzWbtj-1" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="marker / article_match" vertex="1">
           <mxGeometry height="43" width="233" x="258" as="geometry">
             <mxRectangle height="43" width="233" as="alternateBounds" />
           </mxGeometry>
@@ -908,7 +931,7 @@
             <mxRectangle height="43" width="43" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="Es3FD_FlCOEAcv7KqMRy-259" parent="Es3FD_FlCOEAcv7KqMRy-255" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="Mã phiên làm việc (UUID)" vertex="1">
+        <mxCell id="Es3FD_FlCOEAcv7KqMRy-259" parent="Es3FD_FlCOEAcv7KqMRy-255" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="Mã bí mật của phiên (UUID v4)" vertex="1">
           <mxGeometry height="43" width="233" x="257" as="geometry">
             <mxRectangle height="43" width="233" as="alternateBounds" />
           </mxGeometry>
@@ -961,11 +984,11 @@
         </mxCell>
         <UserObject label="MESSAGE" mermaidId="n:MESSAGE" mermaidBaseStyle="shape=table;startSize=43;container=1;collapsible=0;childLayout=tableLayout;fixedRows=1;rowLines=1;fontSize=16;fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;strokeWidth=1;align=center;resizeLast=1;html=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);" mermaidBaseValue="MESSAGE" id="Es3FD_FlCOEAcv7KqMRy-270">
           <mxCell parent="Es3FD_FlCOEAcv7KqMRy-1" style="shape=table;startSize=43;container=1;collapsible=0;childLayout=tableLayout;fixedRows=1;rowLines=1;fontSize=16;fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;strokeWidth=1;align=center;resizeLast=1;html=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);" vertex="1">
-            <mxGeometry height="473" width="543" x="1558.5" y="1030" as="geometry" />
+            <mxGeometry height="516" width="620" x="1520" y="910" as="geometry" />
           </mxCell>
         </UserObject>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-271" parent="Es3FD_FlCOEAcv7KqMRy-270" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=1;fillColor=light-dark(#ffffff,#1f2020);strokeColor=inherit;strokeWidth=1;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;top=0;left=0;right=0;bottom=0;" vertex="1">
-          <mxGeometry height="43" width="543" y="43" as="geometry" />
+          <mxGeometry height="43" width="620" y="43" as="geometry" />
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-272" parent="Es3FD_FlCOEAcv7KqMRy-271" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="int" vertex="1">
           <mxGeometry height="43" width="90" as="geometry">
@@ -983,12 +1006,12 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-275" parent="Es3FD_FlCOEAcv7KqMRy-271" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="" vertex="1">
-          <mxGeometry height="43" width="260" x="283" as="geometry">
-            <mxRectangle height="43" width="260" as="alternateBounds" />
+          <mxGeometry height="43" width="337" x="283" as="geometry">
+            <mxRectangle height="43" width="337" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-276" parent="Es3FD_FlCOEAcv7KqMRy-270" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=1;fillColor=light-dark(#F1F1FF,#1f2020);strokeColor=inherit;strokeWidth=1;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;top=0;left=0;right=0;bottom=0;" vertex="1">
-          <mxGeometry height="43" width="543" y="86" as="geometry" />
+          <mxGeometry height="43" width="620" y="86" as="geometry" />
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-277" parent="Es3FD_FlCOEAcv7KqMRy-276" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="int" vertex="1">
           <mxGeometry height="43" width="90" as="geometry">
@@ -1006,12 +1029,12 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-280" parent="Es3FD_FlCOEAcv7KqMRy-276" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="Thuộc phiên nào" vertex="1">
-          <mxGeometry height="43" width="260" x="283" as="geometry">
-            <mxRectangle height="43" width="260" as="alternateBounds" />
+          <mxGeometry height="43" width="337" x="283" as="geometry">
+            <mxRectangle height="43" width="337" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-281" parent="Es3FD_FlCOEAcv7KqMRy-270" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=1;fillColor=light-dark(#ffffff,#1f2020);strokeColor=inherit;strokeWidth=1;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;top=0;left=0;right=0;bottom=0;" vertex="1">
-          <mxGeometry height="43" width="543" y="129" as="geometry" />
+          <mxGeometry height="43" width="620" y="129" as="geometry" />
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-282" parent="Es3FD_FlCOEAcv7KqMRy-281" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="string" vertex="1">
           <mxGeometry height="43" width="90" as="geometry">
@@ -1029,12 +1052,12 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-285" parent="Es3FD_FlCOEAcv7KqMRy-281" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="user/assistant" vertex="1">
-          <mxGeometry height="43" width="260" x="283" as="geometry">
-            <mxRectangle height="43" width="260" as="alternateBounds" />
+          <mxGeometry height="43" width="337" x="283" as="geometry">
+            <mxRectangle height="43" width="337" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-286" parent="Es3FD_FlCOEAcv7KqMRy-270" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=1;fillColor=light-dark(#F1F1FF,#1f2020);strokeColor=inherit;strokeWidth=1;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;top=0;left=0;right=0;bottom=0;" vertex="1">
-          <mxGeometry height="43" width="543" y="172" as="geometry" />
+          <mxGeometry height="43" width="620" y="172" as="geometry" />
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-287" parent="Es3FD_FlCOEAcv7KqMRy-286" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="text" vertex="1">
           <mxGeometry height="43" width="90" as="geometry">
@@ -1052,12 +1075,12 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-290" parent="Es3FD_FlCOEAcv7KqMRy-286" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="Nội dung hỏi hoặc giải đáp" vertex="1">
-          <mxGeometry height="43" width="260" x="283" as="geometry">
-            <mxRectangle height="43" width="260" as="alternateBounds" />
+          <mxGeometry height="43" width="337" x="283" as="geometry">
+            <mxRectangle height="43" width="337" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-291" parent="Es3FD_FlCOEAcv7KqMRy-270" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=1;fillColor=light-dark(#ffffff,#1f2020);strokeColor=inherit;strokeWidth=1;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;top=0;left=0;right=0;bottom=0;" vertex="1">
-          <mxGeometry height="43" width="543" y="215" as="geometry" />
+          <mxGeometry height="43" width="620" y="215" as="geometry" />
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-292" parent="Es3FD_FlCOEAcv7KqMRy-291" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="json" vertex="1">
           <mxGeometry height="43" width="90" as="geometry">
@@ -1075,12 +1098,12 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-295" parent="Es3FD_FlCOEAcv7KqMRy-291" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="Danh sách nguồn tham khảo" vertex="1">
-          <mxGeometry height="43" width="260" x="283" as="geometry">
-            <mxRectangle height="43" width="260" as="alternateBounds" />
+          <mxGeometry height="43" width="337" x="283" as="geometry">
+            <mxRectangle height="43" width="337" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-296" parent="Es3FD_FlCOEAcv7KqMRy-270" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=1;fillColor=light-dark(#F1F1FF,#1f2020);strokeColor=inherit;strokeWidth=1;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;top=0;left=0;right=0;bottom=0;" vertex="1">
-          <mxGeometry height="43" width="543" y="258" as="geometry" />
+          <mxGeometry height="43" width="620" y="258" as="geometry" />
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-297" parent="Es3FD_FlCOEAcv7KqMRy-296" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="float" vertex="1">
           <mxGeometry height="43" width="90" as="geometry">
@@ -1098,12 +1121,12 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-300" parent="Es3FD_FlCOEAcv7KqMRy-296" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="Điểm tin cậy RAG (0.0 - 1.0)" vertex="1">
-          <mxGeometry height="43" width="260" x="283" as="geometry">
-            <mxRectangle height="43" width="260" as="alternateBounds" />
+          <mxGeometry height="43" width="337" x="283" as="geometry">
+            <mxRectangle height="43" width="337" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-301" parent="Es3FD_FlCOEAcv7KqMRy-270" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=1;fillColor=light-dark(#ffffff,#1f2020);strokeColor=inherit;strokeWidth=1;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;top=0;left=0;right=0;bottom=0;" vertex="1">
-          <mxGeometry height="43" width="543" y="301" as="geometry" />
+          <mxGeometry height="43" width="620" y="301" as="geometry" />
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-302" parent="Es3FD_FlCOEAcv7KqMRy-301" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="boolean" vertex="1">
           <mxGeometry height="43" width="90" as="geometry">
@@ -1121,12 +1144,12 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-305" parent="Es3FD_FlCOEAcv7KqMRy-301" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="Cờ: Chưa trả lời được (cho UC8)" vertex="1">
-          <mxGeometry height="43" width="260" x="283" as="geometry">
-            <mxRectangle height="43" width="260" as="alternateBounds" />
+          <mxGeometry height="43" width="337" x="283" as="geometry">
+            <mxRectangle height="43" width="337" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-306" parent="Es3FD_FlCOEAcv7KqMRy-270" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=1;fillColor=light-dark(#F1F1FF,#1f2020);strokeColor=inherit;strokeWidth=1;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;top=0;left=0;right=0;bottom=0;" vertex="1">
-          <mxGeometry height="43" width="543" y="344" as="geometry" />
+          <mxGeometry height="43" width="620" y="344" as="geometry" />
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-307" parent="Es3FD_FlCOEAcv7KqMRy-306" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="datetime" vertex="1">
           <mxGeometry height="43" width="90" as="geometry">
@@ -1144,12 +1167,12 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="Es3FD_FlCOEAcv7KqMRy-310" parent="Es3FD_FlCOEAcv7KqMRy-306" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="" vertex="1">
-          <mxGeometry height="43" width="260" x="283" as="geometry">
-            <mxRectangle height="43" width="260" as="alternateBounds" />
+          <mxGeometry height="43" width="337" x="283" as="geometry">
+            <mxRectangle height="43" width="337" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
         <mxCell id="uEv46Dbx5edgjITC4dmE-32" parent="Es3FD_FlCOEAcv7KqMRy-270" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=1;fillColor=light-dark(#F1F1FF,#1f2020);strokeColor=inherit;strokeWidth=1;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;top=0;left=0;right=0;bottom=0;" vertex="1">
-          <mxGeometry height="43" width="543" y="387" as="geometry" />
+          <mxGeometry height="43" width="620" y="387" as="geometry" />
         </mxCell>
         <mxCell id="uEv46Dbx5edgjITC4dmE-33" parent="uEv46Dbx5edgjITC4dmE-32" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="text" vertex="1">
           <mxGeometry height="43" width="90" as="geometry">
@@ -1167,12 +1190,12 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="uEv46Dbx5edgjITC4dmE-36" parent="uEv46Dbx5edgjITC4dmE-32" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="Câu hỏi đã chuẩn hóa" vertex="1">
-          <mxGeometry height="43" width="260" x="283" as="geometry">
-            <mxRectangle height="43" width="260" as="alternateBounds" />
+          <mxGeometry height="43" width="337" x="283" as="geometry">
+            <mxRectangle height="43" width="337" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
         <mxCell id="Oh-xU0fvOlTNpvV8qGxs-1" parent="Es3FD_FlCOEAcv7KqMRy-270" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=1;fillColor=light-dark(#F1F1FF,#1f2020);strokeColor=inherit;strokeWidth=1;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;top=0;left=0;right=0;bottom=0;" vertex="1">
-          <mxGeometry height="43" width="543" y="430" as="geometry" />
+          <mxGeometry height="43" width="620" y="430" as="geometry" />
         </mxCell>
         <mxCell id="Oh-xU0fvOlTNpvV8qGxs-2" parent="Oh-xU0fvOlTNpvV8qGxs-1" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="boolean" vertex="1">
           <mxGeometry height="43" width="90" as="geometry">
@@ -1190,8 +1213,31 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="Oh-xU0fvOlTNpvV8qGxs-5" parent="Oh-xU0fvOlTNpvV8qGxs-1" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" vertex="1">
-          <mxGeometry height="43" width="260" x="283" as="geometry">
-            <mxRectangle height="43" width="260" as="alternateBounds" />
+          <mxGeometry height="43" width="337" x="283" as="geometry">
+            <mxRectangle height="43" width="337" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="vvbQmIi71HYDqQn91Flu-1" parent="Es3FD_FlCOEAcv7KqMRy-270" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=1;fillColor=light-dark(#F1F1FF,#1f2020);strokeColor=inherit;strokeWidth=1;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;top=0;left=0;right=0;bottom=0;" vertex="1">
+          <mxGeometry height="43" width="620" y="473" as="geometry" />
+        </mxCell>
+        <mxCell id="vvbQmIi71HYDqQn91Flu-2" parent="vvbQmIi71HYDqQn91Flu-1" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="string" vertex="1">
+          <mxGeometry height="43" width="90" as="geometry">
+            <mxRectangle height="43" width="90" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="vvbQmIi71HYDqQn91Flu-3" parent="vvbQmIi71HYDqQn91Flu-1" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="intent" vertex="1">
+          <mxGeometry height="43" width="150" x="90" as="geometry">
+            <mxRectangle height="43" width="150" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="vvbQmIi71HYDqQn91Flu-4" parent="vvbQmIi71HYDqQn91Flu-1" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" vertex="1">
+          <mxGeometry height="43" width="43" x="240" as="geometry">
+            <mxRectangle height="43" width="43" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="vvbQmIi71HYDqQn91Flu-5" parent="vvbQmIi71HYDqQn91Flu-1" style="shape=partialRectangle;connectable=0;fillColor=none;strokeColor=light-dark(#9370DB,#cccccc);strokeWidth=1;fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;top=1;left=1;bottom=1;right=1;align=left;spacingLeft=8;overflow=hidden;fontSize=16;" value="legal / greeting / thanks / bye / about / ack" vertex="1">
+          <mxGeometry height="43" width="337" x="283" as="geometry">
+            <mxRectangle height="43" width="337" as="alternateBounds" />
           </mxGeometry>
         </mxCell>
         <UserObject label="FEEDBACK" mermaidId="n:FEEDBACK" mermaidBaseStyle="shape=table;startSize=43;container=1;collapsible=0;childLayout=tableLayout;fixedRows=1;rowLines=1;fontSize=16;fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;strokeWidth=1;align=center;resizeLast=1;html=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);" mermaidBaseValue="FEEDBACK" id="Es3FD_FlCOEAcv7KqMRy-311">

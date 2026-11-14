@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 
 import os
 from pathlib import Path
+from datetime import timedelta
 from dotenv import load_dotenv
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
@@ -39,8 +40,13 @@ if not SECRET_KEY:
             "DJANGO_SECRET_KEY environment variable is required when DEBUG=False."
         )
 
-allowed_hosts_str = os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1')
+# Support DJANGO_ALLOWED_HOSTS or ALLOWED_HOSTS with container/service defaults
+default_hosts = 'localhost,127.0.0.1,web,nginx,testserver'
+allowed_hosts_str = os.getenv('DJANGO_ALLOWED_HOSTS', os.getenv('ALLOWED_HOSTS', default_hosts))
 ALLOWED_HOSTS = [h.strip() for h in allowed_hosts_str.split(',') if h.strip()]
+for default_host in ['localhost', '127.0.0.1', 'web', 'nginx', 'testserver']:
+    if default_host not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(default_host)
 
 
 # Application definition
@@ -54,12 +60,15 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     # Third-party
     'rest_framework',
+    'rest_framework_simplejwt',
+    'corsheaders',
     # Project apps
     'core',
     'chatbot',
 ]
 
 MIDDLEWARE = [
+    'corsheaders.middleware.CorsMiddleware',   # phải đứng trước CommonMiddleware
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -71,6 +80,20 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = 'config.urls'
+
+# CORS Whitelist (mục 3.8.2): chỉ tên miền Frontend được gửi yêu cầu từ trình duyệt.
+# Khi chạy Docker, Frontend và API cùng một tên miền qua Nginx nên không cần CORS; danh sách mặc định
+# cho phép thêm Vite dev server. Triển khai thật: đặt CORS_ALLOWED_ORIGINS=https://ten-mien-cua-ban
+CORS_ALLOWED_ORIGINS = [
+    o.strip() for o in os.getenv(
+        'CORS_ALLOWED_ORIGINS',
+        'http://localhost,http://127.0.0.1,http://localhost:5173,http://127.0.0.1:5173',
+    ).split(',') if o.strip()
+]
+CORS_ALLOW_CREDENTIALS = False   # xác thực bằng header (X-Session-Token, Bearer), không dùng cookie
+from corsheaders.defaults import default_headers  # noqa: E402
+CORS_ALLOW_HEADERS = (*default_headers, 'x-session-token')
+CORS_EXPOSE_HEADERS = ['Retry-After']
 
 TEMPLATES = [
     {
@@ -131,9 +154,9 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/5.2/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = 'vi'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'Asia/Ho_Chi_Minh'
 
 USE_I18N = True
 
@@ -155,3 +178,45 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 LOGIN_REDIRECT_URL = '/admin/'
 LOGIN_URL = '/admin/login/'
 LOGOUT_REDIRECT_URL = '/admin/login/'
+
+
+# ========================================================
+# REST Framework & SimpleJWT Configuration
+# ========================================================
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': (
+        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
+    ),
+}
+
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(hours=1),  # Bảng 3.3 API 14: expires_in = 3600
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
+    'ROTATE_REFRESH_TOKENS': True,
+    'BLACKLIST_AFTER_ROTATION': False,
+    'AUTH_HEADER_TYPES': ('Bearer',),
+}
+
+
+# ========================================================
+# RAG Configuration & Confidence Threshold (BR-02)
+# ========================================================
+RAG_CONFIDENCE_THRESHOLD = float(os.getenv('RAG_CONFIDENCE_THRESHOLD', '0.20'))
+# Số ứng viên Bi-Encoder đưa vào Reranker (Top-20, mục 3.5 & 5.2.2). Trần 40 chỉ để thử nghiệm trên RAG Inspector.
+RAG_INITIAL_TOP_K = int(os.getenv('RAG_INITIAL_TOP_K', '20'))
+RAG_INITIAL_TOP_K_MAX = 40
+
+# BR-06: lịch sử trò chuyện ẩn danh được giữ tối đa 30 ngày kể từ lần hoạt động cuối, sau đó xóa vĩnh viễn
+CHAT_RETENTION_DAYS = int(os.getenv('CHAT_RETENTION_DAYS', '30'))
+
+CITATION_DISPLAY_RATIO = float(os.getenv('CITATION_DISPLAY_RATIO', '0.50'))
+CITATION_DISPLAY_MAX = int(os.getenv('CITATION_DISPLAY_MAX', '5'))
+
+
+# ========================================================
+# Gemini LLM Models & Fallback Chain (Bảng 4.1 & Hình 4.1)
+# ========================================================
+GEMINI_PRIMARY_MODEL = os.getenv('GEMINI_PRIMARY_MODEL', os.getenv('GEMINI_MODEL', 'gemini-3.5-flash-lite'))
+fallback_models_raw = os.getenv('GEMINI_FALLBACK_MODELS', 'gemini-3.8-flash,gemini-3.1-flash-lite')
+GEMINI_FALLBACK_MODELS = [m.strip() for m in fallback_models_raw.split(',') if m.strip()]

@@ -40,9 +40,11 @@ def retrieve_chunks(
     # 1. Embedding câu hỏi
     q_embedding = get_embedding(question)
 
-    # 2. Xây dựng queryset (Tự động loại bỏ các điều khoản đã bị bãi bỏ)
+    # 2. Xây dựng queryset (BR-03: Loại bỏ văn bản expired và điều khoản repealed)
     queryset = DocumentChunk.objects.filter(
         embedding__isnull=False
+    ).exclude(
+        legal_document__status__in=['expired', 'Hết hiệu lực']
     ).filter(
         ~Q(metadata__contains={'validity_status': 'repealed'})
     )
@@ -83,6 +85,8 @@ def retrieve_with_scores(
 
     queryset = DocumentChunk.objects.filter(
         embedding__isnull=False
+    ).exclude(
+        legal_document__status__in=['expired', 'Hết hiệu lực']
     ).filter(
         ~Q(metadata__contains={'validity_status': 'repealed'})
     )
@@ -113,10 +117,8 @@ def format_context_for_llm(chunks: list[DocumentChunk]) -> str:
         return "Không tìm thấy thông tin liên quan trong cơ sở dữ liệu."
 
     context_parts = []
-    primary_idx = 1
-    ref_idx = 1
 
-    for chunk in chunks:
+    for idx, chunk in enumerate(chunks, 1):
         is_ref = getattr(chunk, 'is_cross_reference', False)
         meta = chunk.metadata or {}
         validity_status = meta.get('validity_status')
@@ -124,26 +126,37 @@ def format_context_for_llm(chunks: list[DocumentChunk]) -> str:
         if validity_status == 'amended':
             amended_by = meta.get('amended_by', '')
             amended_note = f" [LƯU Ý: Điều khoản này đã được sửa đổi, bổ sung bởi {amended_by}]" if amended_by else " [LƯU Ý: Điều khoản này đã có văn bản sửa đổi, bổ sung]"
+            # Nội dung hiện hành do quản trị viên ghi: LLM phải dùng nội dung này thay cho phần tương ứng của bản gốc
+            current_text = (meta.get('note') or '').strip()
+            if current_text:
+                amended_note += f" [NỘI DUNG HIỆN HÀNH: {current_text}]"
+        # Thẩm quyền sau khi bỏ cấp huyện (core/district_authority.py)
+        district_text = (meta.get('district_note') or '').strip()
+        if district_text:
+            amended_note += f" [THẨM QUYỀN TỪ 01/7/2025: {district_text}]"
 
         # Xác định nguồn kèm trạng thái hiệu lực văn bản (nếu không phải Còn hiệu lực)
         if chunk.legal_document:
             doc_status = chunk.legal_document.status
-            status_suffix = f" — Hiệu lực: {doc_status}" if doc_status and doc_status != 'Còn hiệu lực' else ""
+            is_active = doc_status in ('active', 'Còn hiệu lực')
+            status_map = {
+                'partially_expired': 'Hết hiệu lực một phần',
+                'expired': 'Hết hiệu lực',
+                'Sắp hết hiệu lực': 'Hết hiệu lực một phần',
+            }
+            status_label = status_map.get(doc_status, doc_status)
+            status_suffix = f" — Hiệu lực: {status_label}" if not is_active and doc_status else ""
             source = f"{chunk.legal_document.document_number} — {chunk.legal_document.title}{status_suffix}"
         elif chunk.procedure:
             source = f"Thủ tục: {chunk.procedure.name}"
         else:
             source = "Nguồn không xác định"
 
-        if is_ref:
-            tag = f"[Tham chiếu #{ref_idx} - ĐIỀU ĐƯỢC DẪN CHIẾU LIÊN QUAN]"
-            ref_idx += 1
-        else:
-            tag = f"[{primary_idx}]"
-            primary_idx += 1
+        ref_prefix = "[Tham chiếu dẫn chiếu liên quan] " if is_ref else ""
+        tag = f"[{idx}] {ref_prefix}"
 
         context_parts.append(
-            f"{tag} {chunk.reference}{amended_note} ({source}):\n"
+            f"{tag}{chunk.reference}{amended_note} ({source}):\n"
             f"{chunk.content}\n"
         )
 
@@ -152,7 +165,7 @@ def format_context_for_llm(chunks: list[DocumentChunk]) -> str:
 
 def retrieve_and_rerank(
     question: str,
-    initial_top_k: int = 15,
+    initial_top_k: int = 20,
     final_top_n: int = 5,
     chunk_type: Optional[str] = None,
     category: Optional[str] = None,

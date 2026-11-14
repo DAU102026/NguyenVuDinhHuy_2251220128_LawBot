@@ -3,12 +3,16 @@ import { Send, ArrowDown } from 'lucide-react';
 import type { Message } from '../types';
 import { ChatMessageItem } from './ChatMessage';
 
+// BR-04: độ dài câu hỏi tối đa (khớp MAX_QUESTION_LENGTH ở backend chatbot/views.py)
+const MAX_QUESTION_LENGTH = 500;
+
 interface ChatPanelProps {
   messages: Message[];
   isStreaming: boolean;
   onSendMessage: (query: string) => void;
   onSelectChunk: (chunkId: number) => void;
   onSelectSuggestion: (question: string) => void;
+  sessionToken?: string;
 }
 
 const WELCOME_SUGGESTIONS = [
@@ -18,9 +22,9 @@ const WELCOME_SUGGESTIONS = [
     desc: 'Quy định theo Luật BHXH 2024 & Bộ luật Lao động 2019',
   },
   {
-    title: 'Giao thông đường bộ',
-    question: 'Mức phạt nồng độ cồn xe máy và thời hạn tước bằng lái xe?',
-    desc: 'Quy định mức xử phạt tại Nghị định 100/2019 & Nghị định 123/2021',
+    title: 'Hợp đồng lao động',
+    question: 'Thời gian thử việc tối đa và mức lương thử việc theo quy định mới?',
+    desc: 'Căn cứ các điều khoản quy định tại Bộ luật Lao động 2019',
   },
   {
     title: 'Hộ tịch & Hôn nhân',
@@ -47,6 +51,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onSendMessage,
   onSelectChunk,
   onSelectSuggestion,
+  sessionToken,
 }) => {
   const [input, setInput] = useState('');
   const [showScrollBottom, setShowScrollBottom] = useState(false);
@@ -149,6 +154,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                   key={msg.id || index}
                   message={msg}
                   onSelectChunk={onSelectChunk}
+                  sessionToken={sessionToken}
                 />
               ))}
 
@@ -191,7 +197,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
       {/* Input Area (Sticky Bottom) */}
       <div className="p-4 sm:p-5 border-t border-paper-border bg-paper/95 backdrop-blur-sm z-10">
-        <div className="max-w-3xl mx-auto space-y-2.5">
+        <div className="max-w-3xl mx-auto space-y-2">
+          {/* Privacy & Scope Banner (BR-06) */}
+          <div className="flex items-center justify-between text-[11px] text-ink-subtle px-1">
+            <span>🛡️ Vui lòng không cung cấp số CCCD, họ tên đầy đủ hoặc thông tin định danh cá nhân nhạy cảm.</span>
+            <span className="hidden sm:inline text-gold/80 font-medium">3 lĩnh vực: Hộ tịch • Đất đai • Lao động</span>
+          </div>
 
           {/* Text Input Box */}
           <form
@@ -203,7 +214,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
               rows={1}
-              placeholder="Nhập câu hỏi về luật lao động, đất đai, hôn nhân, mức phạt, hoặc thủ tục hành chính..."
+              maxLength={MAX_QUESTION_LENGTH}
+              placeholder="Nhập câu hỏi pháp lý hoặc thủ tục (Hộ tịch, Đất đai, Lao động)..."
               className="flex-1 max-h-36 min-h-[44px] py-2.5 px-3 bg-transparent text-ink placeholder:text-ink-subtle text-sm focus:outline-none resize-none leading-relaxed select-text"
             />
 
@@ -217,9 +229,15 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             </button>
           </form>
 
-          <div className="flex items-center justify-between text-xs text-ink-muted px-1">
-            <span>Đối chiếu từ CSDL Văn bản QPPL & Cổng Dịch vụ công Quốc gia</span>
+          {input.length > MAX_QUESTION_LENGTH - 100 && (
+            <div className={`text-right text-[11px] px-1 ${input.length >= MAX_QUESTION_LENGTH ? 'text-rose-500 font-medium' : 'text-ink-subtle'}`}>
+              {input.length}/{MAX_QUESTION_LENGTH} ký tự
+            </div>
+          )}
 
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between text-[11px] text-ink-muted px-1 gap-1">
+            <span>Đối chiếu từ CSDL Văn bản QPPL & Cổng Dịch vụ công Quốc gia</span>
+            <span className="text-ink-subtle">⚖️ Thông tin có giá trị tham khảo. Không thay thế tư vấn pháp lý trực tiếp của luật sư.</span>
           </div>
 
         </div>

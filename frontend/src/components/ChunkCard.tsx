@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowUp, ArrowDown, Minus, BookOpen, FileText, ChevronDown, ChevronUp, Share2, Eye } from 'lucide-react';
 import type { InspectorChunk } from '../types';
+import { cleanLegalContent } from '../utils/formatters';
 
 interface ChunkCardProps {
   chunk: InspectorChunk;
@@ -103,10 +104,10 @@ export const ChunkCard: React.FC<ChunkCardProps> = ({ chunk, isReranked = false,
       {/* Snippet / Content */}
       <div className="text-xs text-ink leading-relaxed bg-paper/80 p-3 rounded-lg border border-paper-border font-sans">
         {expanded ? (
-          <p className="whitespace-pre-wrap">{chunk.content}</p>
+          <p className="whitespace-pre-wrap">{cleanLegalContent(chunk.content)}</p>
         ) : (
           <p className="line-clamp-3">
-            {chunk.content}
+            {cleanLegalContent(chunk.content)}
           </p>
         )}
       </div>
