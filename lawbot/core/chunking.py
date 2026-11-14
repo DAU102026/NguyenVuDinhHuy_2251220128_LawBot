@@ -24,6 +24,8 @@ def normalize_vietnamese(text: str) -> str:
     text = unicodedata.normalize('NFC', text)
     text = text.replace('\ufeff', '').replace('\u200b', '')
     text = text.replace('\x00', '')  # Loại NUL
+    # Lỗi gõ trong bản gốc trên vbpl.vn ("Điêu 38." ở Luật BHXH 41/2024): sửa ở đầu dòng để Điều được tách riêng
+    text = re.sub(r'(?m)^(\s*)Điêu(\s+\d+[a-zđ]?\.)', r'\1Điều\2', text)
     # Gộp nhiều dòng trống liên tiếp
     text = re.sub(r'\n{3,}', '\n\n', text)
     return text.strip()

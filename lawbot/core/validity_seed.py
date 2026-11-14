@@ -251,7 +251,7 @@ CURATED_VALIDITY_RULES = [
     },
     {
         "doc_number": "41/2024/QH15",
-        "article_pattern": r"^Điều 37, Khoản 1\b",
+        "article_pattern": r"^Điều 37(, Khoản 1)?\b",   # Điều 37 ngắn → 1 chunk nguyên Điều
         "validity_status": "amended",
         "amended_by": "khoản 2 Điều 86 Luật Phục hồi, phá sản 142/2025/QH15 (hiệu lực 01/3/2026)",
         "note": "Điểm a khoản 1 hiện hành: Trong trường hợp người sử dụng lao động gặp khó khăn phải tạm dừng sản xuất, kinh doanh dẫn đến việc người lao động và người sử dụng lao động không có khả năng đóng bảo hiểm xã hội hoặc người sử dụng lao động được áp dụng thủ tục phục hồi theo quy định của pháp luật về phục hồi, phá sản thì được tạm dừng đóng vào quỹ hưu trí và tử tuất.",

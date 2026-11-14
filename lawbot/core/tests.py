@@ -611,3 +611,53 @@ class DistrictAuthorityTests(TestCase):
         apply_district_labels(verbose=False)
         ctx = format_context_for_llm([DocumentChunk.objects.get(pk=self.c136.pk)])
         self.assertIn('[THẨM QUYỀN TỪ 01/7/2025: Theo điểm b khoản 1 Điều 5 Nghị định 151/2025/NĐ-CP', ctx)
+
+
+# =====================================================================
+# Sửa dữ liệu nạp nhầm: thay bản ghi sai, cắt phụ lục viết thường, lỗi gõ "Điêu" trong bản gốc
+# =====================================================================
+class OfficialImportFixesTests(TestCase):
+    LONG = ' Nội dung quy định chi tiết đủ dài để không bị loại khỏi danh sách chunk của văn bản.'
+
+    def test_body_only_cuts_own_lowercase_appendix_only(self):
+        from core.management.commands.import_official_documents import body_only
+        text = ('Điều 1. A' + self.LONG + '\nPhụ lục III ban hành kèm theo Nghị định số 135/2020/NĐ-CP ngày 18/11/2020;\n'
+                'Điều 2. B' + self.LONG + '\nPhụ lục I\nCÔNG VIỆC KHAI THÁC THAN\n(Kèm theo Nghị định số 158/2025/NĐ-CP)\n'
+                'Điều 1. Mẫu quyết định giả\n')
+        body = body_only(text, '158/2025/NĐ-CP')
+        self.assertIn('Phụ lục III ban hành kèm theo Nghị định số 135/2020', body)   # câu trong thân văn bản giữ nguyên
+        self.assertIn('Điều 2. B', body)
+        self.assertNotIn('KHAI THÁC THAN', body)
+        self.assertNotIn('Mẫu quyết định giả', body)
+        self.assertEqual(body_only('Điều 1. A\nPHỤ LỤC\nMẫu', ''), 'Điều 1. A')   # quy tắc cũ vẫn giữ
+
+    def test_typo_dieu_heading_is_split_as_its_own_article(self):
+        from core.chunking import chunk_legal_document
+        refs = [c['reference'] for c in chunk_legal_document(
+            'Điều 37. Trốn đóng' + self.LONG + '\nĐiêu 38. Chậm đóng' + self.LONG + '\nĐiều 39. Khác' + self.LONG, 1)]
+        self.assertEqual(refs, ['Điều 37', 'Điều 38', 'Điều 39'])
+
+    @patch('core.embedding.get_embeddings_batch', side_effect=fake_embeddings)
+    def test_renames_reuses_wrong_record_and_replaces_chunks(self, _mock):
+        import json, os, tempfile
+        from django.core.management import call_command
+        wrong = LegalDocument.objects.create(
+            title='Nghị định hướng dẫn Luật Bảo hiểm xã hội', document_number='174/2026/NĐ-CP', document_type='Nghị định',
+            content='Điều 1. Xử phạt vi phạm về bưu chính, viễn thông' + self.LONG)
+        rebuild_document_chunks(wrong)
+        rec = [{'document_number': '158/2025/NĐ-CP', 'title': 'Nghị định số 158/2025/NĐ-CP về BHXH bắt buộc',
+                'document_type': 'Nghị định', 'status': 'Còn hiệu lực', 'source_url': 'https://vbpl.vn/van-ban/trung-uong/178757',
+                'content': 'Điều 1. Phạm vi điều chỉnh bảo hiểm xã hội bắt buộc' + self.LONG, 'renames': ['174/2026/NĐ-CP']}]
+        fd, path = tempfile.mkstemp(suffix='.json')
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(rec, f, ensure_ascii=False)
+        try:
+            call_command('import_official_documents', file=path, stdout=open(os.devnull, 'w', encoding='utf-8'))
+        finally:
+            os.remove(path)
+        self.assertFalse(LegalDocument.objects.filter(document_number='174/2026/NĐ-CP').exists())
+        doc = LegalDocument.objects.get(document_number='158/2025/NĐ-CP')
+        self.assertEqual(doc.pk, wrong.pk)
+        self.assertEqual(doc.source_url, 'https://vbpl.vn/van-ban/trung-uong/178757')
+        contents = list(DocumentChunk.objects.filter(legal_document=doc).values_list('content', flat=True))
+        self.assertTrue(contents and all('bưu chính' not in c for c in contents))
