@@ -32,6 +32,18 @@ FALLBACK_MODELS = getattr(
 
 _client: Optional[genai.Client] = None
 
+# Mỗi model chỉ được chờ tối đa GEMINI_TIMEOUT_SEC giây và không tự thử lại bên trong SDK (mặc định SDK thử lại
+# tới 5 lần, giãn cách tăng dần tới 60 giây): lỗi/quá tải thì chuyển ngay sang model dự phòng. Trước đây một câu
+# benchmark treo khoảng 8 phút khi model chính trả 503.
+GEMINI_TIMEOUT_SEC = float(os.getenv('GEMINI_TIMEOUT_SEC', '30'))
+
+
+def _http_options() -> types.HttpOptions:
+    return types.HttpOptions(
+        timeout=int(GEMINI_TIMEOUT_SEC * 1000),
+        retry_options=types.HttpRetryOptions(attempts=1),
+    )
+
 
 def get_gemini_client() -> genai.Client:
     """Khởi tạo và trả về Gemini Client (Singleton)."""
@@ -183,6 +195,7 @@ def ask_gemini(
                 "max_output_tokens": max_output_tokens,
                 "system_instruction": system_instruction,
                 "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
+                "http_options": _http_options(),
             }
             if response_mime_type:
                 config_kwargs["response_mime_type"] = response_mime_type
@@ -238,6 +251,7 @@ def ask_gemini_stream(
                 "max_output_tokens": max_output_tokens,
                 "system_instruction": system_instruction,
                 "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
+                "http_options": _http_options(),
             }
             if thinking_budget is not None and "lite" not in m.lower():
                 config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)

@@ -30,116 +30,40 @@ from core.models import LegalDocument, DocumentChunk
 
 CURATED_VALIDITY_RULES = [
     # =========================================================================
-    # 1. LĨNH VỰC HỘ TỊCH & CƯ TRÚ (Bãi bỏ sổ hộ khẩu giấy theo Luật Cư trú & NĐ 104/2022)
+    # 1. LĨNH VỰC HỘ TỊCH & CƯ TRÚ
+    # Đối chiếu toàn văn Nghị định 104/2022/NĐ-CP (vbpl.vn, 15/11/2026): với Nghị định 123/2015/NĐ-CP, nghị định
+    # này chỉ bãi bỏ một cụm từ tại khoản 1 Điều 2 (khoản 2 Điều 13). Các nhãn soạn tay trước đây ghi "Khoản 1..7
+    # Điều 11 Nghị định 104/2022" cho Điều 3, 9, 10, 12, 14, 21, 22 không có trong văn bản (Điều 11 sửa Nghị định
+    # 43/2014/NĐ-CP về đất đai) và nhãn Điều 69 Luật Hộ tịch (thực tế là trách nhiệm UBND cấp tỉnh) đã được gỡ.
+    # Các sửa đổi khác của Nghị định 123/2015 (Nghị định 07/2025/NĐ-CP) sinh tự động từ toàn văn (core/amendments.py).
     # =========================================================================
     {
         "doc_number": "123/2015/NĐ-CP",
-        "article_pattern": r"^Điều 2\b",
+        "article_pattern": r"^Điều 2(, Khoản 1)?$",
         "validity_status": "amended",
-        "amended_by": "Khoản 1 Điều 11 Nghị định 104/2022/NĐ-CP (bãi bỏ việc xuất trình giấy tờ chứng minh nơi cư trú; cơ quan giải quyết TTHC khai thác thông tin từ CSDL Quốc gia về dân cư)",
-        "description": "Bãi bỏ xuất trình sổ hộ khẩu/chứng minh nơi cư trú khi đăng ký hộ tịch",
-    },
-    {
-        "doc_number": "123/2015/NĐ-CP",
-        "article_pattern": r"^Điều 3\b",
-        "validity_status": "amended",
-        "amended_by": "Nghị định 104/2022/NĐ-CP và Nghị định 87/2020/NĐ-CP (bổ sung phương thức nộp hồ sơ đăng ký hộ tịch trực tuyến qua Cổng Dịch vụ công)",
-        "description": "Bổ sung hình thức đăng ký hộ tịch trực tuyến",
-    },
-    {
-        "doc_number": "123/2015/NĐ-CP",
-        "article_pattern": r"^Điều 9\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 11 Nghị định 104/2022/NĐ-CP (bãi bỏ quy định nộp văn bản xác nhận nơi cư trú khi đăng ký khai sinh)",
-        "description": "Bãi bỏ xác nhận nơi cư trú trong hồ sơ đăng ký khai sinh",
-    },
-    {
-        "doc_number": "123/2015/NĐ-CP",
-        "article_pattern": r"^Điều 10\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 3 Điều 11 Nghị định 104/2022/NĐ-CP (bãi bỏ xuất trình sổ hộ khẩu giấy khi đăng ký kết hôn)",
-        "description": "Bãi bỏ sổ hộ khẩu khi đăng ký kết hôn",
-    },
-    {
-        "doc_number": "123/2015/NĐ-CP",
-        "article_pattern": r"^Điều 12\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 4 Điều 11 Nghị định 104/2022/NĐ-CP (bãi bỏ xuất trình sổ hộ khẩu của người chết khi đăng ký khai tử)",
-        "description": "Bãi bỏ sổ hộ khẩu khi đăng ký khai tử",
-    },
-    {
-        "doc_number": "123/2015/NĐ-CP",
-        "article_pattern": r"^Điều 14\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 5 Điều 11 Nghị định 104/2022/NĐ-CP (bãi bỏ giấy tờ chứng minh nơi cư trú khi đăng ký nhận cha, mẹ, con)",
-        "description": "Bãi bỏ giấy tờ cư trú khi đăng ký nhận cha, mẹ, con",
-    },
-    {
-        "doc_number": "123/2015/NĐ-CP",
-        "article_pattern": r"^Điều 21\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 6 Điều 11 Nghị định 104/2022/NĐ-CP (bãi bỏ nộp sổ hộ khẩu/sổ tạm trú khi xin cấp Giấy xác nhận tình trạng hôn nhân)",
-        "description": "Bãi bỏ sổ hộ khẩu khi xin cấp giấy xác nhận tình trạng hôn nhân",
-    },
-    {
-        "doc_number": "123/2015/NĐ-CP",
-        "article_pattern": r"^Điều 22\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 7 Điều 11 Nghị định 104/2022/NĐ-CP (xác minh tình trạng hôn nhân qua Hệ thống thông tin giải quyết TTHC và CSDL Quốc gia về dân cư)",
-        "description": "Xác minh tình trạng hôn nhân điện tử",
-    },
-    {
-        "doc_number": "60/2014/QH13",
-        "article_pattern": r"^Điều 69\b",
-        "validity_status": "amended",
-        "amended_by": "Điều 38 Luật Cư trú số 68/2020/QH14 (chính thức chấm dứt sử dụng Sổ hộ khẩu giấy từ ngày 01/01/2023)",
-        "description": "Chấm dứt hiệu lực giai đoạn chuyển tiếp sổ hộ khẩu giấy",
+        "amended_by": "khoản 2 Điều 13 Nghị định 104/2022/NĐ-CP (hiệu lực 01/01/2023)",
+        "note": "Bãi bỏ cụm từ \"trong giai đoạn chuyển tiếp, người yêu cầu đăng ký hộ tịch phải xuất trình giấy tờ "
+                "chứng minh nơi cư trú\" tại khoản 1 Điều 2 Nghị định 123/2015/NĐ-CP.",
+        "description": "Bỏ yêu cầu xuất trình giấy tờ chứng minh nơi cư trú khi đăng ký hộ tịch",
     },
 
     # =========================================================================
     # 2. LĨNH VỰC LAO ĐỘNG & BẢO HIỂM
+    # Nhãn soạn tay trước đây ghi Điều 169, 91 Bộ luật Lao động "sửa đổi bởi" Nghị định 135/2020, 74/2024 (thực tế
+    # là nghị định hướng dẫn, không sửa luật), Điều 152 "sửa đổi bởi" Nghị định 70/2023 (thực tế sửa Nghị định
+    # 152/2020), Điều 2 Nghị định 70/2023 "bị bãi bỏ" (thực tế là điều bãi bỏ quy định của Nghị định 35/2022) và
+    # Điều 52 Luật Việc làm 2013 (cả luật đã hết hiệu lực): đã gỡ.
     # =========================================================================
     {
         "doc_number": "45/2019/QH14",
-        "article_pattern": r"^Điều 219\b",
+        "article_pattern": r"^Điều 219(, Khoản 1)?$",
         "validity_status": "amended",
-        "amended_by": "Luật Bảo hiểm xã hội số 41/2024/QH15 (cập nhật điều kiện hưởng lương hưu và chế độ bảo hiểm xã hội mới từ 01/07/2025)",
-        "description": "Sửa đổi điều kiện nghỉ hưu và BHXH",
-    },
-    {
-        "doc_number": "45/2019/QH14",
-        "article_pattern": r"^Điều 169\b",
-        "validity_status": "amended",
-        "amended_by": "Nghị định 135/2020/NĐ-CP (quy định chi tiết lộ trình tăng tuổi nghỉ hưu từng năm và các trường hợp nghỉ hưu trước tuổi)",
-        "description": "Lộ trình tuổi nghỉ hưu theo Nghị định 135/2020/NĐ-CP",
-    },
-    {
-        "doc_number": "45/2019/QH14",
-        "article_pattern": r"^Điều 91\b",
-        "validity_status": "amended",
-        "amended_by": "Nghị định 74/2024/NĐ-CP (quy định mức lương tối thiểu vùng mới nhất áp dụng từ ngày 01/07/2024)",
-        "description": "Mức lương tối thiểu vùng cập nhật mới nhất",
-    },
-    {
-        "doc_number": "45/2019/QH14",
-        "article_pattern": r"^Điều 152\b",
-        "validity_status": "amended",
-        "amended_by": "Nghị định 70/2023/NĐ-CP (sửa đổi, bổ sung quy định về quản lý lao động người nước ngoài làm việc tại Việt Nam)",
-        "description": "Quy định quản lý lao động nước ngoài",
-    },
-    {
-        "doc_number": "70/2023/NĐ-CP",
-        "article_pattern": r"^Điều 2\b",
-        "validity_status": "repealed",
-        "amended_by": None,
-        "description": "Điều khoản bãi bỏ các mẫu biểu và quy định cũ của Nghị định 152/2020/NĐ-CP",
-    },
-    {
-        "doc_number": "38/2013/QH13",
-        "article_pattern": r"^Điều 52\b",
-        "validity_status": "repealed",
-        "amended_by": None,
-        "description": "Quy định cũ về nộp sổ hộ khẩu khi thông báo tìm việc làm (đã bãi bỏ)",
+        "amended_by": "khoản 2 Điều 140 Luật Bảo hiểm xã hội số 41/2024/QH15 (hiệu lực 01/7/2025)",
+        "note": "Khoản 1 Điều 219 sửa đổi, bổ sung Luật Bảo hiểm xã hội số 58/2014/QH13; luật này đã hết hiệu lực từ "
+                "01/7/2025 (khoản 2 Điều 140 Luật Bảo hiểm xã hội số 41/2024/QH15), nên nội dung khoản 1 không còn áp "
+                "dụng, phải tra cứu theo Luật Bảo hiểm xã hội số 41/2024/QH15. Khoản 2 (sửa Điều 32 Bộ luật Tố tụng "
+                "dân sự) giữ nguyên.",
+        "description": "Khoản 1 Điều 219 BLLĐ sửa luật BHXH đã hết hiệu lực",
     },
 
     # =========================================================================

@@ -192,6 +192,9 @@ def parse_amendments(doc: LegalDocument) -> List[Dict]:
             parent = _refs(header.split(' tại ')[0])
             if not subs or (parent and any(k for _, k, _ in parent)):
                 refs = parent
+                if not refs and ' tại ' in header:
+                    # "2. Bãi bỏ cụm từ “…” tại khoản 1 Điều 2 …": vị trí nằm sau chữ "tại"; bỏ cụm từ không bãi bỏ khoản
+                    refs = [(a, k, False) for a, k, _ in _refs(header.rsplit(' tại ', 1)[1])]
                 if action_of(header) == 'Bổ sung' and ' vào ' in header:
                     m = re.search(r'vào (?:sau |trước )?khoản (\d+[a-zđ]?)', header)
                     refs = [(a, {m.group(1)} if m else set(), False) for a, _, _ in refs]

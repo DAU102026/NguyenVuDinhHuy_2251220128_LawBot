@@ -881,3 +881,41 @@ class AmendmentParsingTests(TestCase):
         rx = re.compile(rule['article_pattern'])
         self.assertTrue(rx.search('Điều 182, Khoản 4') and rx.search('Điều 182'))
         self.assertFalse(rx.search('Điều 182, Khoản 1'))
+
+
+class GeminiTimeoutConfigTests(SimpleTestCase):
+    """Mỗi lời gọi Gemini có timeout và không để SDK tự thử lại (lỗi thì chuyển model dự phòng ngay)."""
+    databases = []
+
+    def test_every_call_sets_timeout_and_disables_sdk_retries(self):
+        from unittest.mock import MagicMock
+        from core import llm
+        client = MagicMock()
+        client.models.generate_content.side_effect = [RuntimeError('503 UNAVAILABLE'), MagicMock(text='ok')]
+        client.models.generate_content_stream.return_value = iter([MagicMock(text='a')])
+        with patch.object(llm, 'get_gemini_client', return_value=client), \
+             patch.object(llm, 'DEFAULT_MODEL', 'm1'), patch.object(llm, 'FALLBACK_MODELS', ['m2']):
+            self.assertEqual(llm.ask_gemini('q'), 'ok')
+            self.assertEqual(list(llm.ask_gemini_stream('q')), ['a'])
+        configs = [c.kwargs['config'] for c in client.models.generate_content.call_args_list]
+        configs.append(client.models.generate_content_stream.call_args.kwargs['config'])
+        for cfg in configs:
+            self.assertEqual(cfg.http_options.timeout, int(llm.GEMINI_TIMEOUT_SEC * 1000))
+            self.assertEqual(cfg.http_options.retry_options.attempts, 1)
+        self.assertEqual([c.kwargs['model'] for c in client.models.generate_content.call_args_list], ['m1', 'm2'])
+
+class AmendmentPhraseLocationTests(TestCase):
+    def setUp(self):
+        import datetime
+        self.amend = LegalDocument.objects.create(
+            document_number='104/2022/NĐ-CP', title='NĐ sửa đổi', document_type='Nghị định', content='',
+            effective_date=datetime.date(2023, 1, 1))
+
+    def test_phrase_change_located_after_tai_is_labeled(self):
+        from core.amendments import parse_amendments
+        self.amend.content = ('Điều 1. Bãi bỏ, thay thế một số cụm từ quy định tại các nghị định\n'
+                              '1. Bãi bỏ cụm từ “phải xuất trình giấy tờ chứng minh nơi cư trú” tại khoản 1 Điều 2 '
+                              'Nghị định số 123/2015/NĐ-CP ngày 15 tháng 11 năm 2015.\n')
+        rules = parse_amendments(self.amend)
+        self.assertEqual([(r['doc_number'], r['article'], r['khoan'], r['status']) for r in rules],
+                         [('123/2015/NĐ-CP', '2', {'1'}, 'amended')])
