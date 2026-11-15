@@ -170,7 +170,7 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({ chunkId, onClose
                 <h5 className="text-xs font-semibold text-ink-muted mb-2">
                   Toàn văn điều khoản trích xuất:
                 </h5>
-                <div className="p-4 rounded-xl bg-[#0B0F17] border border-white/10 text-[#F0EDE6] text-sm leading-relaxed whitespace-pre-wrap font-sans select-text shadow-inner">
+                <div className="p-4 rounded-xl bg-[#0B0F17] border border-white/10 text-[#F0EDE6] text-sm leading-relaxed whitespace-pre-wrap text-legal font-sans select-text shadow-inner">
                   {cleanLegalContent(detail.content)}
                 </div>
               </div>

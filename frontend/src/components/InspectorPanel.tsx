@@ -285,7 +285,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onSelectChunk })
                 <FileCheck2 className="w-4 h-4" />
                 <span>Câu trả lời tư vấn pháp lý từ LLM:</span>
               </h4>
-              <p className="text-sm text-white leading-relaxed whitespace-pre-wrap bg-paper p-4 rounded-xl border border-paper-border font-sans">
+              <p className="text-sm text-white leading-relaxed whitespace-pre-wrap text-legal bg-paper p-4 rounded-xl border border-paper-border font-sans">
                 {result.ai_answer}
               </p>
             </div>

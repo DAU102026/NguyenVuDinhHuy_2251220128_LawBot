@@ -104,7 +104,7 @@ export const ChunkCard: React.FC<ChunkCardProps> = ({ chunk, isReranked = false,
       {/* Snippet / Content */}
       <div className="text-xs text-ink leading-relaxed bg-paper/80 p-3 rounded-lg border border-paper-border font-sans">
         {expanded ? (
-          <p className="whitespace-pre-wrap">{cleanLegalContent(chunk.content)}</p>
+          <p className="whitespace-pre-wrap text-legal">{cleanLegalContent(chunk.content)}</p>
         ) : (
           <p className="line-clamp-3">
             {cleanLegalContent(chunk.content)}
