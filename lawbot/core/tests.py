@@ -785,3 +785,99 @@ class DvcProcedureSyncTests(TestCase):
             os.remove(path)
         self.assertIn('TTHC-LD-006', REMOVED)
         self.assertFalse(Procedure.objects.filter(procedure_code='TTHC-LD-006').exists())
+
+
+
+# =====================================================================
+# Nhãn hiệu lực sinh từ toàn văn văn bản sửa đổi (Luật 43/2024, NĐ 07/2025, NĐ 226/2025)
+# =====================================================================
+AMEND_TEXT = (
+    'NGHỊ ĐỊNH\n'
+    'Điều 1. Sửa đổi, bổ sung một số điều của Nghị định số\n123/2015/NĐ-CP\nngày 15 tháng 11 năm 2015\n'
+    '1. Sửa đổi, bổ sung khoản 1, khoản 2 Điều 2 như sau:\n'
+    '“1. Người yêu cầu đăng ký hộ tịch xuất trình Căn cước điện tử.\n'
+    '2. Giấy tờ nộp là bản chính.”.\n'
+    '2. Sửa đổi, bổ sung Điều 3 như sau:\n'
+    'a) Sửa đổi, bổ sung khoản 1 Điều 3 như sau:\n“1. Nộp hồ sơ trực tuyến.”.\n'
+    '3. Bổ sung Mục 5 Chương 3 như sau:\n“Mục 5\nĐiều 28a. Thẩm quyền đăng ký giám sát việc giám hộ\nNội dung mới.”.\n'
+    '4. Bãi bỏ khoản 1 Điều 10 Nghị định số 123/2015/NĐ-CP ngày 15 tháng 11 năm 2015.\n'
+    'Điều 2. Sửa đổi, bổ sung khoản 1 Điều 197 của Luật Nhà ở số\n27/2023/QH15\n'
+    'Sửa đổi, bổ sung khoản 1 Điều 197 như sau:\n"1. Luật này có hiệu lực từ ngày 01 tháng 8 năm 2024.".\n'
+    'Điều 3. Thay thế, bãi bỏ một số cụm từ\n'
+    '1. Thay thế, bãi bỏ các cụm từ tại Nghị định số\n101/2024/NĐ-CP\n'
+    'a) Thay thế các cụm từ như sau:\n'
+    '- Cụm từ “cấp huyện” bằng cụm từ “cấp xã” tại khoản 4 Điều 13, khoản 3 Điều 38;\n'
+    'b) Bãi bỏ cụm từ “và công chức địa chính” tại khoản 1 Điều 2.\n'
+    'Điều 4. Hiệu lực thi hành\n1. Nghị định này có hiệu lực từ ngày 09 tháng 01 năm 2025.\n'
+    '2. Bãi bỏ Nghị định số 96/2019/NĐ-CP.\n'
+)
+
+
+class AmendmentParsingTests(TestCase):
+    def setUp(self):
+        import datetime
+        self.amend = LegalDocument.objects.create(
+            document_number='07/2025/NĐ-CP', title='NĐ sửa đổi', document_type='Nghị định', content=AMEND_TEXT,
+            effective_date=datetime.date(2025, 1, 9))
+
+    def _rules(self):
+        from core.amendments import parse_amendments
+        return {(r['doc_number'], r['article'], tuple(sorted(r['khoan'])), r['status']): r for r in parse_amendments(self.amend)}
+
+    def test_parser_targets_and_statuses(self):
+        rules = self._rules()
+        self.assertIn(('123/2015/NĐ-CP', '2', ('1', '2'), 'amended'), rules)
+        self.assertIn(('123/2015/NĐ-CP', '3', ('1',), 'amended'), rules)                 # mục con a) thuộc Điều 3
+        self.assertIn(('123/2015/NĐ-CP', '10', ('1',), 'repealed'), rules)
+        self.assertIn(('27/2023/QH15', '197', ('1',), 'amended'), rules)                  # Điều chỉ sửa một chỗ
+        self.assertIn(('101/2024/NĐ-CP', '13', ('4',), 'amended'), rules)                 # dòng thay cụm từ
+        self.assertIn(('101/2024/NĐ-CP', '38', ('3',), 'amended'), rules)
+        self.assertIn(('101/2024/NĐ-CP', '2', ('1',), 'amended'), rules)                  # bỏ cụm từ: không bãi bỏ khoản
+        self.assertFalse([k for k in rules if k[1] in ('28', '28a')])                     # Mục/Điều mới: không gắn chunk cũ
+        self.assertFalse([k for k in rules if k[0] == '27/2023/QH15' and k[1] == '2'])   # không lấy "Điều 2" của VB sửa đổi
+        self.assertFalse([k for k in rules if k[0] == '96/2019/NĐ-CP'])                  # bỏ qua Điều hiệu lực thi hành
+        r = rules[('123/2015/NĐ-CP', '2', ('1', '2'), 'amended')]
+        self.assertIn('Căn cước điện tử', r['note'])
+        self.assertEqual(r['amended_by'], 'khoản 1 Điều 1 Nghị định 07/2025/NĐ-CP (hiệu lực 09/01/2025)')
+
+    def test_quoted_headings_are_not_cut_as_articles(self):
+        from core.amendments import mark_quoted_headings
+        from core.chunking import chunk_legal_document
+        refs = {c['reference'].split(',')[0] for c in chunk_legal_document(mark_quoted_headings(AMEND_TEXT), 1)}
+        self.assertNotIn('Điều 28a', refs)
+        self.assertTrue({'Điều 1', 'Điều 2', 'Điều 3', 'Điều 4'} <= refs)
+
+    def test_apply_merges_generated_labels_and_resets_stale_ones(self):
+        from core.validity_seed import apply_validity_tags
+        ht = LegalDocument.objects.create(document_number='123/2015/NĐ-CP', title='NĐ hộ tịch', document_type='Nghị định')
+        mk = lambda ref, meta=None: DocumentChunk.objects.create(legal_document=ht, reference=ref, content='x', metadata=meta or {})
+        k1, k3 = mk('Điều 2, Khoản 1'), mk('Điều 2, Khoản 3')
+        art10 = mk('Điều 10')                                        # Điều chưa tách khoản: chỉ khoản 1 bị bãi bỏ
+        stale = mk('Điều 50', {'validity_status': 'amended', 'amended_by': 'nhãn soạn tay cũ'})
+        apply_validity_tags(verbose=False)
+        for c in (k1, k3, art10, stale):
+            c.refresh_from_db()
+        self.assertEqual(k1.metadata['validity_status'], 'amended')
+        self.assertIn('07/2025/NĐ-CP', k1.metadata['amended_by'])
+        self.assertIn('Căn cước điện tử', k1.metadata['note'])
+        self.assertNotIn('07/2025', k3.metadata.get('amended_by', ''))   # khoản 3 không bị NĐ 07/2025 sửa
+        self.assertEqual(art10.metadata['validity_status'], 'amended')   # không loại cả Điều khỏi tìm kiếm
+        self.assertIn('Bãi bỏ khoản 1 Điều 10', art10.metadata['note'])
+        self.assertNotIn('validity_status', stale.metadata)              # nhãn cũ không còn trong quy tắc bị gỡ
+
+    def test_repeal_with_annex_mention_is_still_a_repeal(self):
+        from core.amendments import parse_amendments
+        self.amend.content = ('Điều 1. Sửa đổi, bổ sung một số điều của Nghị định số 151/2025/NĐ-CP\n'
+                              '1. Thay thế, bổ sung, bãi bỏ các điểm, khoản tại Nghị định số 151/2025/NĐ-CP như sau:\n'
+                              'a) Bãi bỏ khoản 3 Điều 5, điểm o khoản 4 Điều 9; Mẫu số 11 Phụ lục II.\n')
+        st = {(r['article'], r['status']) for r in parse_amendments(self.amend)}
+        self.assertIn(('5', 'repealed'), st)
+        self.assertIn(('9', 'amended'), st)          # bãi bỏ một điểm: khoản 4 vẫn còn
+
+    def test_curated_182_rule_only_hits_clause_4(self):
+        import re
+        from core.validity_seed import CURATED_VALIDITY_RULES
+        rule = next(r for r in CURATED_VALIDITY_RULES if '146/2025' in (r['amended_by'] or ''))
+        rx = re.compile(rule['article_pattern'])
+        self.assertTrue(rx.search('Điều 182, Khoản 4') and rx.search('Điều 182'))
+        self.assertFalse(rx.search('Điều 182, Khoản 1'))

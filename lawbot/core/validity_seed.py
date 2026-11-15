@@ -143,91 +143,19 @@ CURATED_VALIDITY_RULES = [
     },
 
     # =========================================================================
-    # 3. LĨNH VỰC ĐẤT ĐAI & NHÀ Ở (Hiệu lực sớm từ 01/08/2024 theo Luật số 43/2024/QH15)
+    # 3. LĨNH VỰC ĐẤT ĐAI & NHÀ Ở
+    # Nhãn theo Luật 43/2024/QH15, NĐ 07/2025/NĐ-CP, NĐ 226/2025/NĐ-CP sinh tự động từ toàn văn (core/amendments.py),
+    # thay cho các nhãn soạn tay trước đây (ghi sai: Điều 256-259 Luật Đất đai, Điều 198 Luật Nhà ở, Điều 83 Luật KDBĐS
+    # không bị Luật 43/2024 sửa; Điều 104 NĐ 102/2024 là điều bãi bỏ nghị định khác, không bị bãi bỏ).
     # =========================================================================
     {
         "doc_number": "31/2024/QH15",
-        "article_pattern": r"^Điều 252\b",
+        "article_pattern": r"^Điều 182(, Khoản 4)?$",
         "validity_status": "amended",
-        "amended_by": "Khoản 1 Điều 1 Luật số 43/2024/QH15 (cho phép Luật Đất đai 2024 có hiệu lực sớm từ ngày 01/08/2024 thay vì 01/01/2025)",
-        "description": "Hiệu lực thi hành sớm của Luật Đất đai 2024",
-    },
-    {
-        "doc_number": "31/2024/QH15",
-        "article_pattern": r"^Điều 255\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 1 Luật số 43/2024/QH15 (hiệu lực quy định chuyển tiếp thu hồi đất áp dụng từ 01/08/2024)",
-        "description": "Chuyển tiếp thu hồi đất",
-    },
-    {
-        "doc_number": "31/2024/QH15",
-        "article_pattern": r"^Điều 256\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 1 Luật số 43/2024/QH15 (hiệu lực quy định chuyển tiếp cấp Giấy chứng nhận từ 01/08/2024)",
-        "description": "Chuyển tiếp cấp GCN quyền sử dụng đất",
-    },
-    {
-        "doc_number": "31/2024/QH15",
-        "article_pattern": r"^Điều 257\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 1 Luật số 43/2024/QH15 (cho phép bảng giá đất hiện hành tiếp tục áp dụng đến hết 31/12/2025)",
-        "description": "Chuyển tiếp bảng giá đất",
-    },
-    {
-        "doc_number": "31/2024/QH15",
-        "article_pattern": r"^Điều 258\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 1 Luật số 43/2024/QH15 (chuyển tiếp thời hạn sử dụng đất từ 01/08/2024)",
-        "description": "Chuyển tiếp thời hạn sử dụng đất",
-    },
-    {
-        "doc_number": "31/2024/QH15",
-        "article_pattern": r"^Điều 259\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 1 Luật số 43/2024/QH15 (chuyển tiếp xử lý tài sản công gắn liền với đất từ 01/08/2024)",
-        "description": "Chuyển tiếp xử lý tài sản công",
-    },
-    {
-        "doc_number": "31/2024/QH15",
-        "article_pattern": r"^Điều 260\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 1 Luật số 43/2024/QH15 (hiệu lực các văn bản quy định chi tiết từ 01/08/2024)",
-        "description": "Hiệu lực các nghị định quy định chi tiết",
-    },
-    {
-        "doc_number": "27/2023/QH15",
-        "article_pattern": r"^Điều 197\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 1 Điều 2 Luật số 43/2024/QH15 (Luật Nhà ở 2023 có hiệu lực thi hành từ ngày 01/08/2024 thay vì 01/01/2025)",
-        "description": "Hiệu lực thi hành sớm Luật Nhà ở 2023",
-    },
-    {
-        "doc_number": "27/2023/QH15",
-        "article_pattern": r"^Điều 198\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 2 Luật số 43/2024/QH15 (quy định chuyển tiếp Luật Nhà ở áp dụng từ 01/08/2024)",
-        "description": "Quy định chuyển tiếp Luật Nhà ở 2023",
-    },
-    {
-        "doc_number": "29/2023/QH15",
-        "article_pattern": r"^Điều 82\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 1 Điều 3 Luật số 43/2024/QH15 (Luật Kinh doanh bất động sản 2023 có hiệu lực thi hành từ ngày 01/08/2024)",
-        "description": "Hiệu lực thi hành sớm Luật Kinh doanh BĐS 2023",
-    },
-    {
-        "doc_number": "29/2023/QH15",
-        "article_pattern": r"^Điều 83\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 3 Luật số 43/2024/QH15 (quy định chuyển tiếp Luật Kinh doanh BĐS áp dụng từ 01/08/2024)",
-        "description": "Quy định chuyển tiếp Luật Kinh doanh BĐS 2023",
-    },
-    {
-        "doc_number": "102/2024/NĐ-CP",
-        "article_pattern": r"^Điều 104\b",
-        "validity_status": "repealed",
-        "amended_by": None,
-        "description": "Bãi bỏ các Nghị định đất đai cũ (NĐ 43/2014, NĐ 01/2017, NĐ 148/2020)",
+        "amended_by": "khoản 4 Điều 16 Luật 146/2025/QH15 (hiệu lực 01/01/2026)",
+        "note": "Điểm a khoản 4 Điều 182 Luật Đất đai đã bị bãi bỏ (khoản 4 Điều 16 Luật 146/2025/QH15); "
+                "các điểm còn lại của khoản 4 giữ nguyên.",
+        "description": "Bãi bỏ điểm a khoản 4 Điều 182 Luật Đất đai",
     },
 
     # =========================================================================
@@ -304,10 +232,19 @@ DOCUMENT_STATUS_RULES = [
 ]
 
 
-def apply_validity_tags(verbose: bool = True) -> dict:
+def apply_validity_tags(verbose: bool = True, reset: bool = True) -> dict:
     """
-    Gán metadata validity_status và amended_by cho các chunk phù hợp.
+    Gán metadata validity_status / amended_by / note cho chunk theo:
+    - CURATED_VALIDITY_RULES (soạn tay, có nguồn ghi trong từng quy tắc);
+    - quy tắc sinh từ toàn văn văn bản sửa đổi đã nạp (core.amendments.amendment_rules).
+    Chạy lại từ đầu mỗi lần (reset=True) để nhãn đã gỡ khỏi quy tắc không còn sót lại. Một chunk bị nhiều văn bản sửa
+    thì gộp nguồn và nội dung hiện hành. Ghi chú thẩm quyền cấp huyện (district_note) không bị đụng tới; sau hàm này
+    cần chạy core.district_authority.apply_district_labels() (seed_phase3 đã làm).
     """
+    from core.amendments import amendment_rules, chunk_matches
+
+    if reset:
+        reset_validity_tags(verbose=False)
     stats = {
         "rules_total": len(CURATED_VALIDITY_RULES),
         "rules_matched": 0,
@@ -315,50 +252,62 @@ def apply_validity_tags(verbose: bool = True) -> dict:
         "repealed_chunks": 0,
         "amended_chunks": 0,
     }
+    labels = {}          # chunk_id -> {"status", "by": [...], "notes": [...]}
+
+    def collect(chunk, status, amended_by, note):
+        lab = labels.setdefault(chunk.id, {"status": "amended", "by": [], "notes": [], "chunk": chunk})
+        if status == "repealed":
+            lab["status"] = "repealed"
+        if amended_by and amended_by not in lab["by"]:
+            lab["by"].append(amended_by)
+        if note and note not in lab["notes"]:
+            lab["notes"].append(note)
 
     for rule in CURATED_VALIDITY_RULES:
-        doc_num = rule["doc_number"]
         art_regex = re.compile(rule["article_pattern"], re.IGNORECASE)
-        status = rule["validity_status"]
-        amended_by = rule["amended_by"]
-        note = rule.get("note")
-
-        # Tìm các chunk của văn bản này
-        chunks = DocumentChunk.objects.filter(
-            legal_document__document_number__icontains=doc_num
-        )
-
-        matched_chunks = []
-        for c in chunks:
-            if art_regex.search(c.reference):
-                matched_chunks.append(c)
-
-        if matched_chunks:
+        matched = [c for c in DocumentChunk.objects.filter(legal_document__document_number__icontains=rule["doc_number"])
+                   if art_regex.search(c.reference)]
+        if matched:
             stats["rules_matched"] += 1
-
-        for c in matched_chunks:
-            meta = c.metadata or {}
-            meta["validity_status"] = status
-            if amended_by:
-                meta["amended_by"] = amended_by
-            elif "amended_by" in meta:
-                del meta["amended_by"]
-            # note: nội dung hiện hành của phần bị sửa đổi, được đưa vào prompt (core.retriever.format_context_for_llm)
-            if note:
-                meta["note"] = note
-
-            c.metadata = meta
-            c.save(update_fields=["metadata"])
-
-            stats["chunks_updated"] += 1
-            if status == "repealed":
-                stats["repealed_chunks"] += 1
-            else:
-                stats["amended_chunks"] += 1
-
+        for c in matched:
+            collect(c, rule["validity_status"], rule["amended_by"], rule.get("note"))
         if verbose:
-            tag_name = "BÃI BỎ [repealed]" if status == "repealed" else "SỬA ĐỔI [amended]"
-            print(f"- [{tag_name}] [{doc_num}] {rule['article_pattern']} -> Cập nhật {len(matched_chunks)} chunks ({rule['description']})")
+            tag_name = "BÃI BỎ [repealed]" if rule["validity_status"] == "repealed" else "SỬA ĐỔI [amended]"
+            print(f"- [{tag_name}] [{rule['doc_number']}] {rule['article_pattern']} -> {len(matched)} chunks ({rule['description']})")
+
+    generated = amendment_rules()
+    stats["generated_rules"] = len(generated)
+    stats["generated_matched"] = 0
+    by_doc = {}
+    for rule in generated:
+        by_doc.setdefault(rule["doc_number"], []).append(rule)
+    for doc_num, rules in by_doc.items():
+        chunks = list(DocumentChunk.objects.filter(legal_document__document_number=doc_num))
+        for rule in rules:
+            hit = False
+            for c in chunks:
+                level = chunk_matches(c.reference, rule["article"], rule["khoan"])
+                if not level:
+                    continue
+                hit = True
+                if rule["status"] == "repealed" and level == "exact":
+                    collect(c, "repealed", rule["amended_by"], "")
+                else:   # chunk chứa cả phần còn hiệu lực: giữ lại, ghi rõ phần bị sửa / bãi bỏ
+                    collect(c, "amended", rule["amended_by"], rule["note"] or rule["description"])
+            stats["generated_matched"] += hit
+
+    for lab in labels.values():
+        c = lab["chunk"]
+        meta = c.metadata or {}
+        meta["validity_status"] = lab["status"]
+        if lab["by"]:
+            meta["amended_by"] = "; ".join(lab["by"])
+        if lab["notes"] and lab["status"] != "repealed":
+            meta["note"] = " | ".join(lab["notes"])
+        c.metadata = meta
+        c.save(update_fields=["metadata"])
+        stats["chunks_updated"] += 1
+        stats["repealed_chunks" if lab["status"] == "repealed" else "amended_chunks"] += 1
 
     from django.utils import timezone
     stats["documents_updated"] = 0
@@ -368,7 +317,9 @@ def apply_validity_tags(verbose: bool = True) -> dict:
         stats["documents_updated"] += n
         if verbose:
             print(f"- [VĂN BẢN {rule['status']}] [{rule['doc_number']}] -> {n} văn bản ({rule['description']})")
-
+    if verbose:
+        print(f"Quy tắc sinh từ văn bản sửa đổi: {stats['generated_rules']} (khớp chunk: {stats['generated_matched']}) | "
+              f"chunk gắn nhãn: {stats['chunks_updated']} (bãi bỏ {stats['repealed_chunks']})")
     return stats
 
 
