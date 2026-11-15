@@ -739,7 +739,7 @@ class AdminProcedureApiTests(TestCase):
         self.assertEqual(self.client.put(f'/api/admin/procedures/{self.proc.id}/', data='{bad', content_type='application/json').status_code, 400)
         self.assertEqual(self._put({'required_docs': 'không phải danh sách'}).status_code, 400)
         self.assertEqual(self._put({'category': 'Hình sự'}).status_code, 400)
-        self.assertEqual(self._put({'fee': 'x' * 501}).status_code, 400)
+        self.assertEqual(self._put({'fee': 'x' * 20001}).status_code, 400)   # bảng phí thật trên Cổng DVC tới ~15.000 ký tự
         self.assertEqual(self._put({'fee': '1'}, pid=999999).status_code, 404)
         self.proc.refresh_from_db()
         self.assertEqual(self.proc.fee, 'Miễn phí')

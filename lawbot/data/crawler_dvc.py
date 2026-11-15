@@ -76,64 +76,143 @@ class DichVuCongCrawler:
             print(f"[!] Lỗi khi lấy chi tiết thủ tục {formality_id}: {e}")
             return None
 
+    # Đơn vị thời hạn trong API (executionMethods.processingTimeUnit, cases.processingDay.type)
+    TIME_UNITS = {
+        "WORKING_DAY": "ngày làm việc", "DAY": "ngày", "HOUR": "giờ", "WORKING_HOUR": "giờ làm việc",
+        "WEEK": "tuần", "MONTH": "tháng", "YEAR": "năm",
+    }
+    METHODS = {"DIRECT": "Trực tiếp", "ONLINE": "Trực tuyến", "POSTAL": "Dịch vụ bưu chính"}
+
+    @staticmethod
+    def _text(value):
+        """Bỏ thẻ HTML (một số trường mô tả trả về HTML) và gộp khoảng trắng thừa trong từng dòng."""
+        value = str(value or "").strip()
+        if "<" in value and ">" in value:
+            value = BeautifulSoup(value, "html.parser").get_text("\n", strip=True)
+        lines = [" ".join(line.split()) for line in value.splitlines()]
+        return "\n".join(line for line in lines if line)
+
+    def _duration(self, qty, unit):
+        """"10 ngày làm việc"; đơn vị "OTHER"/không rõ trả về rỗng (không tự điền giá trị giữ chỗ)."""
+        unit_text = self.TIME_UNITS.get(unit)
+        if not qty or not unit_text:
+            return ""
+        qty = int(qty) if float(qty).is_integer() else qty
+        return f"{qty} {unit_text}"
+
     def _parse_detail(self, raw, formality_id):
-        """Trích xuất và chuẩn hóa các trường dữ liệu quan trọng"""
+        """
+        Chuẩn hóa chi tiết TTHC theo cấu trúc API hiện tại của Cổng DVC (kiểm tra 11/2026):
+        - Thành phần hồ sơ nằm trong executionCases[].profileComponents (profileComponents gốc nay rỗng).
+        - Thời hạn: cases[].processingDay (theo từng trường hợp), dự phòng executionMethods[].processingTime.
+        - Phí, lệ phí: executionMethods[].fees (theo hình thức nộp).
+        - Cơ quan thực hiện: unitGroupsExecuting / departmentsExecuting / executingAgencies.
+          departmentPromulgateName là cơ quan CÔNG BỐ thủ tục (ví dụ Bộ Tư pháp), không phải nơi nộp hồ sơ.
+        Trường không có dữ liệu để trống, không điền "Theo quy định".
+        """
+        t = self._text
+
         # 1. Trình tự thực hiện
-        steps = []
-        for s in raw.get("executionSteps", []):
-            desc = s.get("description", "").strip()
-            name = s.get("name", "").strip()
-            if desc:
-                steps.append(f"{name}: {desc}" if name else desc)
-        steps_text = "\n\n".join(steps)
+        steps_list = []
+        for s in raw.get("executionSteps") or []:
+            desc, name = t(s.get("description")), t(s.get("name"))
+            if desc or name:
+                steps_list.append({"title": name, "description": desc or name})
+        steps_text = "\n\n".join(
+            f"{s['title']}: {s['description']}" if s["title"] and s["title"] != s["description"] else s["description"]
+            for s in steps_list)
 
-        # 2. Thành phần hồ sơ
-        components = []
-        for comp in raw.get("profileComponents", []):
-            c_name = comp.get("name", "").strip()
-            quantity = comp.get("quantity", "")
-            if c_name:
-                components.append(f"- {c_name} (Số lượng: {quantity})" if quantity else f"- {c_name}")
-        components_text = "\n".join(components)
+        # 2. Thành phần hồ sơ (theo từng trường hợp; tên nhóm như "* Giấy tờ phải nộp:" giữ làm dòng tiêu đề)
+        required_docs, doc_lines = [], []
+        groups = raw.get("executionCases") or []
+        if not groups and raw.get("profileComponents"):
+            groups = [{"name": "", "profileComponents": raw.get("profileComponents")}]
+        for g in groups:
+            if t(g.get("name")):
+                doc_lines.append(t(g.get("name")))
+            for comp in g.get("profileComponents") or []:
+                c_name = t(comp.get("name"))
+                if not c_name:
+                    continue
+                orig, copy = comp.get("originalQty") or 0, comp.get("copyQty") or 0
+                qty_text = ", ".join(f"{n} {k}" for k, n in (("bản chính", orig), ("bản sao", copy)) if n)
+                item = {"name": c_name.lstrip("-+•* ").strip() or c_name}
+                if qty_text:
+                    item["type"] = qty_text
+                required_docs.append(item)
+                line = c_name if c_name[:1] in "-*+•" else f"- {c_name}"
+                doc_lines.append(f"{line} ({qty_text})" if qty_text else line)
+        components_text = "\n".join(doc_lines)
 
-        # 3. Phí và lệ phí
-        fees = []
-        for f in raw.get("fees", []):
-            f_name = f.get("name", "").strip()
-            amount = f.get("fee", "")
-            unit = f.get("unit", "")
-            if f_name or amount:
-                fees.append(f"{f_name}: {amount} {unit}".strip())
-        fees_text = "; ".join(fees) if fees else "Miễn phí (hoặc theo quy định địa phương)"
+        # 3. Thời hạn giải quyết
+        times = []
+        cases = raw.get("cases") or []
+        for c in cases:
+            day = c.get("processingDay") or {}
+            d = self._duration(day.get("qty"), day.get("type"))
+            if d:
+                label = t(c.get("name"))
+                times.append(f"{label}: {d}" if len(cases) > 1 and label else d)
+        if not times:
+            seen = {}
+            for m in raw.get("executionMethods") or []:
+                d = self._duration(m.get("processingTime"), m.get("processingTimeUnit"))
+                text = " — ".join(x for x in (d, t(m.get("description"))) if x)
+                if text:
+                    seen.setdefault(text, []).append(self.METHODS.get(m.get("submissionMethod"), ""))
+            times = [v if len(seen) == 1 else f"{', '.join(dict.fromkeys(x for x in ms if x))}: {v}"
+                     for v, ms in seen.items()]
+        time_text = "\n".join(dict.fromkeys(times))
 
-        # 4. Căn cứ pháp lý
-        legal_basises = []
-        for lb in raw.get("legalBasisesDetails", []):
-            code = lb.get("code", "").strip()
-            lb_name = lb.get("name", "").strip()
-            if code or lb_name:
-                legal_basises.append(f"{code} - {lb_name}".strip(" -"))
-        legal_basis_text = "\n".join(legal_basises)
+        # 4. Phí, lệ phí (gộp các hình thức nộp có cùng mức)
+        fee_groups = {}
+        for m in raw.get("executionMethods") or []:
+            for f in m.get("fees") or []:
+                value, desc = f.get("value") or 0, t(f.get("description"))
+                amount = f"{int(value):,}".replace(",", ".") + " đồng" if value else ""
+                key = "; ".join(x for x in (amount, desc) if x) or "Không thu phí, lệ phí"
+                fee_groups.setdefault(key, []).append(self.METHODS.get(m.get("submissionMethod"), ""))
+        fee_text = "\n".join(
+            k if len(fee_groups) == 1 else f"{', '.join(dict.fromkeys(x for x in ms if x))}: {k}"
+            for k, ms in fee_groups.items())
 
-        # 5. Cơ quan giải quyết
-        agency = raw.get("departmentPromulgateName") or raw.get("departmentPromulgate") or ""
+        # 5. Căn cứ pháp lý
+        legal = [(t(lb.get("code")), t(lb.get("name"))) for lb in raw.get("legalBasisesDetails") or []]
+        legal = [(c, n) for c, n in legal if c or n]
+        legal_basis_text = "\n".join(f"{c} - {n}".strip(" -") for c, n in legal)
 
-        # 6. Lĩnh vực
-        cats = raw.get("categoriesDetails", [])
+        # 6. Cơ quan thực hiện và cấp thực hiện
+        agencies = [t(u.get("name")) for u in raw.get("unitGroupsExecuting") or []]
+        agencies += [t(u.get("name")) for u in raw.get("departmentsExecuting") or []]
+        agencies.append(t(raw.get("executingAgencies")))
+        agency = "; ".join(dict.fromkeys(a for a in agencies if a))
+        levels = [lv for flag, lv in (("isMinistry", "Cấp Trung ương"), ("isProvince", "Cấp Tỉnh"), ("isWard", "Cấp Xã"))
+                  if raw.get(flag)]
+
+        cats = raw.get("categoriesDetails") or []
         category = cats[0].get("name") if cats else (raw.get("category") or "Khác")
 
         return {
             "id": formality_id,
             "procedure_code": raw.get("codeNotation") or raw.get("code") or "",
-            "name": raw.get("name", "").strip(),
+            "name": t(raw.get("name")),
             "category": category,
             "agency": agency,
-            "time_limit": raw.get("timeLimit") or "Theo quy định",
-            "fee": fees_text,
+            "time_limit": time_text,
+            "fee": fee_text,
             "steps": steps_text,
+            "steps_list": steps_list,
             "required_documents": components_text,
+            "required_docs": required_docs,
             "legal_basis": legal_basis_text,
-            "requirements": raw.get("requirementsAndConditions", "").strip(),
+            "legal_basis_codes": [c for c, _ in legal if c],
+            "requirements": t(raw.get("requirementsAndConditions")),
+            "level": ", ".join(levels),
+            "results": [t(r.get("name")) for r in raw.get("resultsDetails") or [] if t(r.get("name"))],
+            "subjects": [t(s.get("name")) for s in raw.get("subjectTypesDetails") or [] if t(s.get("name"))],
+            "receiving_address": t(raw.get("dossierReceivingAddresses")),
+            "promulgated_by": t(raw.get("departmentPromulgateName")),
+            "is_local": raw.get("type") == "SPECIFIC",      # thủ tục riêng do một địa phương công bố
             "public_url": f"https://dichvucong.gov.vn/thu-tuc-hanh-chinh/{formality_id}",
             "submit_url": f"https://dichvucong.gov.vn/nop-ho-so?formalityId={formality_id}",
         }

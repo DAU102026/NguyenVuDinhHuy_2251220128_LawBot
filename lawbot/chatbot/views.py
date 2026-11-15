@@ -1184,6 +1184,8 @@ def procedure_detail_api(request, procedure_id):
             'steps': steps,
             'legal_documents': legal_bases,
             'source_url': proc.source_url,
+            'issuing_authority': proc.issuing_authority,
+            'is_local': proc.is_local,
             'updated_at': proc.updated_at.strftime('%d/%m/%Y'),
         }
     }, status=200)

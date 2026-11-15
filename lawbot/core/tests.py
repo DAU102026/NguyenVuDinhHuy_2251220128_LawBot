@@ -661,3 +661,127 @@ class OfficialImportFixesTests(TestCase):
         self.assertEqual(doc.source_url, 'https://vbpl.vn/van-ban/trung-uong/178757')
         contents = list(DocumentChunk.objects.filter(legal_document=doc).values_list('content', flat=True))
         self.assertTrue(contents and all('bưu chính' not in c for c in contents))
+
+
+
+# =====================================================================
+# Đồng bộ TTHC với Cổng Dịch vụ công (cấu trúc API 2026, thủ tục riêng của địa phương)
+# =====================================================================
+from core.models import Procedure
+
+DVC_RAW = {
+    'code': '2.000806', 'codeNotation': '2.000806', 'name': 'HƯỞNG BẢO HIỂM XÃ HỘI MỘT LẦN.',
+    'type': 'STANDARD', 'isProvince': True, 'isWard': False, 'isMinistry': False,
+    'departmentPromulgateName': 'Bộ Nội vụ',
+    'unitGroupsExecuting': [{'name': 'Bảo hiểm xã hội tỉnh'}],
+    'executionSteps': [{'name': '', 'description': 'Bước 1:\nNộp hồ sơ.\nBước 2:\nCơ quan giải quyết.'}],
+    'executionCases': [{'name': '* Giấy tờ phải nộp:', 'profileComponents': [
+        {'name': 'Sổ bảo hiểm xã hội', 'originalQty': 1, 'copyQty': 0}]}],
+    'cases': [{'name': 'x', 'processingDay': {'qty': 7, 'type': 'WORKING_DAY'}}],
+    'executionMethods': [
+        {'submissionMethod': 'DIRECT', 'processingTime': 5, 'processingTimeUnit': 'OTHER', 'fees': [{'value': 0, 'description': ''}]},
+        {'submissionMethod': 'ONLINE', 'processingTime': 5, 'processingTimeUnit': 'OTHER', 'fees': [{'value': 0, 'description': ''}]}],
+    'legalBasisesDetails': [{'code': 'Luật số 41/2024/QH15', 'name': 'Luật Bảo hiểm xã hội'}],
+    'resultsDetails': [{'name': 'Quyết định hưởng BHXH một lần'}],
+    'subjectTypesDetails': [{'name': 'Công dân Việt Nam'}],
+    'requirementsAndConditions': '<p>Đủ tuổi nghỉ hưu</p>',
+}
+
+
+def _parse_dvc(raw, fid='abc'):
+    import os, sys
+    from django.conf import settings
+    sys.path.insert(0, os.path.join(settings.BASE_DIR, 'data'))
+    from crawler_dvc import DichVuCongCrawler
+    crawler = DichVuCongCrawler.__new__(DichVuCongCrawler)   # không mở kết nối mạng
+    return crawler._parse_detail(raw, fid)
+
+
+class DvcProcedureSyncTests(TestCase):
+    def test_parser_reads_new_api_structure(self):
+        d = _parse_dvc(DVC_RAW)
+        self.assertEqual(d['time_limit'], '7 ngày làm việc')            # cases[].processingDay, không phải "Theo quy định"
+        self.assertEqual(d['agency'], 'Bảo hiểm xã hội tỉnh')            # nơi thực hiện, không phải cơ quan công bố
+        self.assertEqual(d['promulgated_by'], 'Bộ Nội vụ')
+        self.assertEqual(d['fee'], 'Không thu phí, lệ phí')
+        self.assertEqual(d['required_docs'], [{'name': 'Sổ bảo hiểm xã hội', 'type': '1 bản chính'}])
+        self.assertIn('* Giấy tờ phải nộp:', d['required_documents'])
+        self.assertEqual(d['requirements'], 'Đủ tuổi nghỉ hưu')          # bỏ thẻ HTML
+        self.assertEqual(d['level'], 'Cấp Tỉnh')
+        self.assertFalse(d['is_local'])
+
+    def test_unknown_time_unit_is_left_empty(self):
+        raw = dict(DVC_RAW, cases=[])
+        self.assertEqual(_parse_dvc(raw)['time_limit'], '')               # đơn vị "OTHER" không đoán
+
+    def test_build_fields_cleans_name_steps_and_numbers(self):
+        from core.management.commands.sync_dvc_procedures import build_fields, doc_numbers
+        fields, steps = build_fields(_parse_dvc(DVC_RAW))
+        self.assertEqual(fields['name'], 'Hưởng bảo hiểm xã hội một lần')
+        self.assertEqual([s['description'] for s in steps], ['Nộp hồ sơ.', 'Cơ quan giải quyết.'])
+        self.assertNotIn('Bước 1: Bước 1', fields['steps'])
+        self.assertIn('Kết quả thực hiện: Quyết định hưởng BHXH một lần', fields['description'])
+        self.assertEqual(doc_numbers(['Luật số 41/2024/QH15', 'Nghị định số 151/2025/ND-CP', '57/2026/ QĐ-UBND']),
+                         ['41/2024/QH15', '151/2025/NĐ-CP', '57/2026/QĐ-UBND'])
+
+    def test_local_procedure_scope_reaches_chunks_and_llm_context(self):
+        from core.chunking import chunk_procedure
+        from core.management.commands.sync_dvc_procedures import build_fields
+        from core.retriever import format_context_for_llm
+        raw = dict(DVC_RAW, type='SPECIFIC', departmentPromulgateName='UBND tỉnh Nghệ An', name='Cấp đổi Giấy chứng nhận')
+        fields, _ = build_fields(_parse_dvc(raw))
+        proc = Procedure.objects.create(category='Đất đai', **{k: v for k, v in fields.items()})
+        self.assertTrue(proc.is_local)
+        chunks = chunk_procedure(proc)
+        self.assertTrue(all('Phạm vi: thủ tục do UBND tỉnh Nghệ An công bố' in c['content'] for c in chunks))
+        c = DocumentChunk.objects.create(procedure=proc, chunk_type='procedure', content=chunks[0]['content'],
+                                         reference=chunks[0]['reference'])
+        self.assertIn('[PHẠM VI ĐỊA PHƯƠNG: do UBND tỉnh Nghệ An công bố]', format_context_for_llm([c]))
+
+    def test_long_procedure_section_is_split(self):
+        from core.chunking import chunk_procedure, PROCEDURE_SECTION_MAX
+        proc = Procedure.objects.create(name='Thủ tục thử', procedure_code='9.999999', category='Đất đai',
+                                        fee='\n'.join(f'Dòng phí số {i}: ' + 'x' * 200 for i in range(60)))
+        fee_chunks = [c for c in chunk_procedure(proc) if c['reference'].startswith('Lệ phí')]
+        self.assertGreater(len(fee_chunks), 1)
+        self.assertTrue(all(len(c['content']) <= PROCEDURE_SECTION_MAX + 200 for c in fee_chunks))
+        self.assertEqual(len({c['reference'] for c in fee_chunks}), len(fee_chunks))   # reference không trùng
+        self.assertIn('Dòng phí số 59', fee_chunks[-1]['content'])
+
+    def test_apply_replaces_fake_code_and_links_documents(self):
+        import json, os, tempfile
+        from django.core.management import call_command
+        law = LegalDocument.objects.create(title='Luật BHXH', document_number='41/2024/QH15', document_type='Luật')
+        proc = Procedure.objects.create(name='Thủ tục giải quyết bảo hiểm xã hội một lần', procedure_code='TTHC-LD-002',
+                                        category='Bảo hiểm', processing_time='Theo quy định')
+        rec = [{'match_key': 'TTHC-LD-002', 'match': 'manual', 'detail': _parse_dvc(dict(DVC_RAW, code='1.014173', codeNotation='1.014173'))}]
+        fd, path = tempfile.mkstemp(suffix='.json')
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(rec, f, ensure_ascii=False)
+        try:
+            for _ in range(2):                                          # chạy lại không tạo bản trùng
+                call_command('sync_dvc_procedures', file=path, no_embed=True, stdout=open(os.devnull, 'w', encoding='utf-8'))
+        finally:
+            os.remove(path)
+        proc.refresh_from_db()
+        self.assertEqual(proc.procedure_code, '1.014173')
+        self.assertEqual(proc.processing_time, '7 ngày làm việc')
+        self.assertEqual(proc.submission_place, 'Bảo hiểm xã hội tỉnh')
+        self.assertEqual(proc.step_items.count(), 2)
+        self.assertEqual(list(proc.procedure_documents.values_list('document_id', flat=True)), [law.id])
+        self.assertEqual(Procedure.objects.count(), 1)
+
+    def test_removed_procedure_is_deleted_and_not_reseeded(self):
+        import json, os, tempfile
+        from django.core.management import call_command
+        from core.management.commands.sync_dvc_procedures import REMOVED
+        Procedure.objects.create(name='Hòa giải tranh chấp lao động', procedure_code='TTHC-LD-006', category='Lao động')
+        fd, path = tempfile.mkstemp(suffix='.json')
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump([], f)
+        try:
+            call_command('sync_dvc_procedures', file=path, no_embed=True, stdout=open(os.devnull, 'w', encoding='utf-8'))
+        finally:
+            os.remove(path)
+        self.assertIn('TTHC-LD-006', REMOVED)
+        self.assertFalse(Procedure.objects.filter(procedure_code='TTHC-LD-006').exists())

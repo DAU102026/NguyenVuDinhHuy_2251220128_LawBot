@@ -149,6 +149,8 @@ def format_context_for_llm(chunks: list[DocumentChunk]) -> str:
             source = f"{chunk.legal_document.document_number} — {chunk.legal_document.title}{status_suffix}"
         elif chunk.procedure:
             source = f"Thủ tục: {chunk.procedure.name}"
+            if chunk.procedure.is_local and chunk.procedure.issuing_authority:
+                source += f" [PHẠM VI ĐỊA PHƯƠNG: do {chunk.procedure.issuing_authority} công bố]"
         else:
             source = "Nguồn không xác định"
 

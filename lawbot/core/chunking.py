@@ -232,6 +232,32 @@ def _is_meaningful_procedure_section(field_name: str, value) -> bool:
     return True
 
 
+PROCEDURE_SECTION_MAX = 3000   # bảng phí / hồ sơ của TTHC cấp tỉnh dài tới ~15.000 ký tự → tách thành nhiều phần
+
+
+def _split_section(text: str, limit: int) -> list[str]:
+    """Tách theo dòng thành các phần ≤ limit ký tự; dòng quá dài tách theo khoảng trắng."""
+    if len(text) <= limit:
+        return [text]
+    parts, current = [], ''
+    for line in text.splitlines():
+        while len(line) > limit:
+            cut = line[:limit].rsplit(' ', 1)[0] or line[:limit]
+            if current:
+                parts.append(current)
+                current = ''
+            parts.append(cut)
+            line = line[len(cut):].lstrip()
+        if current and len(current) + 1 + len(line) > limit:
+            parts.append(current)
+            current = line
+        else:
+            current = f'{current}\n{line}' if current else line
+    if current:
+        parts.append(current)
+    return [p.strip() for p in parts if p.strip()]
+
+
 def chunk_procedure(procedure) -> list[dict]:
     """
     Cắt thủ tục hành chính thành các chunk theo từng phần nội dung.
@@ -246,11 +272,15 @@ def chunk_procedure(procedure) -> list[dict]:
     proc_id = procedure.id
     proc_name = procedure.name
 
-    # Prefix chung để giữ ngữ cảnh
-    prefix = f"Thủ tục: {proc_name}\nLĩnh vực: {procedure.category}\n\n"
+    # Prefix chung để giữ ngữ cảnh; thủ tục riêng của địa phương ghi rõ phạm vi để không bị hiểu là áp dụng toàn quốc
+    scope = ''
+    if getattr(procedure, 'is_local', False) and getattr(procedure, 'issuing_authority', ''):
+        scope = f"Phạm vi: thủ tục do {procedure.issuing_authority} công bố, áp dụng tại địa phương này\n"
+    prefix = f"Thủ tục: {proc_name}\nLĩnh vực: {procedure.category}\n{scope}\n"
 
     # Các phần cần chunk riêng
     sections = [
+        ('description', 'Đối tượng, kết quả và điều kiện', procedure.description),
         ('steps', 'Trình tự thực hiện', procedure.steps),
         ('required_documents', 'Thành phần hồ sơ', procedure.required_documents),
         ('processing_time', 'Thời hạn giải quyết', procedure.processing_time),
@@ -263,23 +293,26 @@ def chunk_procedure(procedure) -> list[dict]:
         if not _is_meaningful_procedure_section(field_name, section_content):
             continue
 
-        content = f"{prefix}{section_title}:\n{section_content.strip()}"
-        proc_refs = extract_cross_references(content)
-        proc_related = list(dict.fromkeys(r['article'] for r in proc_refs if r.get('article')))
+        parts = _split_section(section_content.strip(), PROCEDURE_SECTION_MAX)
+        for part_no, part in enumerate(parts, 1):
+            title = section_title if len(parts) == 1 else f'{section_title} (phần {part_no}/{len(parts)})'
+            content = f"{prefix}{title}:\n{part}"
+            proc_refs = extract_cross_references(content)
+            proc_related = list(dict.fromkeys(r['article'] for r in proc_refs if r.get('article')))
 
-        chunks.append({
-            'procedure_id': proc_id,
-            'content': content,
-            'reference': section_title,
-            'metadata': {
-                'type': 'procedure_section',
-                'section': field_name,
-                'procedure_name': proc_name,
-                'category': procedure.category,
-                'cross_references': proc_refs,
-                'related_articles': proc_related,
-            }
-        })
+            chunks.append({
+                'procedure_id': proc_id,
+                'content': content,
+                'reference': title,
+                'metadata': {
+                    'type': 'procedure_section',
+                    'section': field_name,
+                    'procedure_name': proc_name,
+                    'category': procedure.category,
+                    'cross_references': proc_refs,
+                    'related_articles': proc_related,
+                }
+            })
 
     # Nếu không chunk được phần nào, dùng raw_text
     if not chunks and procedure.raw_text:

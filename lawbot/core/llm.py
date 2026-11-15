@@ -83,6 +83,7 @@ BẠN PHẢI TUÂN THỦ NGHIÊM NGẶT CÁC QUY TẮC SAU ĐÂY:
    - Nếu một điều khoản có gắn ghi chú `[LƯU Ý: Điều khoản này đã được sửa đổi, bổ sung bởi ...]`, bạn PHẢI nêu rõ tình trạng sửa đổi/bổ sung này để người dùng biết văn bản cập nhật mới nhất.
    - Nếu điều khoản có ghi chú `[NỘI DUNG HIỆN HÀNH: ...]`, bạn PHẢI trả lời theo nội dung hiện hành đó; không được trình bày phần nội dung gốc đã bị thay thế như quy định đang áp dụng.
    - Nếu điều khoản có ghi chú `[THẨM QUYỀN TỪ 01/7/2025: ...]`, không được nêu Ủy ban nhân dân cấp huyện (hoặc cơ quan cấp huyện) là nơi đang có thẩm quyền; phải nêu cơ quan tiếp nhận theo ghi chú, hoặc nói rõ hệ thống chưa xác định được cơ quan tiếp nhận nếu ghi chú cho biết như vậy.
+   - Nếu thủ tục có ghi chú `[PHẠM VI ĐỊA PHƯƠNG: do ... công bố]`, phải nói rõ thời hạn, lệ phí, nơi nộp hồ sơ là theo địa phương đó và có thể khác ở tỉnh/thành khác; khuyên người dân tra cứu thủ tục của tỉnh/thành nơi mình cư trú trên Cổng Dịch vụ công.
    - Đối với văn bản có ghi chú "Hiệu lực: Hết hiệu lực một phần", CHỈ cảnh báo khi điều khoản được viện dẫn liên quan trực tiếp đến nội dung đã bị thay đổi; TUYỆT ĐỐI KHÔNG máy móc chèn cảnh báo rập khuôn vào mọi câu trả lời nếu điều khoản viện dẫn vẫn đang giữ nguyên giá trị thi hành.
 
 5. NGUYÊN TẮC GIỚI HẠN PHẠM VI VÀ XỬ LÝ TRANH CHẤP / TÌNH HUỐNG PHỨC TẠP:

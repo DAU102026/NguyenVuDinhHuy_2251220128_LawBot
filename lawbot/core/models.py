@@ -109,13 +109,22 @@ class Procedure(models.Model):
     )
     required_documents = models.TextField('Thành phần hồ sơ (văn bản)', blank=True)
     submission_place = models.TextField('Cơ quan thực hiện', blank=True)
-    fee = models.CharField('Lệ phí', max_length=500, blank=True)
-    processing_time = models.CharField('Thời hạn giải quyết', max_length=500, blank=True)
+    # TextField: bảng phí / thời hạn của TTHC cấp tỉnh trên Cổng DVC dài tới ~15.000 ký tự
+    fee = models.TextField('Lệ phí', blank=True)
+    processing_time = models.TextField('Thời hạn giải quyết', blank=True)
     steps = models.TextField('Trình tự thực hiện (văn bản)', blank=True)
     legal_basis = models.TextField('Căn cứ pháp lý', blank=True)
     raw_text = models.TextField('Nội dung gốc (toàn bộ)', blank=True)
     source_url = models.URLField('Nguồn', blank=True)
     source_file = models.CharField('File gốc', max_length=500, blank=True)
+    issuing_authority = models.CharField(
+        'Cơ quan công bố', max_length=255, blank=True,
+        help_text='Theo Cổng DVC. Thủ tục do UBND tỉnh/thành công bố chỉ áp dụng tại địa phương đó.'
+    )
+    is_local = models.BooleanField(
+        'Thủ tục riêng của địa phương', default=False,
+        help_text='True khi Cổng DVC ghi thủ tục là loại riêng (SPECIFIC) do một tỉnh/thành công bố.'
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
