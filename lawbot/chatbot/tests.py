@@ -593,6 +593,18 @@ class SessionTokenTests(TestCase):
         fb = Feedback.objects.get(message=msg)
         self.assertEqual(fb.session_token, str(self.mine.session_id))  # chỉ lưu mã công khai
 
+    def test_feedback_only_once_per_message(self):
+        msg = ChatMessage.objects.create(session=self.mine, role='assistant', sender='bot', content='Trả lời')
+        url = f'/api/chat/messages/{msg.id}/feedback/'
+        self.assertEqual(self._post(url, {'rating': None}, self.mine.session_token).status_code, 400)
+        self.assertEqual(self._post(url, {'rating': -1, 'comment': '[Thiếu thông tin]'}, self.mine.session_token).status_code, 200)
+        again = self._post(url, {'rating': 1}, self.mine.session_token)
+        self.assertEqual(again.status_code, 409)
+        self.assertEqual(again.json()['code'], 'ALREADY_RATED')
+        msg.refresh_from_db()
+        self.assertEqual(msg.rating, -1)
+        self.assertEqual(Feedback.objects.filter(message=msg).count(), 1)
+
     def test_session_messages_use_local_time(self):
         from datetime import datetime, timezone as dt_tz
         msg = ChatMessage.objects.create(session=self.mine, role='user', sender='user', content='Hỏi')

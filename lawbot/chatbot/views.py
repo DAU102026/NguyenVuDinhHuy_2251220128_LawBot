@@ -1061,14 +1061,16 @@ def message_feedback_api(request, message_id):
     rating = data.get('rating')
     comment = data.get('comment', '')
 
-    int_rating = None
-    if rating is not None:
-        try:
-            int_rating = int(rating)
-            if int_rating not in (1, -1):
-                int_rating = None
-        except (ValueError, TypeError):
-            int_rating = None
+    try:
+        int_rating = int(rating)
+    except (ValueError, TypeError):
+        int_rating = None
+    if int_rating not in (1, -1):
+        return JsonResponse({'success': False, 'code': 'INVALID_RATING', 'error': 'Đánh giá chỉ nhận giá trị 1 (hữu ích) hoặc -1 (chưa chính xác).'}, status=400)
+
+    # Mỗi câu trả lời chỉ được đánh giá một lần, không hủy hay đổi lại
+    if msg.rating is not None:
+        return JsonResponse({'success': False, 'code': 'ALREADY_RATED', 'error': 'Câu trả lời này đã được đánh giá.', 'rating': msg.rating}, status=409)
 
     msg.rating = int_rating
     if comment is not None:
