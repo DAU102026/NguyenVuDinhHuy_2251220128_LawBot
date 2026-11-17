@@ -43,6 +43,7 @@ export function App() {
   };
   const BUSY_NOTICE = 'Hệ thống đang trả lời câu hỏi trước. Vui lòng đợi câu trả lời hoàn tất rồi thao tác tiếp.';
   const [selectedChunkId, setSelectedChunkId] = useState<number | null>(null);
+  const abortRef = useRef<{ controller: AbortController; botId: number } | null>(null);
   // Load initial sessions
   const loadSessions = useCallback(async () => {
     try {
@@ -201,11 +202,16 @@ export function App() {
       sender: 'bot',
       content: '',
       isStreaming: true,
+      stage: 'retrieve',
+      stageStartedAt: Date.now(),
+      sentAt: Date.now(),
       created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
     setMessages((prev) => [...prev, userMsg, initialBotMsg]);
     setIsStreaming(true);
+    const controller = new AbortController();
+    abortRef.current = { controller, botId: tempBotId };
 
     try {
       await streamChat(
@@ -216,6 +222,7 @@ export function App() {
           use_rewrite: true,
           use_rerank: true,
           top_k: 5,
+          signal: controller.signal,
         },
         {
           onSession: (data) => {
@@ -241,17 +248,42 @@ export function App() {
               )
             );
           },
+          onProgress: (data) => {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempBotId
+                  ? { ...m, stage: 'rerank', stageStartedAt: Date.now(), retrieverMs: data.retriever_ms }
+                  : m
+              )
+            );
+          },
           onSources: (data) => {
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === tempBotId ? { ...m, sources: data.sources } : m
+                m.id === tempBotId
+                  ? {
+                      ...m,
+                      sources: data.sources,
+                      all_sources: data.sources,
+                      stage: 'answer',
+                      stageStartedAt: Date.now(),
+                      retrieverMs: data.timing?.retriever_ms ?? m.retrieverMs,
+                      rerankerMs: data.timing?.reranker_ms,
+                    }
+                  : m
               )
             );
           },
           onToken: (token) => {
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === tempBotId ? { ...m, content: (m.content || '') + token } : m
+                m.id === tempBotId
+                  ? {
+                      ...m,
+                      content: (m.content || '') + token,
+                      firstTokenMs: m.firstTokenMs ?? (m.sentAt ? Date.now() - m.sentAt : undefined),
+                    }
+                  : m
               )
             );
           },
@@ -266,7 +298,11 @@ export function App() {
                     id: data.message_id || m.id,
                     isStreaming: false,
                     content: data.answer || m.content,
+                    // Phần chữ đã stream bị bỏ nên "Token đầu" không còn ý nghĩa
+                    firstTokenMs: undefined,
+                    doneMs: m.sentAt ? Date.now() - m.sentAt : undefined,
                     sources: [],
+                    all_sources: [],
                     used_sources: [],
                     is_unanswered: true,
                     intent: data.intent,
@@ -283,6 +319,7 @@ export function App() {
                   ...m,
                   id: data.message_id || m.id,
                   isStreaming: false,
+                  doneMs: m.sentAt ? Date.now() - m.sentAt : undefined,
                   sources: finalSources,
                   used_sources: data.used_sources,
                   is_unanswered: data.is_refused ? true : m.is_unanswered,
@@ -295,6 +332,7 @@ export function App() {
             setIsStreaming(false);
           },
           onError: (err) => {
+            if (controller.signal.aborted) return;
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === tempBotId
@@ -311,6 +349,7 @@ export function App() {
         }
       );
     } catch (err: any) {
+      if (controller.signal.aborted) return;
       console.error('Lỗi khi gọi streamChat:', err);
       // Server từ chối trước khi mở luồng (429/400): thay bong bóng đang tải bằng thông báo của server
       if (err instanceof ChatRequestError) {
@@ -323,7 +362,20 @@ export function App() {
         );
       }
       setIsStreaming(false);
+    } finally {
+      if (abortRef.current?.controller === controller) abortRef.current = null;
     }
+  };
+
+  // Nút "Dừng" (Figma Screen 2): hủy luồng, giữ phần đã nhận và đánh dấu câu trả lời bị dừng
+  const handleStop = () => {
+    const current = abortRef.current;
+    if (!current) return;
+    current.controller.abort();
+    setMessages((prev) =>
+      prev.map((m) => (m.id === current.botId ? { ...m, isStreaming: false, stopped: true } : m))
+    );
+    setIsStreaming(false);
   };
 
   return (
@@ -375,6 +427,7 @@ export function App() {
           onSelectChunk={setSelectedChunkId}
           sessionToken={tokenOf(activeSessionId)}
           onSelectSuggestion={handleSendMessage}
+          onStop={handleStop}
         />
       </main>
 

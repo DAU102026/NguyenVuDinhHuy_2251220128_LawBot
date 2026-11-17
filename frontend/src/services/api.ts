@@ -196,6 +196,8 @@ export async function runRAGAnalysis(params: {
 export interface StreamChatCallbacks {
   onSession?: (data: { session_id: string; session_token?: string; title: string; is_new: boolean }) => void;
   onRewrite?: (data: { original: string; rewritten: string | null; duration_ms: number }) => void;
+  // Đã tìm kiếm xong, đang xếp hạng lại (sự kiện SSE "progress")
+  onProgress?: (data: { stage: string; retriever_ms?: number }) => void;
   onSources?: (data: { sources: CitationSource[]; timing?: any }) => void;
   onToken?: (token: string) => void;
   onDone?: (data: {
@@ -234,6 +236,8 @@ export async function streamChat(
     top_k?: number;
     initial_k?: number;
     sessionToken?: string;
+    // Nút "Dừng": hủy request, server dừng ở lần ghi sự kiện kế tiếp
+    signal?: AbortSignal;
   },
   callbacks: StreamChatCallbacks
 ): Promise<void> {
@@ -253,6 +257,7 @@ export async function streamChat(
       top_k: params.top_k ?? 5,
       ...(params.initial_k ? { initial_k: params.initial_k } : {}),
     }),
+    signal: params.signal,
   });
 
   if (!res.ok) {
@@ -304,6 +309,9 @@ export async function streamChat(
               break;
             case 'rewrite':
               callbacks.onRewrite?.(parsed);
+              break;
+            case 'progress':
+              callbacks.onProgress?.(parsed);
               break;
             case 'sources':
               callbacks.onSources?.(parsed);

@@ -15,6 +15,15 @@ interface ChatPanelProps {
   onSelectChunk: (chunkId: number) => void;
   onSelectSuggestion: (question: string) => void;
   sessionToken?: string;
+  onStop?: () => void;
+}
+
+// Dòng phân cách ngày (Figma node 6:588): "HÔM NAY, 24 THÁNG 10, 2026"
+function dayLabel(messages: Message[]): string {
+  const first = messages.find((m) => m.created_at && !Number.isNaN(Date.parse(m.created_at)));
+  const d = first ? new Date(first.created_at as string) : new Date();
+  const text = `${d.getDate()} THÁNG ${d.getMonth() + 1}, ${d.getFullYear()}`;
+  return d.toDateString() === new Date().toDateString() ? `HÔM NAY, ${text}` : text;
 }
 
 // Màn trống theo Figma (Screen 1/2, node 1:91)
@@ -33,6 +42,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onSelectChunk,
   onSelectSuggestion,
   sessionToken,
+  onStop,
 }) => {
   const [input, setInput] = useState('');
   const [showScrollBottom, setShowScrollBottom] = useState(false);
@@ -127,7 +137,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               </div>
             </div>
           ) : (
-            <div className="space-y-5">
+            <div className="flex flex-col gap-10">
+              <div className="flex items-center justify-center gap-4 py-1" aria-hidden="true">
+                <span className="h-px w-12 bg-law-border/40" />
+                <span className="text-[10px] font-semibold uppercase leading-[14px] tracking-[0.5px] text-law-subtle">{dayLabel(messages)}</span>
+                <span className="h-px w-12 bg-law-border/40" />
+              </div>
               {messages.map((msg, index) => (
                 <ChatMessageItem key={msg.id || index} message={msg} onSelectChunk={onSelectChunk} sessionToken={sessionToken} />
               ))}
@@ -182,14 +197,25 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     {input.length}/{MAX_QUESTION_LENGTH}
                   </span>
                 )}
-                <button
-                  type="submit"
-                  disabled={!input.trim() || isStreaming}
-                  className="flex items-center justify-center gap-1.5 rounded bg-law-navy px-4 py-2 text-xs leading-[18px] text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] hover:bg-law-navy-hover disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {isStreaming ? 'Đang trả lời…' : 'Tra cứu'}
-                  <img src={iconSend} alt="" width={12.6667} height={10.6667} />
-                </button>
+                {isStreaming ? (
+                  <button
+                    type="button"
+                    onClick={onStop}
+                    className="flex items-center justify-center gap-1.5 rounded border border-red-300 bg-white px-4 py-2 text-xs font-medium leading-[18px] text-red-700 hover:bg-red-50"
+                  >
+                    <span className="size-2.5 rounded-[1px] bg-red-700" aria-hidden="true" />
+                    Dừng
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!input.trim()}
+                    className="flex items-center justify-center gap-1.5 rounded bg-law-navy px-4 py-2 text-xs leading-[18px] text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] hover:bg-law-navy-hover disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Tra cứu
+                    <img src={iconSend} alt="" width={12.6667} height={10.6667} />
+                  </button>
+                )}
               </div>
             </div>
           </form>

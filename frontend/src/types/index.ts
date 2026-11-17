@@ -23,11 +23,15 @@ export interface CitationSource {
   source_number: string;
   category: string;
   validity_status?: string;
+  validity_status_label?: string;
   document_status?: string;
+  document_status_raw?: string;
   has_validity_warning?: boolean;
   amended_by?: string;
   snippet: string;
   is_cross_reference: boolean;
+  // Số [n] gốc trong câu trả lời (server lưu kèm nguồn đã dùng, để ghép lại khi nạp lịch sử)
+  marker?: number;
 }
 
 export interface TimingBreakdown {
@@ -58,6 +62,19 @@ export interface Message {
   feedback_comment?: string;
   created_at?: string;
   isStreaming?: boolean;
+  // Tiến trình xử lý khi đang stream (Figma Screen 2): tìm kiếm -> xếp hạng lại -> soạn câu trả lời
+  stage?: 'retrieve' | 'rerank' | 'answer';
+  stageStartedAt?: number;
+  retrieverMs?: number;
+  rerankerMs?: number;
+  // Toàn bộ nguồn đã gửi cho mô hình, đúng thứ tự [n] trong câu trả lời (chỉ có ở phiên đang mở)
+  all_sources?: CitationSource[];
+  // Người dùng bấm "Dừng" khi đang trả lời
+  stopped?: boolean;
+  // Đo ở trình duyệt (đầu-cuối như người dùng thấy): lúc gửi, tới token đầu, tới khi hoàn tất
+  sentAt?: number;
+  firstTokenMs?: number;
+  doneMs?: number;
 }
 
 export interface InspectorChunk {
