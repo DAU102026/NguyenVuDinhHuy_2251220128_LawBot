@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Navbar } from './components/Navbar';
 import { ChatSidebar } from './components/ChatSidebar';
 import { ChatPanel } from './components/ChatPanel';
 import { CitationDrawer } from './components/CitationDrawer';
+import iconPanelToggle from './assets/figma/icon-panel-toggle.svg';
 import type { ChatSession, Message } from './types';
 import { fetchSessions, createNewSession, fetchSessionMessages, deleteSession, streamChat, updateSessionTitle, ChatRequestError } from './services/api';
 
@@ -169,20 +169,16 @@ export function App() {
     }
   };
 
-  // Find active session title
-  const activeSession = sessions.find((s) => s.session_id === activeSessionId);
-  const activeTitle = activeSession?.title || 'Cuộc trò chuyện mới';
-
-  // Handle renaming active session
-  const handleRenameSession = async (newTitle: string) => {
-    if (!activeSessionId || !newTitle.trim()) return;
+  // Đổi tên phiên (API 7): nhấp đúp vào tên phiên ở sidebar
+  const handleRenameSession = async (sessionId: string, newTitle: string) => {
     const trimmed = newTitle.trim();
+    if (!sessionId || !trimmed) return;
     setSessions((prev) =>
-      prev.map((s) => (s.session_id === activeSessionId ? { ...s, title: trimmed } : s))
+      prev.map((s) => (s.session_id === sessionId ? { ...s, title: trimmed } : s))
     );
     try {
-      const token = tokenOf(activeSessionId);
-      if (token) await updateSessionTitle(activeSessionId, trimmed, token);
+      const token = tokenOf(sessionId);
+      if (token) await updateSessionTitle(sessionId, trimmed, token);
     } catch (err) {
       console.error('Lỗi đổi tên phiên chat:', err);
     }
@@ -331,47 +327,18 @@ export function App() {
   };
 
   return (
-    <div className="h-full w-full overflow-hidden flex bg-paper text-ink font-sans relative">
-
+    <div className="relative flex h-full w-full overflow-hidden bg-law-bg text-law-ink font-sans">
       {notice && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-32px)] sm:max-w-md flex items-start gap-2 px-4 py-2.5 rounded-lg bg-amber-50 text-amber-900 border border-amber-300 shadow-lg text-sm"
+          className="fixed left-1/2 top-20 z-50 flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-start gap-2 rounded-lg border border-law-amber-border/40 bg-law-amber-bg px-4 py-2.5 text-sm text-law-amber-text shadow-law-card sm:max-w-md"
         >
-          <span aria-hidden="true">⚠️</span>
           <span className="flex-1">{notice}</span>
-          <button onClick={() => setNotice(null)} className="ml-2 text-amber-700 hover:text-amber-900" aria-label="Đóng thông báo">✕</button>
+          <button onClick={() => setNotice(null)} className="ml-2 text-law-amber-text hover:text-law-ink" aria-label="Đóng thông báo">✕</button>
         </div>
       )}
-      
-      {/* Background Dong Son Legal Watermark */}
-      <svg
-        className="fixed right-[-100px] top-[18%] w-[560px] h-[560px] pointer-events-none opacity-[0.035] z-0 select-none text-gold"
-        viewBox="0 0 200 200"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        aria-hidden="true"
-      >
-        <circle cx="100" cy="100" r="95" stroke="currentColor" strokeWidth="1" strokeDasharray="3 3" />
-        <circle cx="100" cy="100" r="85" stroke="currentColor" strokeWidth="1.2" />
-        <circle cx="100" cy="100" r="72" stroke="currentColor" strokeWidth="0.8" strokeDasharray="2 2" />
-        <circle cx="100" cy="100" r="60" stroke="currentColor" strokeWidth="1" />
-        <circle cx="100" cy="100" r="45" stroke="currentColor" strokeWidth="0.8" />
-        <circle cx="100" cy="100" r="28" stroke="currentColor" strokeWidth="1" />
-        <circle cx="100" cy="100" r="14" stroke="currentColor" strokeWidth="1.2" />
-        {[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((deg) => (
-          <path
-            key={deg}
-            d="M100 86 L104 100 L100 114 L96 100 Z"
-            stroke="currentColor"
-            strokeWidth="0.8"
-            transform={`rotate(${deg} 100 100)`}
-          />
-        ))}
-      </svg>
 
-      {/* Collapsible Left Sidebar (Claude / ChatGPT style) */}
       <ChatSidebar
         isOpen={isSidebarOpen}
         onToggle={() => setIsSidebarOpen((prev) => !prev)}
@@ -382,37 +349,36 @@ export function App() {
         onDeleteSession={handleDeleteSession}
         onClearAllSessions={handleClearAllSessions}
         onSelectSuggestion={handleSendMessage}
+        onRenameSession={handleRenameSession}
+        onOpenFeedback={() => showNotice('Biểu mẫu góp ý đang được làm lại theo thiết kế (giai đoạn 3).')}
       />
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative">
-        {/* Minimalist Top Action Bar */}
-        <Navbar
-          isSidebarOpen={isSidebarOpen}
-          onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
-          sessionTitle={activeTitle}
-          onRenameSession={handleRenameSession}
+      <main className="relative flex min-w-0 flex-1">
+        {/* Nút mở lại: luôn gắn sẵn để hiện dần sau khi sidebar thu xong, ẩn tức thì khi mở */}
+        <button
+          type="button"
+          onClick={() => setIsSidebarOpen(true)}
+          tabIndex={isSidebarOpen ? -1 : 0}
+          aria-hidden={isSidebarOpen}
+          className={`absolute left-4 top-4 z-10 rounded p-2 hover:bg-law-hover transition-opacity ease-out motion-reduce:transition-none ${
+            isSidebarOpen ? 'pointer-events-none opacity-0 duration-75' : 'opacity-100 duration-200 delay-200'
+          }`}
+          aria-label="Mở thanh bên"
+          title="Mở thanh bên"
+        >
+          <img src={iconPanelToggle} alt="" width={15} height={15} />
+        </button>
+        <ChatPanel
+          messages={messages}
+          isStreaming={isStreaming}
+          onSendMessage={handleSendMessage}
+          onSelectChunk={setSelectedChunkId}
+          sessionToken={tokenOf(activeSessionId)}
+          onSelectSuggestion={handleSendMessage}
         />
+      </main>
 
-        {/* Workspace Body: Pure Citizen Chat Panel */}
-        <main className="flex-1 flex overflow-hidden relative z-10">
-          <ChatPanel
-            messages={messages}
-            isStreaming={isStreaming}
-            onSendMessage={handleSendMessage}
-            onSelectChunk={setSelectedChunkId}
-            sessionToken={tokenOf(activeSessionId)}
-            onSelectSuggestion={handleSendMessage}
-          />
-        </main>
-      </div>
-
-      {/* Centered Modal Citation Popup */}
-      <CitationDrawer
-        chunkId={selectedChunkId}
-        onClose={() => setSelectedChunkId(null)}
-      />
-
+      <CitationDrawer chunkId={selectedChunkId} onClose={() => setSelectedChunkId(null)} />
     </div>
   );
 }

@@ -1,7 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, ArrowDown } from 'lucide-react';
 import type { Message } from '../types';
 import { ChatMessageItem } from './ChatMessage';
+import iconArrowRight from '../assets/figma/icon-arrow-right.svg';
+import iconScopeScale from '../assets/figma/icon-scope-scale.svg';
+import iconSend from '../assets/figma/icon-send.svg';
 
 // BR-04: độ dài câu hỏi tối đa (khớp MAX_QUESTION_LENGTH ở backend chatbot/views.py)
 const MAX_QUESTION_LENGTH = 500;
@@ -15,35 +17,14 @@ interface ChatPanelProps {
   sessionToken?: string;
 }
 
-const WELCOME_SUGGESTIONS = [
-  {
-    title: 'Lao động & Bảo hiểm',
-    question: 'Người lao động nghỉ việc cần làm gì để chốt sổ BHXH?',
-    desc: 'Quy định theo Luật BHXH 2024 & Bộ luật Lao động 2019',
-  },
-  {
-    title: 'Hợp đồng lao động',
-    question: 'Thời gian thử việc tối đa và mức lương thử việc theo quy định mới?',
-    desc: 'Căn cứ các điều khoản quy định tại Bộ luật Lao động 2019',
-  },
-  {
-    title: 'Hộ tịch & Hôn nhân',
-    question: 'Thủ tục đăng ký kết hôn có yếu tố nước ngoài cần giấy tờ gì?',
-    desc: 'Thẩm quyền và thành phần hồ sơ theo Luật Hộ tịch 2014',
-  },
-  {
-    title: 'Đất đai & Nhà ở',
-    question: 'Điều kiện cấp Giấy chứng nhận quyền sử dụng đất lần đầu?',
-    desc: 'Căn cứ các trường hợp quy định tại Luật Đất đai 2024',
-  },
+// Màn trống theo Figma (Screen 1/2, node 1:91)
+const SAMPLE_QUERIES = [
+  'Người lao động nghỉ việc thì cần làm gì để chốt sổ bảo hiểm xã hội?',
+  'Quy trình chuyển nhượng quyền sử dụng đất cho con cái năm 2025',
+  'Thủ tục đăng ký kết hôn tại UBND cấp xã cần những giấy tờ gì và thời hạn bao lâu?',
 ];
-
-const FOLLOWUP_PROMPTS = [
-  'Thời hạn giải quyết thủ tục này là bao lâu?',
-  'Cần chuẩn bị những thành phần hồ sơ nào?',
-  'Mức xử phạt vi phạm cụ thể là bao nhiêu?',
-  'Nộp hồ sơ trực tuyến tại Cổng Dịch vụ công nào?',
-];
+// "Chế độ tra cứu nhanh": chèn tên văn bản vào đầu câu hỏi để thu hẹp căn cứ
+const QUICK_SCOPES = ['Bộ luật Lao động 2019', 'Luật Đất đai 2024', 'Luật Hộ tịch 2014', 'Luật BHXH 2024'];
 
 export const ChatPanel: React.FC<ChatPanelProps> = ({
   messages,
@@ -55,25 +36,18 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 }) => {
   const [input, setInput] = useState('');
   const [showScrollBottom, setShowScrollBottom] = useState(false);
-
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // Auto scroll to bottom during streaming or new messages
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isStreaming]);
 
-  // Check if user is scrolled up away from bottom
   const handleScroll = () => {
     if (!scrollContainerRef.current) return;
     const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef.current;
-    const isNearBottom = scrollHeight - scrollTop - clientHeight < 150;
-    setShowScrollBottom(!isNearBottom);
-  };
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    setShowScrollBottom(scrollHeight - scrollTop - clientHeight >= 150);
   };
 
   const handleSubmit = (e?: React.FormEvent) => {
@@ -90,159 +64,140 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     }
   };
 
+  const applyQuickScope = (scope: string) => {
+    setInput((prev) => `Theo ${scope}, ${prev.replace(/^Theo [^,]+, /, '')}`);
+    inputRef.current?.focus();
+  };
+
+  const isEmpty = messages.length === 0;
+
   return (
-    <div className="flex-1 flex flex-col h-full bg-paper relative overflow-hidden">
+    <div className="relative flex h-full min-w-0 flex-1 flex-col bg-law-bg">
+      <div ref={scrollContainerRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[720px] px-4 pb-4 pt-8 sm:px-0">
+          {isEmpty ? (
+            <div className="pb-4">
+              <span className="inline-block rounded-sm bg-law-chip px-2 py-0.5 text-[10px] font-medium leading-[14px] tracking-[0.25px] text-law-amber">
+                Trợ lý Cố vấn Pháp luật
+              </span>
+              <h1 className="mt-3 font-serif text-2xl font-medium leading-[34px] tracking-[-0.6px] text-law-ink">
+                Bạn cần tra cứu quy định nào?
+              </h1>
+              <p className="mt-3 text-sm leading-[22.75px] text-law-muted">
+                LawBot AI trả lời kèm Điều, Khoản trích từ 29 văn bản pháp luật đã nạp (Hộ tịch, Đất đai, Lao động).
+                <br />
+                Thông tin tham khảo, không thay thế tư vấn pháp lý.
+              </p>
 
-      {/* Main Full-Width Scrollable Container (scrollbar pinned to the far right edge of the window) */}
-      <div
-        ref={scrollContainerRef}
-        onScroll={handleScroll}
-        className="flex-1 overflow-y-auto w-full relative"
-      >
-        {/* Centered Editorial Reading Width Container */}
-        <div className="max-w-3xl mx-auto px-4 sm:px-8 py-6 space-y-5">
-          {messages.length === 0 ? (
-
-            /* Hero Welcome Screen */
-            <div className="py-6 sm:py-10 max-w-2xl text-left space-y-6">
-              <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-paper-subtle text-ink-muted text-xs border border-paper-border">
-                  <span className="w-1.5 h-1.5 rounded-full bg-navy" />
-                  <span>Cơ sở dữ liệu Văn bản quy phạm pháp luật & TTHC Quốc gia</span>
-                </div>
-                <h1 className="font-sans font-bold text-2xl sm:text-3xl text-ink tracking-tight pt-1">
-                  Trợ lý Tư vấn Pháp luật
-                </h1>
-                <p className="text-sm text-ink-muted leading-relaxed max-w-xl">
-                  Hỗ trợ tra cứu quy định pháp luật và thủ tục hành chính công tại Việt Nam. Mọi câu trả lời được đối chiếu và trích dẫn theo Điều, Khoản văn bản gốc.
-                </p>
+              <div className="mt-10">
+                <h2 className="pb-2 text-xs font-medium leading-4 tracking-[0.6px] text-law-subtle">Gợi ý truy vấn mẫu</h2>
+                <ul>
+                  {SAMPLE_QUERIES.map((q) => (
+                    <li key={q}>
+                      <button
+                        type="button"
+                        onClick={() => onSelectSuggestion(q)}
+                        className="group flex w-full max-w-[626px] items-center justify-between gap-4 py-3.5 text-left shadow-[inset_0_-1px_0_rgba(18,28,38,0.06)]"
+                      >
+                        <span className="flex items-center gap-3 pr-4">
+                          <span className="size-1.5 shrink-0 rounded-xl bg-law-subtle" aria-hidden="true" />
+                          <span className="text-sm leading-[22px] text-law-ink group-hover:text-law-navy">{q}</span>
+                        </span>
+                        <img src={iconArrowRight} alt="" width={12} height={12} className="shrink-0 transition-transform group-hover:translate-x-0.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               </div>
 
-              {/* Welcome suggestions */}
-              <div className="space-y-2.5 pt-2">
-                <span className="text-xs font-semibold text-ink-muted block">
-                  Tình huống pháp lý điển hình:
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {WELCOME_SUGGESTIONS.map((item, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => onSelectSuggestion(item.question)}
-                      className="p-3.5 rounded-xl bg-paper-pure hover:bg-paper-pure/80 text-left transition-all border border-paper-border hover:border-gold/40 shadow-subtle group"
-                    >
-                      <div className="text-xs font-semibold text-gold mb-1">
-                        {item.title}
-                      </div>
-                      <div className="text-xs sm:text-[13px] font-medium text-ink group-hover:text-white transition-colors line-clamp-2">
-                        "{item.question}"
-                      </div>
-                      <div className="text-xs text-ink-muted mt-1.5 truncate">
-                        {item.desc}
-                      </div>
-                    </button>
-                  ))}
-                </div>
+              <div className="mt-8 flex flex-wrap items-center gap-2">
+                <span className="text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-subtle">Chế độ tra cứu nhanh:</span>
+                {QUICK_SCOPES.map((scope) => (
+                  <button
+                    key={scope}
+                    type="button"
+                    onClick={() => applyQuickScope(scope)}
+                    className="flex items-center gap-1 rounded-sm bg-law-chip px-2.5 py-1 hover:bg-law-hover transition-colors"
+                    title={`Chèn "Theo ${scope}" vào câu hỏi`}
+                  >
+                    <span className="size-1 rounded-xl bg-law-amber" aria-hidden="true" />
+                    <span className="text-xs font-medium leading-4 tracking-[0.24px] text-law-muted">{scope}</span>
+                  </button>
+                ))}
               </div>
             </div>
-
           ) : (
-
-            /* Messages List - Clean, Seamless Natural Flow */
-            <>
+            <div className="space-y-5">
               {messages.map((msg, index) => (
-                <ChatMessageItem
-                  key={msg.id || index}
-                  message={msg}
-                  onSelectChunk={onSelectChunk}
-                  sessionToken={sessionToken}
-                />
+                <ChatMessageItem key={msg.id || index} message={msg} onSelectChunk={onSelectChunk} sessionToken={sessionToken} />
               ))}
-
-              {/* Follow-up suggestions */}
-              {!isStreaming && messages.length > 0 && messages[messages.length - 1].sender === 'bot' && (
-                <div className="pt-2 pb-1 space-y-2 text-left">
-                  <span className="text-xs font-semibold text-ink-muted block">
-                    Câu hỏi tiếp theo có thể bạn quan tâm:
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    {FOLLOWUP_PROMPTS.map((p, i) => (
-                      <button
-                        key={i}
-                        onClick={() => onSendMessage(p)}
-                        className="px-3 py-1.5 rounded-lg bg-paper-pure hover:bg-paper-pure/80 border border-paper-border text-xs text-ink-muted hover:text-white transition"
-                      >
-                        {p}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               <div ref={messagesEndRef} />
-            </>
+            </div>
           )}
         </div>
       </div>
 
-      {/* Floating Scroll to Bottom Button */}
-      {showScrollBottom && (
+      {showScrollBottom && !isEmpty && (
         <button
-          onClick={scrollToBottom}
-          className="absolute right-6 bottom-32 z-20 p-2.5 rounded-full bg-paper-pure/90 hover:bg-paper-pure text-white border border-paper-border shadow-lift backdrop-blur-md transition-all hover:scale-105 active:scale-95"
+          type="button"
+          onClick={() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })}
+          className="absolute bottom-40 right-6 z-20 rounded-full bg-white p-2.5 text-law-navy shadow-law-card hover:bg-law-surface"
+          aria-label="Cuộn xuống tin nhắn mới nhất"
           title="Cuộn xuống tin nhắn mới nhất"
         >
-          <ArrowDown className="w-4 h-4 text-gold" />
+          ↓
         </button>
       )}
 
-      {/* Input Area (Sticky Bottom) */}
-      <div className="p-4 sm:p-5 border-t border-paper-border bg-paper/95 backdrop-blur-sm z-10">
-        <div className="max-w-3xl mx-auto space-y-2">
-          {/* Privacy & Scope Banner (BR-06) */}
-          <div className="flex items-center justify-between text-[11px] text-ink-subtle px-1">
-            <span>🛡️ Vui lòng không cung cấp số CCCD, họ tên đầy đủ hoặc thông tin định danh cá nhân nhạy cảm.</span>
-            <span className="hidden sm:inline text-gold/80 font-medium">3 lĩnh vực: Hộ tịch • Đất đai • Lao động</span>
-          </div>
-
-          {/* Text Input Box */}
+      {/* Ô nhập câu hỏi theo Figma (node 1:147) */}
+      <div className="px-4 sm:px-0">
+        <div className="mx-auto w-full max-w-[720px] pb-3 pt-4">
           <form
             onSubmit={handleSubmit}
-            className="relative flex items-end gap-2 bg-paper-pure rounded-xl border border-paper-border focus-within:border-navy focus-within:ring-1 focus-within:ring-navy/40 transition shadow-subtle p-1.5"
+            className="flex flex-col gap-2.5 rounded-lg bg-white p-3 drop-shadow-[0_2px_6px_rgba(18,28,38,0.04)] focus-within:ring-1 focus-within:ring-law-blue/40"
           >
+            <label htmlFor="chat-input" className="sr-only">Câu hỏi pháp lý</label>
             <textarea
+              id="chat-input"
+              ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              rows={1}
+              rows={3}
               maxLength={MAX_QUESTION_LENGTH}
-              placeholder="Nhập câu hỏi pháp lý hoặc thủ tục (Hộ tịch, Đất đai, Lao động)..."
-              className="flex-1 max-h-36 min-h-[44px] py-2.5 px-3 bg-transparent text-ink placeholder:text-ink-subtle text-sm focus:outline-none resize-none leading-relaxed select-text"
+              placeholder="Nhập câu hỏi pháp lý hoặc tình huống thực tế của bạn..."
+              className="max-h-40 min-h-[68px] w-full resize-none bg-transparent text-sm leading-[22.75px] text-law-ink placeholder:text-law-subtle/70 focus:outline-none"
             />
-
-            <button
-              type="submit"
-              disabled={!input.trim() || isStreaming}
-              className="p-3.5 rounded-lg bg-navy hover:bg-navy-hover text-white transition shadow-subtle disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
-              title="Gửi câu hỏi"
-            >
-              <Send className="w-4 h-4 text-white" />
-            </button>
-          </form>
-
-          {input.length > MAX_QUESTION_LENGTH - 100 && (
-            <div className={`text-right text-[11px] px-1 ${input.length >= MAX_QUESTION_LENGTH ? 'text-rose-500 font-medium' : 'text-ink-subtle'}`}>
-              {input.length}/{MAX_QUESTION_LENGTH} ký tự
+            <div className="flex items-center justify-between pt-2 shadow-[inset_0_1px_0_rgba(18,28,38,0.04)]">
+              <span
+                className="flex items-center gap-1 rounded-sm px-2.5 py-1 text-xs font-medium leading-4 tracking-[0.24px] text-law-muted"
+                title="Hệ thống tra cứu trên toàn bộ 29 văn bản và 50 thủ tục đã nạp"
+              >
+                <img src={iconScopeScale} alt="" width={13.3333} height={12.6667} />
+                Toàn bộ hệ thống văn bản
+              </span>
+              <div className="flex items-center gap-3">
+                {input.length > MAX_QUESTION_LENGTH - 100 && (
+                  <span className={`text-[11px] ${input.length >= MAX_QUESTION_LENGTH ? 'font-medium text-red-700' : 'text-law-subtle'}`}>
+                    {input.length}/{MAX_QUESTION_LENGTH}
+                  </span>
+                )}
+                <button
+                  type="submit"
+                  disabled={!input.trim() || isStreaming}
+                  className="flex items-center justify-center gap-1.5 rounded bg-law-navy px-4 py-2 text-xs leading-[18px] text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] hover:bg-law-navy-hover disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {isStreaming ? 'Đang trả lời…' : 'Tra cứu'}
+                  <img src={iconSend} alt="" width={12.6667} height={10.6667} />
+                </button>
+              </div>
             </div>
-          )}
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between text-[11px] text-ink-muted px-1 gap-1">
-            <span>Đối chiếu từ CSDL Văn bản QPPL & Cổng Dịch vụ công Quốc gia</span>
-            <span className="text-ink-subtle">⚖️ Thông tin có giá trị tham khảo. Không thay thế tư vấn pháp lý trực tiếp của luật sư.</span>
-          </div>
-
+          </form>
+          <p className="mt-2 text-center text-xs leading-[16.5px] text-law-subtle/80">
+            Thông tin tham khảo, không thay thế tư vấn pháp lý.
+          </p>
         </div>
       </div>
-
     </div>
   );
 };
