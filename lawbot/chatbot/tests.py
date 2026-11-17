@@ -593,6 +593,16 @@ class SessionTokenTests(TestCase):
         fb = Feedback.objects.get(message=msg)
         self.assertEqual(fb.session_token, str(self.mine.session_id))  # chỉ lưu mã công khai
 
+    def test_session_messages_use_local_time(self):
+        from datetime import datetime, timezone as dt_tz
+        msg = ChatMessage.objects.create(session=self.mine, role='user', sender='user', content='Hỏi')
+        # 17:30 UTC ngày 17/11 = 00:30 ngày 18/11 giờ Việt Nam
+        ChatMessage.objects.filter(pk=msg.pk).update(created_at=datetime(2026, 11, 17, 17, 30, tzinfo=dt_tz.utc))
+        r = self.client.get(f'/api/chat/sessions/{self.mine.session_id}/', HTTP_X_SESSION_TOKEN=self.mine.session_token)
+        self.assertEqual(r.status_code, 200)
+        times = [m['created_at'] for m in r.json()['messages']]
+        self.assertIn('00:30 18/11/2026', times)
+
     # API 13
     def test_general_feedback_never_stores_secret_token(self):
         self._post('/api/feedback/', {'content': 'Góp ý thử nghiệm'}, self.mine.session_token)

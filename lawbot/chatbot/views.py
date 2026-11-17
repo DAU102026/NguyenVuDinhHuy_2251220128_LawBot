@@ -858,7 +858,7 @@ def sessions_list_api(request):
         'session_token': s.session_token,
         'title': s.title,
         'message_count': s.msg_count,
-        'created_at': s.created_at.strftime('%H:%M %d/%m/%Y'),
+        'created_at': timezone.localtime(s.created_at).strftime('%H:%M %d/%m/%Y'),
         'updated_at': s.updated_at.strftime('%H:%M %d/%m/%Y'),
     } for s in queryset]
     return JsonResponse({'success': True, 'sessions': data}, status=200)
@@ -887,7 +887,7 @@ def create_session_api(request):
         'session_id': str(session.session_id),
         'session_token': session.session_token,
         'title': session.title,
-        'created_at': session.created_at.strftime('%H:%M %d/%m/%Y'),
+        'created_at': timezone.localtime(session.created_at).strftime('%H:%M %d/%m/%Y'),
     }, status=201)
 
 
@@ -918,7 +918,7 @@ def session_detail_api(request, session_id):
                     'session': {
                         'session_id': str(session.session_id),
                         'title': session.title,
-                        'created_at': session.created_at.strftime('%H:%M %d/%m/%Y'),
+                        'created_at': timezone.localtime(session.created_at).strftime('%H:%M %d/%m/%Y'),
                     }
                 }, status=200)
         except Exception as e:
@@ -940,7 +940,7 @@ def session_detail_api(request, session_id):
         'timing': m.timing or {},
         'rating': m.rating,
         'feedback_comment': m.feedback_comment,
-        'created_at': m.created_at.strftime('%H:%M %d/%m/%Y'),
+        'created_at': timezone.localtime(m.created_at).strftime('%H:%M %d/%m/%Y'),
     } for m in messages]
 
     return JsonResponse({
@@ -948,7 +948,7 @@ def session_detail_api(request, session_id):
         'session': {
             'session_id': str(session.session_id),
             'title': session.title,
-            'created_at': session.created_at.strftime('%H:%M %d/%m/%Y'),
+            'created_at': timezone.localtime(session.created_at).strftime('%H:%M %d/%m/%Y'),
         },
         'messages': msg_data,
     }, status=200)
