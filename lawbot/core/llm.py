@@ -279,10 +279,20 @@ def ask_gemini_stream(
     raise GeminiUnavailableError("Tất cả các model Gemini đều không phản hồi")
 
 
-REWRITE_AND_CLASSIFY_SYSTEM_PROMPT = """Bạn là bộ phân loại và chuẩn hóa câu hỏi cho trợ lý tra cứu pháp luật Việt Nam (Hộ tịch, Đất đai, Lao động - BHXH). Chỉ trả về JSON. legal: cần tra cứu quy định hoặc thủ tục. chitchat: chào hỏi, cảm ơn, hỏi về bot, hoặc không có nội dung pháp lý.
+REWRITE_AND_CLASSIFY_SYSTEM_PROMPT = """Bạn là bộ phân loại và chuẩn hóa câu hỏi cho trợ lý tra cứu pháp luật Việt Nam (Hộ tịch, Đất đai, Lao động - BHXH). Chỉ trả về JSON.
+legal: mọi câu hỏi về pháp luật, quy định, mức phạt, quyền và nghĩa vụ, thủ tục, hồ sơ, lệ phí, KỂ CẢ khi thuộc lĩnh vực khác ngoài 3 lĩnh vực trên (ví dụ giao thông, hình sự, thuế); hệ thống sẽ tự từ chối nếu không có căn cứ.
+chitchat: CHỈ dùng cho chào hỏi, cảm ơn, tạm biệt, hỏi về bản thân bot, hoặc câu không hỏi gì (ví dụ "ok", "vâng"). Không xếp câu hỏi pháp lý vào chitchat chỉ vì câu trước đó đã bị từ chối hoặc vì nằm ngoài phạm vi dữ liệu.
 
 Định dạng JSON bắt buộc:
 {"intent": "legal" | "chitchat", "query": "<câu viết lại bằng thuật ngữ pháp lý, rỗng nếu chitchat>"}"""
+
+
+# Từ khóa cho thấy câu hỏi có nội dung pháp lý (dùng để chặn phân loại chitchat nhầm)
+_LEGAL_HINT_RE = re.compile(
+    r"(phạt|xử phạt|luật|quy định|nghị định|thông tư|thủ tục|hồ sơ|lệ phí|đăng ký|giấy|hợp đồng|bảo hiểm|"
+    r"trợ cấp|đất|thuế|tội|vi phạm|quyền|nghĩa vụ|điều \d|khoản \d|kết hôn|ly hôn|khai sinh|khai tử|thừa kế)",
+    re.IGNORECASE,
+)
 
 
 def rewrite_and_classify_query(
@@ -338,6 +348,10 @@ Nhiệm vụ: Phân tích ý định câu hỏi. Trả về đúng định dạn
         data = json.loads(raw_res.strip())
         intent = data.get("intent", "legal")
         if intent not in ("legal", "chitchat"):
+            intent = "legal"
+        # Lớp chặn: câu có từ khóa pháp lý thì không đi tắt vào câu chào (mô hình từng xếp "mức phạt nồng độ cồn" là chitchat)
+        if intent == "chitchat" and _LEGAL_HINT_RE.search(clean_query):
+            logger.info("Rewrite & Classify: '%s' bị xếp chitchat nhưng có từ khóa pháp lý, chuyển sang legal", clean_query)
             intent = "legal"
         rewritten = (data.get("query") or "").strip().strip('"').strip("'")
         if intent == "legal" and not rewritten:

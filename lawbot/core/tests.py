@@ -180,6 +180,14 @@ class QueryRewriterClassificationTests(TestCase):
         self.assertEqual(res['intent'], 'chitchat')
 
     @patch('core.llm.ask_gemini')
+    def test_rewriter_legal_keyword_overrides_chitchat(self, mock_ask):
+        # Gemini từng xếp câu hỏi ngoài lĩnh vực là chitchat -> trả câu chào thay vì thông báo từ chối
+        mock_ask.return_value = '{"intent": "chitchat", "query": ""}'
+        res = rewrite_and_classify_query("mức phạt nồng độ cồn", chat_history=[{'sender': 'user', 'content': 'kết hôn có mất lệ phí không'}])
+        self.assertEqual(res['intent'], 'legal')
+        self.assertEqual(res['query'], 'mức phạt nồng độ cồn')
+
+    @patch('core.llm.ask_gemini')
     def test_rewriter_broken_json_fallback(self, mock_ask):
         # Khi Gemini trả về chuỗi text không phải JSON hợp lệ
         mock_ask.return_value = 'Xin lỗi tôi không thể trả lời bằng JSON: lỗi hệ thống'
