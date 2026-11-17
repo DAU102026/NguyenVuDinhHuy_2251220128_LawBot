@@ -12,14 +12,11 @@
   --color-gold: #D4AF37;
 }
 
+/* Nền sáng theo Figma (law.bg / law.ink) */
 body {
-  background-color: #11161F;
-  color: #F0EDE6;
+  background-color: #f7f9ff;
+  color: #121c26;
   font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
-  background-image: 
-    radial-gradient(circle at 100% 0%, rgba(32, 92, 165, 0.08) 0%, transparent 50%),
-    radial-gradient(circle at 0% 100%, rgba(212, 175, 55, 0.05) 0%, transparent 45%);
-  background-attachment: fixed;
 }
 
 /* High-Visibility Text Selection */

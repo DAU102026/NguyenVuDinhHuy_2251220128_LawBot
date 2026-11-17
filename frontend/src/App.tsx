@@ -331,7 +331,7 @@ export function App() {
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-paper text-ink font-sans relative">
+    <div className="h-full w-full overflow-hidden flex bg-paper text-ink font-sans relative">
 
       {notice && (
         <div
