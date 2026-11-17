@@ -548,6 +548,8 @@ def chat_stream_api(request):
             top_k=initial_k if use_rerank else top_k,
         )
         t1_duration = round((time.time() - t1_start) * 1000, 1)
+        # Báo giao diện đã xong bước tìm kiếm và đang xếp hạng lại (bước chiếm phần lớn thời gian chờ)
+        yield sse_event('progress', {'stage': 'rerank', 'retriever_ms': t1_duration})
 
         # 5. Tầng 2: Reranker (Cross-Encoder) + Chốt chặn tin cậy Gatekeeper (BR-02)
         t2_start = time.time()
@@ -752,7 +754,10 @@ def chat_stream_api(request):
         used_indices = sorted(used_matches)
 
         # C4: Lưu vào ChatMessage.sources chỉ các nguồn đã dùng
-        used_sources_payload = [src for idx, src in enumerate(sources_payload, 1) if idx in used_matches]
+        # Mỗi nguồn giữ số [n] gốc (marker) để khi nạp lại lịch sử, giao diện vẫn ghép được ký hiệu [n] trong câu trả lời
+        used_sources_payload = [
+            {**src, 'marker': idx} for idx, src in enumerate(sources_payload, 1) if idx in used_matches
+        ]
 
         # 8. Lưu Message và tạo bản ghi CITATION đúng Sơ đồ ERD Hình 3.3
         try:

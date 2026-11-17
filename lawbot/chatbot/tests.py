@@ -199,6 +199,14 @@ class ChatbotStreamIntegrationTests(TestCase):
         done_data = next(d for t, d in events if t == 'done')
         self.assertEqual(done_data.get('used_sources'), [1, 3])
 
+        # Sự kiện progress (giao diện bước "Xếp hạng lại") nằm giữa lúc tìm kiếm xong và lúc có căn cứ
+        event_types = [t for t, _ in events]
+        self.assertIn('progress', event_types)
+        self.assertLess(event_types.index('progress'), event_types.index('sources'))
+        progress_data = next(d for t, d in events if t == 'progress')
+        self.assertEqual(progress_data.get('stage'), 'rerank')
+        self.assertIn('retriever_ms', progress_data)
+
         session = ChatSession.objects.get(session_id=done_data.get('session_id'))
         bot_msg = session.messages.filter(role='assistant').first()
         self.assertIsNotNone(bot_msg)
@@ -208,6 +216,8 @@ class ChatbotStreamIntegrationTests(TestCase):
         self.assertIn('Điều 10', source_refs)
         self.assertIn('Điều 12', source_refs)
         self.assertNotIn('Điều 11', source_refs)
+        # Nguồn đã lưu giữ số [n] gốc để giao diện ghép ký hiệu [1], [3] khi nạp lại lịch sử
+        self.assertEqual({s['reference']: s.get('marker') for s in bot_msg.sources}, {'Điều 10': 1, 'Điều 12': 3})
 
     @patch('chatbot.views.ask_gemini_stream')
     @patch('chatbot.views.rerank')
