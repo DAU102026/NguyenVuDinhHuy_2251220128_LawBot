@@ -4,8 +4,11 @@ import remarkGfm from 'remark-gfm';
 import type { Components } from 'react-markdown';
 import type { CitationSource, Message } from '../types';
 import { CitationCard } from './CitationCard';
+import { CitationChip } from './CitationChip';
+import { FeedbackReportForm } from './FeedbackReportForm';
+import { OutOfScopeNotice, SystemErrorNotice, UnresolvedCitationNotice } from './MessageNotices';
 import { submitMessageFeedback } from '../services/api';
-import { cleanLegalContent } from '../utils/formatters';
+import { cleanLegalContent, parseServerDate } from '../utils/formatters';
 import { buildMarkerResolver } from '../utils/citations';
 import iconSentCheck from '../assets/figma/icon-sent-check.svg';
 import iconBotScale from '../assets/figma/icon-bot-scale.svg';
@@ -18,11 +21,16 @@ import iconThumbDown from '../assets/figma/icon-thumb-down.svg';
 import iconCopy from '../assets/figma/icon-copy.svg';
 import iconExport from '../assets/figma/icon-export.svg';
 import iconTimer from '../assets/figma/icon-timer.svg';
+import iconThanks from '../assets/figma/icon-thanks.svg';
 
 interface ChatMessageProps {
   message: Message;
   onSelectChunk: (chunkId: number) => void;
   sessionToken?: string;
+  // Gửi một câu hỏi (gợi ý "Hỏi câu này", nút "Thử lại")
+  onSend?: (query: string) => void;
+  // Câu hỏi người dùng ngay trước tin nhắn này (để thử lại / sao chép)
+  question?: string;
 }
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1).replace('.', ',')} giây`;
@@ -30,8 +38,8 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(1).replace('.', ',')} gi�
 function timeOf(createdAt?: string): string {
   if (!createdAt) return '';
   if (/^\d{1,2}:\d{2}$/.test(createdAt)) return createdAt;
-  const t = Date.parse(createdAt);
-  return Number.isNaN(t) ? '' : new Date(t).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  const d = parseServerDate(createdAt);
+  return d ? d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '';
 }
 
 /* ---------- Tin nhắn người dùng (Figma node 6:593) ---------- */
@@ -151,15 +159,7 @@ function markdownComponents(resolve: (n: number) => CitationSource | undefined, 
     a: ({ href, children }) => {
       const m = href?.match(/^#cite-(\d+)$/);
       if (!m) return <a href={href} target="_blank" rel="noreferrer" className="text-law-blue underline">{children}</a>;
-      const src = resolve(Number(m[1]));
-      const cls = 'mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-sm bg-law-chip px-1 align-[2px] text-[10px] font-semibold leading-none text-law-navy';
-      return src ? (
-        <button type="button" onClick={() => onSelectChunk(src.id)} className={`${cls} hover:bg-law-active`} title={`${src.reference} – ${src.source_title}`}>
-          {m[1]}
-        </button>
-      ) : (
-        <span className={cls}>{m[1]}</span>
-      );
+      return <CitationChip n={m[1]} source={resolve(Number(m[1]))} onOpen={onSelectChunk} />;
     },
     strong: ({ children }) => <strong className="font-medium text-law-ink">{children}</strong>,
     ul: ({ children }) => <ul className="flex flex-col gap-1">{children}</ul>,
@@ -179,14 +179,14 @@ const AnswerBody: React.FC<{ message: Message; onSelectChunk: (id: number) => vo
         const isSummary = sec.title ? /tóm tắt/i.test(sec.title) : i === 0;
         const isLast = i === sections.length - 1;
         if (isSummary) {
-          // Khung serif chỉ dành cho đoạn tóm tắt đầu tiên (Figma node 6:1354); các đoạn sau dùng cỡ chữ thường
+          // Đoạn tóm tắt đầu tiên cỡ 20px (Figma node 6:1354). Dùng chung font Be Vietnam Pro thay vì Noto Serif theo yêu cầu; các đoạn sau dùng cỡ chữ thường
           const body = sec.body.trim();
           const cut = body.search(/\n\s*\n/);
           const lead = cut > 0 ? body.slice(0, cut) : body;
           const rest = cut > 0 ? body.slice(cut).trim() : '';
           return (
             <div key={i} className="flex flex-col gap-3">
-              <div className="font-serif text-xl leading-[32.5px] text-law-ink [&_strong]:font-medium [&_strong]:text-law-navy">
+              <div className="text-xl leading-[32.5px] text-law-ink [&_strong]:font-semibold [&_strong]:text-law-navy">
                 <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>{linkMarkers(lead)}</ReactMarkdown>
                 {message.isStreaming && isLast && !rest && <span className="cursor-blink" />}
               </div>
@@ -219,8 +219,10 @@ const AnswerBody: React.FC<{ message: Message; onSelectChunk: (id: number) => vo
 };
 
 /* ---------- Tin nhắn của LawBot ---------- */
-const BotMessage: React.FC<ChatMessageProps> = ({ message, onSelectChunk, sessionToken }) => {
+const BotMessage: React.FC<ChatMessageProps> = ({ message, onSelectChunk, sessionToken, onSend, question }) => {
   const [copied, setCopied] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportSent, setReportSent] = useState(false);
   const [feedback, setFeedback] = useState<'like' | 'dislike' | null>(
     message.rating === 1 ? 'like' : message.rating === -1 ? 'dislike' : null,
   );
@@ -234,6 +236,14 @@ const BotMessage: React.FC<ChatMessageProps> = ({ message, onSelectChunk, sessio
   const isSmalltalk = Boolean(message.intent && message.intent !== 'legal');
   const hasValidSources = Boolean(!isSmalltalk && !isNotFoundAnswer && message.sources && message.sources.length > 0);
   // Câu pháp lý đã được trả lời nhưng không đối chiếu được căn cứ nào (mục 3.6)
+  const done = !message.isStreaming && !message.stopped;
+  // Gemini không phản hồi (llm_error) hoặc mất kết nối giữa luồng
+  const isSystemError = Boolean(done && (message.timing?.llm_error || /⚠️ Lỗi kết nối/.test(message.content || '')));
+  // Câu hỏi bị từ chối vì không tìm thấy căn cứ (nhánh refusal của API 7)
+  const isOutOfScope = Boolean(
+    done && !isSystemError && !message.errorCode && !hasValidSources &&
+      (message.is_unanswered || /chưa tìm thấy căn cứ pháp luật phù hợp/i.test(message.content || '')),
+  );
   const isCitationUnresolved = Boolean(
     !message.isStreaming && !message.stopped && !isSmalltalk && !isNotFoundAnswer && !message.is_unanswered &&
       !message.timing?.llm_error && hasContent && !hasValidSources,
@@ -247,10 +257,27 @@ const BotMessage: React.FC<ChatMessageProps> = ({ message, onSelectChunk, sessio
         ? 'Đang phản hồi trực tiếp...'
         : '';
 
+  const canRate = Boolean(message.id) && !message.stopped;
+  // Mỗi câu trả lời chỉ đánh giá một lần (server cũng chặn, trả 409 ALREADY_RATED)
+  const rated = feedback !== null;
   const handleRating = (type: 'like' | 'dislike') => {
-    const next = feedback === type ? null : type;
-    setFeedback(next);
-    if (message.id) submitMessageFeedback(message.id, next === 'like' ? 1 : next === 'dislike' ? -1 : null, '', sessionToken);
+    if (rated || !canRate) return;
+    // "Chưa chính xác": mở form hỏi lý do, chỉ ghi đánh giá khi người dùng bấm Gửi
+    if (type === 'dislike') {
+      setReportOpen((o) => !o);
+      return;
+    }
+    setFeedback('like');
+    setReportOpen(false);
+    submitMessageFeedback(message.id!, 1, '', sessionToken);
+  };
+
+  const handleReport = (comment: string) => {
+    if (rated) return;
+    setFeedback('dislike');
+    setReportOpen(false);
+    setReportSent(true);
+    if (canRate) submitMessageFeedback(message.id!, -1, comment, sessionToken);
   };
 
   const handleCopy = () => {
@@ -284,32 +311,105 @@ const BotMessage: React.FC<ChatMessageProps> = ({ message, onSelectChunk, sessio
     message.doneMs != null ? `Hoàn tất ${seconds(message.doneMs)}` : '',
   ].filter(Boolean).join(' · ');
 
+  const time = timeOf(message.created_at) || (message.sentAt ? timeOf(new Date(message.sentAt).toISOString()) : '');
+
+  // Thông báo từ chối: khung riêng (Figma node 99:5913), không có thanh đánh giá
+  if (isOutOfScope) {
+    return (
+      <div className="flex w-full flex-col gap-3">
+        <OutOfScopeNotice
+          time={time}
+          text={cleanLegalContent(message.content || '').replace(/^⚠️\s*/, '')}
+          onAsk={onSend}
+          onReport={canRate && !rated ? () => setReportOpen(true) : undefined}
+        />
+        {reportOpen && <FeedbackReportForm onSubmit={handleReport} onCancel={() => setReportOpen(false)} />}
+        {reportSent && <ReportThanks />}
+      </div>
+    );
+  }
+
+  const ratingButtons = (
+    <>
+      <button
+        type="button"
+        onClick={() => handleRating('like')}
+        aria-pressed={feedback === 'like'}
+        disabled={rated}
+        className={`rounded p-1.5 transition-colors disabled:cursor-default ${feedback === 'like' ? 'bg-law-active/60' : rated ? 'opacity-40' : 'hover:bg-law-hover'}`}
+        title={rated ? 'Bạn đã đánh giá câu trả lời này' : 'Hữu ích'}
+        aria-label="Hữu ích"
+      >
+        <img src={iconThumbUp} alt="" width={15.75} height={15} />
+      </button>
+      <button
+        type="button"
+        onClick={() => handleRating('dislike')}
+        aria-pressed={feedback === 'dislike'}
+        aria-expanded={rated ? undefined : reportOpen}
+        disabled={rated}
+        className={`rounded p-1.5 transition-colors disabled:cursor-default ${feedback === 'dislike' || reportOpen ? 'bg-red-100' : rated ? 'opacity-40' : 'hover:bg-law-hover'}`}
+        title={rated ? 'Bạn đã đánh giá câu trả lời này' : 'Chưa chính xác'}
+        aria-label="Chưa chính xác"
+      >
+        <img src={iconThumbDown} alt="" width={15.75} height={15} />
+      </button>
+    </>
+  );
+
+  const copyButton = (
+    <>
+      <button
+        type="button"
+        onClick={handleCopy}
+        className="rounded p-1.5 hover:bg-law-hover transition-colors"
+        title={copied ? 'Đã sao chép' : 'Sao chép câu trả lời'}
+        aria-label="Sao chép câu trả lời"
+      >
+        <img src={iconCopy} alt="" width={12.75} height={15} />
+      </button>
+      {copied && <span className="text-[11px] text-law-subtle" role="status">Đã sao chép</span>}
+    </>
+  );
+
   return (
     <article className="flex w-full flex-col gap-4" aria-busy={message.isStreaming || undefined}>
-      {/* Phần đầu (Figma node 6:604) */}
-      <header className="flex flex-wrap items-center gap-2">
-        <span className="flex size-7 items-center justify-center rounded-sm bg-law-chip">
-          <img src={iconBotScale} alt="" width={15} height={14.25} />
-        </span>
-        <span className="flex items-baseline gap-1 font-semibold">
-          <span className="text-base leading-6 text-law-ink">LawBot AI</span>
-          <span className="text-[10px] leading-[14px] text-law-subtle">Pháp chế tự động</span>
-        </span>
-        {status && (
-          <>
-            <span className="px-1 text-sm leading-[22px] text-law-border" aria-hidden="true">•</span>
-            <span role="status" className={`text-xs font-medium leading-4 tracking-[0.3px] ${message.stopped ? 'text-law-subtle' : 'text-law-amber'}`}>
-              {status}
-            </span>
-          </>
-        )}
-      </header>
+      {/* Phần đầu (Figma node 6:604); câu xã giao không có phần đầu */}
+      {!isSmalltalk && (
+        <header className="flex flex-wrap items-center gap-2">
+          <span className="flex size-7 items-center justify-center rounded-sm bg-law-chip">
+            <img src={iconBotScale} alt="" width={15} height={14.25} />
+          </span>
+          <span className="flex items-baseline gap-1 font-semibold">
+            <span className="text-base leading-6 text-law-ink">LawBot AI</span>
+            <span className="text-[10px] leading-[14px] text-law-subtle">Pháp chế tự động</span>
+          </span>
+          {status && (
+            <>
+              <span className="px-1 text-sm leading-[22px] text-law-border" aria-hidden="true">•</span>
+              <span role="status" className={`text-xs font-medium leading-4 tracking-[0.3px] ${message.stopped ? 'text-law-subtle' : 'text-law-amber'}`}>
+                {status}
+              </span>
+            </>
+          )}
+        </header>
+      )}
 
       {waiting ? (
         <>
           <ProcessingSteps message={message} />
           <AnswerSkeleton />
         </>
+      ) : isSystemError ? (
+        <SystemErrorNotice
+          detail={
+            message.timing?.llm_error
+              ? 'Mô hình ngôn ngữ (Gemini API) không trả lời được câu hỏi này'
+              : (message.content || '').split('⚠️').pop()!.trim() || 'Mất kết nối tới máy chủ'
+          }
+          question={question}
+          onRetry={onSend && question ? () => onSend(question) : undefined}
+        />
       ) : (
         hasContent && <AnswerBody message={message} onSelectChunk={onSelectChunk} />
       )}
@@ -335,67 +435,49 @@ const BotMessage: React.FC<ChatMessageProps> = ({ message, onSelectChunk, sessio
         </section>
       )}
 
-      {isCitationUnresolved && (
-        <p className="w-fit rounded-sm bg-law-amber-bg px-2 py-1 text-[11px] font-medium text-law-amber-text">
-          Chưa xác định được căn cứ cho câu trả lời này
-        </p>
+      {isCitationUnresolved && !isSystemError && !message.errorCode && <UnresolvedCitationNotice />}
+
+      {/* Thanh thao tác (Figma node 6:1440). Câu xã giao chỉ có nút sao chép; thông báo lỗi không có thanh này */}
+      {!message.isStreaming && hasContent && !isSystemError && !message.errorCode && (
+        isSmalltalk ? (
+          <div className="flex items-center gap-1">{copyButton}</div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex items-center gap-1">
+              {canRate && ratingButtons}
+              {copyButton}
+              <span className="mx-1 h-3 w-px bg-law-border" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={handleExport}
+                className="flex items-center gap-1 rounded-sm px-2 py-1 text-xs font-medium leading-4 tracking-[0.24px] text-law-subtle hover:bg-law-hover transition-colors"
+              >
+                <img src={iconExport} alt="" width={10.6667} height={10.6667} />
+                Xuất văn bản
+              </button>
+            </div>
+            {timingText && (
+              <div className="flex items-center gap-1">
+                <img src={iconTimer} alt="" width={9.33333} height={11.6667} />
+                <span className="text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-subtle">{timingText}</span>
+              </div>
+            )}
+          </div>
+        )
       )}
 
-      {/* Thanh thao tác (Figma node 6:1440) */}
-      {!message.isStreaming && hasContent && (
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => handleRating('like')}
-              aria-pressed={feedback === 'like'}
-              className={`rounded p-1.5 transition-colors ${feedback === 'like' ? 'bg-law-active/60' : 'hover:bg-law-hover'}`}
-              title="Hữu ích"
-              aria-label="Hữu ích"
-            >
-              <img src={iconThumbUp} alt="" width={15.75} height={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleRating('dislike')}
-              aria-pressed={feedback === 'dislike'}
-              className={`rounded p-1.5 transition-colors ${feedback === 'dislike' ? 'bg-red-100' : 'hover:bg-law-hover'}`}
-              title="Chưa chính xác"
-              aria-label="Chưa chính xác"
-            >
-              <img src={iconThumbDown} alt="" width={15.75} height={15} />
-            </button>
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="rounded p-1.5 hover:bg-law-hover transition-colors"
-              title={copied ? 'Đã sao chép' : 'Sao chép câu trả lời'}
-              aria-label="Sao chép câu trả lời"
-            >
-              <img src={iconCopy} alt="" width={12.75} height={15} />
-            </button>
-            {copied && <span className="text-[11px] text-law-subtle" role="status">Đã sao chép</span>}
-            <span className="mx-1 h-3 w-px bg-law-border" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={handleExport}
-              className="flex items-center gap-1 rounded-sm px-2 py-1 text-xs font-medium leading-4 tracking-[0.24px] text-law-subtle hover:bg-law-hover transition-colors"
-            >
-              <img src={iconExport} alt="" width={10.6667} height={10.6667} />
-              Xuất văn bản
-            </button>
-          </div>
-          {timingText && (
-            <div className="flex items-center gap-1">
-              <img src={iconTimer} alt="" width={9.33333} height={11.6667} />
-              <span className="text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-subtle">{timingText}</span>
-            </div>
-          )}
-        </div>
-      )}
+      {reportOpen && <FeedbackReportForm onSubmit={handleReport} onCancel={() => setReportOpen(false)} />}
+      {reportSent && <ReportThanks />}
     </article>
   );
 };
+
+const ReportThanks: React.FC = () => (
+  <p className="flex items-center gap-1 text-xs leading-[22px] text-law-subtle" role="status">
+    <img src={iconThanks} alt="" width={12.833} height={12.25} />
+    Cảm ơn bạn đã góp ý hoàn thiện LawBot
+  </p>
+);
 
 export const ChatMessageItem: React.FC<ChatMessageProps> = (props) =>
   props.message.sender === 'user' ? <UserMessage message={props.message} /> : <BotMessage {...props} />;

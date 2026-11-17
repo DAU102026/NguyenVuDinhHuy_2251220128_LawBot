@@ -193,7 +193,7 @@ export function App() {
       id: Date.now(),
       sender: 'user',
       content: queryText,
-      created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      created_at: new Date().toISOString(),
     };
 
     const tempBotId = Date.now() + 1;
@@ -205,7 +205,7 @@ export function App() {
       stage: 'retrieve',
       stageStartedAt: Date.now(),
       sentAt: Date.now(),
-      created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      created_at: new Date().toISOString(),
     };
 
     setMessages((prev) => [...prev, userMsg, initialBotMsg]);
@@ -356,7 +356,7 @@ export function App() {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === tempBotId && m.isStreaming
-              ? { ...m, isStreaming: false, content: `⚠️ ${err.message}`, sources: [], is_unanswered: true }
+              ? { ...m, isStreaming: false, content: `⚠️ ${err.message}`, sources: [], is_unanswered: true, errorCode: err.code || `HTTP_${err.status}` }
               : m
           )
         );
@@ -428,6 +428,7 @@ export function App() {
           sessionToken={tokenOf(activeSessionId)}
           onSelectSuggestion={handleSendMessage}
           onStop={handleStop}
+          onNewSession={handleNewSession}
         />
       </main>
 

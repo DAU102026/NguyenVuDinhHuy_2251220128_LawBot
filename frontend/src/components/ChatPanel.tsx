@@ -1,12 +1,31 @@
 import React, { useState, useRef, useEffect } from 'react';
 import type { Message } from '../types';
 import { ChatMessageItem } from './ChatMessage';
+import { parseServerDate } from '../utils/formatters';
 import iconArrowRight from '../assets/figma/icon-arrow-right.svg';
 import iconScopeScale from '../assets/figma/icon-scope-scale.svg';
 import iconSend from '../assets/figma/icon-send.svg';
+import iconBan from '../assets/figma/icon-ban.svg';
+import iconListCheck from '../assets/figma/icon-list-check.svg';
+import iconLockLg from '../assets/figma/icon-lock-lg.svg';
+import iconSendLg from '../assets/figma/icon-send-lg.svg';
+import iconShieldAmber from '../assets/figma/icon-shield-amber.svg';
 
 // BR-04: độ dài câu hỏi tối đa (khớp MAX_QUESTION_LENGTH ở backend chatbot/views.py)
 const MAX_QUESTION_LENGTH = 500;
+// BR-04: số câu hỏi tối đa mỗi phiên (khớp MAX_QUESTIONS_PER_SESSION ở backend)
+const MAX_QUESTIONS_PER_SESSION = 20;
+
+// Nhận diện thông tin định danh trong câu hỏi (Figma node 60:4020): số CCCD 12 chữ số, số điện thoại di động
+const CCCD_RE = /(?<!\d)\d{12}(?!\d)/g;
+const PHONE_RE = /(?<![\d+])(?:\+84|0)\d{9}(?!\d)/g;
+function detectPersonalId(text: string): string | null {
+  if (new RegExp(CCCD_RE.source).test(text)) return 'Phát hiện chuỗi 12 chữ số:';
+  if (new RegExp(PHONE_RE.source).test(text)) return 'Phát hiện số điện thoại:';
+  return null;
+}
+const scrubIds = (text: string, replacement: string) =>
+  text.replace(CCCD_RE, replacement).replace(PHONE_RE, replacement);
 
 interface ChatPanelProps {
   messages: Message[];
@@ -16,12 +35,13 @@ interface ChatPanelProps {
   onSelectSuggestion: (question: string) => void;
   sessionToken?: string;
   onStop?: () => void;
+  onNewSession?: () => void;
 }
 
 // Dòng phân cách ngày (Figma node 6:588): "HÔM NAY, 24 THÁNG 10, 2026"
 function dayLabel(messages: Message[]): string {
-  const first = messages.find((m) => m.created_at && !Number.isNaN(Date.parse(m.created_at)));
-  const d = first ? new Date(first.created_at as string) : new Date();
+  const first = messages.map((m) => parseServerDate(m.created_at)).find(Boolean);
+  const d = first || new Date();
   const text = `${d.getDate()} THÁNG ${d.getMonth() + 1}, ${d.getFullYear()}`;
   return d.toDateString() === new Date().toDateString() ? `HÔM NAY, ${text}` : text;
 }
@@ -43,6 +63,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onSelectSuggestion,
   sessionToken,
   onStop,
+  onNewSession,
 }) => {
   const [input, setInput] = useState('');
   const [showScrollBottom, setShowScrollBottom] = useState(false);
@@ -60,8 +81,15 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     setShowScrollBottom(scrollHeight - scrollTop - clientHeight >= 150);
   };
 
+  const userCount = messages.filter((m) => m.sender === 'user').length;
+  const isLocked =
+    userCount >= MAX_QUESTIONS_PER_SESSION || messages.some((m) => m.errorCode === 'SESSION_LIMIT_EXCEEDED');
+  const idWarning = detectPersonalId(input);
+
   const handleSubmit = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+    e?.preventDefault();
+    // Không cho gửi khi câu hỏi còn số CCCD / số điện thoại
+    if (isLocked || idWarning) return;
     if (!input.trim() || isStreaming) return;
     onSendMessage(input.trim());
     setInput('');
@@ -144,7 +172,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 <span className="h-px w-12 bg-law-border/40" />
               </div>
               {messages.map((msg, index) => (
-                <ChatMessageItem key={msg.id || index} message={msg} onSelectChunk={onSelectChunk} sessionToken={sessionToken} />
+                <ChatMessageItem
+                  key={msg.id || index}
+                  message={msg}
+                  onSelectChunk={onSelectChunk}
+                  sessionToken={sessionToken}
+                  onSend={isStreaming || isLocked ? undefined : onSendMessage}
+                  question={msg.sender === 'bot' ? messages.slice(0, index).reverse().find((m) => m.sender === 'user')?.content : undefined}
+                />
               ))}
               <div ref={messagesEndRef} />
             </div>
@@ -167,58 +202,125 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       {/* Ô nhập câu hỏi theo Figma (node 1:147) */}
       <div className="px-4 sm:px-0">
         <div className="mx-auto w-full max-w-[720px] pb-3 pt-4">
-          <form
-            onSubmit={handleSubmit}
-            className="flex flex-col gap-2.5 rounded-lg bg-white p-3 drop-shadow-[0_2px_6px_rgba(18,28,38,0.04)] focus-within:ring-1 focus-within:ring-law-blue/40"
-          >
-            <label htmlFor="chat-input" className="sr-only">Câu hỏi pháp lý</label>
-            <textarea
-              id="chat-input"
-              ref={inputRef}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
-              rows={3}
-              maxLength={MAX_QUESTION_LENGTH}
-              placeholder="Nhập câu hỏi pháp lý hoặc tình huống thực tế của bạn..."
-              className="max-h-40 min-h-[68px] w-full resize-none bg-transparent text-sm leading-[22.75px] text-law-ink placeholder:text-law-subtle/70 focus:outline-none"
-            />
-            <div className="flex items-center justify-between pt-2 shadow-[inset_0_1px_0_rgba(18,28,38,0.04)]">
-              <span
-                className="flex items-center gap-1 rounded-sm px-2.5 py-1 text-xs font-medium leading-4 tracking-[0.24px] text-law-muted"
-                title="Hệ thống tra cứu trên toàn bộ 29 văn bản và 50 thủ tục đã nạp"
-              >
-                <img src={iconScopeScale} alt="" width={13.3333} height={12.6667} />
-                Toàn bộ hệ thống văn bản
-              </span>
-              <div className="flex items-center gap-3">
-                {input.length > MAX_QUESTION_LENGTH - 100 && (
-                  <span className={`text-[11px] ${input.length >= MAX_QUESTION_LENGTH ? 'font-medium text-red-700' : 'text-law-subtle'}`}>
-                    {input.length}/{MAX_QUESTION_LENGTH}
+          {isLocked ? (
+            // Trạng thái khóa khi đủ 20 câu hỏi (Figma node 60:3759)
+            <div className="flex flex-col gap-[5px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <p className="flex items-center gap-1 text-xs font-medium leading-4 tracking-[0.24px] text-law-muted">
+                  <img src={iconBan} alt="" width={12.5} height={12.5} />
+                  Cổng truy vấn đã khóa
+                  <span className="text-law-subtle" aria-hidden="true">•</span>
+                  Đã đạt hạn mức truy xuất của phiên
+                </p>
+                <span className="flex items-center gap-1.5 rounded-xl bg-law-chip px-2.5 py-0.5">
+                  <img src={iconListCheck} alt="" width={11.667} height={8.794} />
+                  <span className="text-xs font-bold leading-4 tracking-[0.24px] text-law-navy tabular-nums">
+                    {MAX_QUESTIONS_PER_SESSION} / {MAX_QUESTIONS_PER_SESSION} câu hỏi
                   </span>
-                )}
-                {isStreaming ? (
-                  <button
-                    type="button"
-                    onClick={onStop}
-                    className="flex items-center justify-center gap-1.5 rounded border border-red-300 bg-white px-4 py-2 text-xs font-medium leading-[18px] text-red-700 hover:bg-red-50"
-                  >
-                    <span className="size-2.5 rounded-[1px] bg-red-700" aria-hidden="true" />
-                    Dừng
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={!input.trim()}
-                    className="flex items-center justify-center gap-1.5 rounded bg-law-navy px-4 py-2 text-xs leading-[18px] text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] hover:bg-law-navy-hover disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    Tra cứu
-                    <img src={iconSend} alt="" width={12.6667} height={10.6667} />
-                  </button>
-                )}
+                </span>
+              </div>
+              <div className="flex h-[122px] items-center rounded-lg bg-[rgba(236,230,218,0.6)] p-1 shadow-[inset_0_1px_2px_0_rgba(0,0,0,0.04)]" aria-disabled="true">
+                <span className="flex items-center pl-4 pr-2">
+                  <img src={iconLockLg} alt="" width={13.333} height={17.5} />
+                </span>
+                <p className="flex-1 px-1 py-3.5 text-sm text-law-subtle">Phiên đã đạt giới hạn {MAX_QUESTIONS_PER_SESSION} câu hỏi</p>
+                <span className="pr-1">
+                  <span className="flex size-10 items-center justify-center rounded bg-law-navy/40 opacity-50" aria-hidden="true">
+                    <img src={iconSendLg} alt="" width={15.833} height={13.333} />
+                  </span>
+                </span>
+              </div>
+              <p className="py-0.5 text-center text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-subtle">
+                Nhấn{' '}
+                <button type="button" onClick={onNewSession} className="font-medium text-law-navy hover:underline">
+                  Bắt đầu cuộc trò chuyện mới
+                </button>{' '}
+                để mở phiên tư vấn mới.
+              </p>
+            </div>
+          ) : (
+            <form
+              onSubmit={handleSubmit}
+              className="flex flex-col gap-2.5 rounded-lg bg-white p-3 drop-shadow-[0_2px_6px_rgba(18,28,38,0.04)] focus-within:ring-1 focus-within:ring-law-blue/40"
+            >
+              <label htmlFor="chat-input" className="sr-only">Câu hỏi pháp lý</label>
+              <textarea
+                id="chat-input"
+                ref={inputRef}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                rows={3}
+                maxLength={MAX_QUESTION_LENGTH}
+                placeholder="Nhập câu hỏi pháp lý hoặc tình huống thực tế của bạn..."
+                className="max-h-40 min-h-[68px] w-full resize-none bg-transparent text-sm leading-[22.75px] text-law-ink placeholder:text-law-subtle/70 focus:outline-none"
+              />
+              <div className="flex items-center justify-between pt-2 shadow-[inset_0_1px_0_rgba(18,28,38,0.04)]">
+                <span
+                  className="flex items-center gap-1 rounded-sm px-2.5 py-1 text-xs font-medium leading-4 tracking-[0.24px] text-law-muted"
+                  title="Hệ thống tra cứu trên toàn bộ 29 văn bản và 50 thủ tục đã nạp"
+                >
+                  <img src={iconScopeScale} alt="" width={13.3333} height={12.6667} />
+                  Toàn bộ hệ thống văn bản
+                </span>
+                <div className="flex items-center gap-3">
+                  {input.length > MAX_QUESTION_LENGTH - 100 && (
+                    <span className={`text-[11px] ${input.length >= MAX_QUESTION_LENGTH ? 'font-medium text-red-700' : 'text-law-subtle'}`}>
+                      {input.length}/{MAX_QUESTION_LENGTH}
+                    </span>
+                  )}
+                  {isStreaming ? (
+                    <button
+                      type="button"
+                      onClick={onStop}
+                      className="flex items-center justify-center gap-1.5 rounded border border-red-300 bg-white px-4 py-2 text-xs font-medium leading-[18px] text-red-700 hover:bg-red-50"
+                    >
+                      <span className="size-2.5 rounded-[1px] bg-red-700" aria-hidden="true" />
+                      Dừng
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={!input.trim() || Boolean(idWarning)}
+                      title={idWarning ? 'Hãy ẩn hoặc xóa số định danh trước khi gửi' : undefined}
+                      className="flex items-center justify-center gap-1.5 rounded bg-law-navy px-4 py-2 text-xs leading-[18px] text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] hover:bg-law-navy-hover disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Tra cứu
+                      <img src={iconSend} alt="" width={12.6667} height={10.6667} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </form>
+          )}
+          {idWarning && !isLocked && (
+            // Cảnh báo thông tin định danh (Figma node 60:4020)
+            <div className="mx-1 mt-2 flex flex-col gap-2 rounded border border-[rgba(247,189,72,0.4)] bg-[rgba(255,222,166,0.25)] px-[13px] py-[7px]" role="alert">
+              <p className="flex flex-wrap items-center gap-x-1.5 text-xs">
+                <img src={iconShieldAmber} alt="" width={10.667} height={13.333} />
+                <span className="font-medium leading-4 tracking-[0.24px] text-law-amber">{idWarning}</span>
+                <span className="leading-[18px] text-law-muted">Vui lòng không nhập số CCCD, số điện thoại hoặc thông tin cá nhân nhạy cảm.</span>
+                <span className="leading-[18px] text-law-muted">Câu hỏi chỉ gửi được sau khi ẩn hoặc xóa số này.</span>
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setInput((v) => scrubIds(v, '[số đã ẩn]'))}
+                  className="rounded-sm px-1.5 py-0.5 text-[10px] font-medium leading-[14px] tracking-[0.4px] text-law-amber hover:bg-[rgba(255,222,166,0.4)]"
+                >
+                  [Tự động ẩn số]
+                </button>
+                <span className="text-xs leading-[22px] text-law-subtle" aria-hidden="true">|</span>
+                <button
+                  type="button"
+                  onClick={() => setInput((v) => scrubIds(v, '').replace(/[ 	]{2,}/g, ' ').trim())}
+                  className="rounded-sm px-1.5 py-0.5 text-[10px] font-medium leading-[14px] tracking-[0.4px] text-law-subtle hover:bg-[rgba(255,222,166,0.4)]"
+                >
+                  [Xóa thông tin định danh]
+                </button>
               </div>
             </div>
-          </form>
+          )}
           <p className="mt-2 text-center text-xs leading-[16.5px] text-law-subtle/80">
             Thông tin tham khảo, không thay thế tư vấn pháp lý.
           </p>

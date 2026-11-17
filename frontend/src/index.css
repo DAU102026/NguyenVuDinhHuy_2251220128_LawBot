@@ -168,3 +168,9 @@ body {
   font-size: 0.82em;
   color: #F0EDE6;
 }
+
+/* Ngăn kéo căn cứ trượt vào từ phải */
+@keyframes drawer-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}

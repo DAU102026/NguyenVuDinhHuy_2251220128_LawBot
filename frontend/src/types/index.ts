@@ -75,6 +75,8 @@ export interface Message {
   sentAt?: number;
   firstTokenMs?: number;
   doneMs?: number;
+  // Mã lỗi khi server từ chối trước khi mở luồng (vd. SESSION_LIMIT_EXCEEDED, QUESTION_TOO_LONG)
+  errorCode?: string;
 }
 
 export interface InspectorChunk {
@@ -129,6 +131,7 @@ export interface ChunkDetail {
     document_type: string;
     effective_date: string | null;
     status: string;
+    status_raw?: string;
     source_url?: string;
   };
   procedure_info?: {
