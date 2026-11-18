@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ChatSidebar } from './components/ChatSidebar';
 import { ChatPanel } from './components/ChatPanel';
 import { CitationDrawer } from './components/CitationDrawer';
+import { useLocation, useNavigate } from 'react-router-dom';
 import iconPanelToggle from './assets/figma/icon-panel-toggle.svg';
 import type { ChatSession, Message } from './types';
 import { fetchSessions, createNewSession, fetchSessionMessages, deleteSession, streamChat, updateSessionTitle, ChatRequestError } from './services/api';
@@ -20,6 +21,14 @@ function loadStoredSessions(): ChatSession[] {
 
 export function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  // Câu hỏi soạn sẵn từ trang thủ tục: nhận một lần rồi xóa khỏi lịch sử để F5 không điền lại
+  const location = useLocation();
+  const navigate = useNavigate();
+  const draftText = (location.state as { draft?: string } | null)?.draft;
+  const draft = draftText ? { text: draftText, key: location.key } : null;
+  useEffect(() => {
+    if (draftText) navigate(location.pathname, { replace: true, state: null });
+  }, [draftText, navigate, location.pathname]);
   const [sessions, setSessions] = useState<ChatSession[]>(loadStoredSessions);
   // Phiên vừa được server tạo ngay trong luồng SSE: chưa có lịch sử để nạp lại
   const streamCreatedSessionRef = useRef<string | null>(null);
@@ -429,6 +438,7 @@ export function App() {
           onSelectSuggestion={handleSendMessage}
           onStop={handleStop}
           onNewSession={handleNewSession}
+          draft={draft}
         />
       </main>
 

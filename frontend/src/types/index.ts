@@ -169,6 +169,7 @@ export interface ProcedureDetailItem {
     original_qty?: number;
     copy_qty?: number;
     is_mandatory?: boolean;
+    type?: string;
   }>;
   required_documents: string;
   submission_place: string;
@@ -182,9 +183,16 @@ export interface ProcedureDetailItem {
     document_number: string;
     title: string;
     status: string;
+    status_raw?: string;
     note: string;
+    document_type?: string;
+    issued_date?: string | null;
+    effective_date?: string | null;
+    source_url?: string;
   }>;
   source_url: string;
+  issuing_authority?: string;
+  is_local?: boolean;
   updated_at: string;
 }
 

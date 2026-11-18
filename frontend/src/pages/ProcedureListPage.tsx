@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { fetchProcedures } from '../services/api';
 import { parseServerDate } from '../utils/formatters';
 import {
@@ -107,15 +107,18 @@ export function ProcedureListPage() {
   }, [all]);
 
   const filtered = useMemo(() => {
-    // Tìm không dấu, mọi từ đều phải có mặt (không cần đúng thứ tự)
-    const words = fold(text).split(/\s+/).filter(Boolean);
-    const list = all.filter((p) => {
-      if (cats.length && !cats.includes(p.category)) return false;
-      if (level && !fold(p.level).includes(fold(level))) return false;
-      if (!words.length) return true;
-      const hay = fold(`${p.name} ${p.procedure_code} ${p.submission_place}`);
-      return words.every((w) => hay.includes(w));
-    });
+    // Tìm không dấu: ưu tiên khớp nguyên cụm; không có kết quả mới tìm theo từng từ (không cần đúng thứ tự)
+    const phrase = fold(text).replace(/\s+/g, ' ').trim();
+    const words = phrase.split(' ').filter(Boolean);
+    const base = all.filter(
+      (p) => (!cats.length || cats.includes(p.category)) && (!level || fold(p.level).includes(fold(level))),
+    );
+    const hay = (p: ProcedureListItem) => fold(`${p.name} ${p.procedure_code} ${p.submission_place}`).replace(/\s+/g, ' ');
+    let list = base;
+    if (phrase) {
+      const exact = base.filter((p) => hay(p).includes(phrase));
+      list = exact.length ? exact : base.filter((p) => words.every((w) => hay(p).includes(w)));
+    }
     if (sort === 'duration') return [...list].sort((a, b) => durationDays(a.processing_time) - durationDays(b.processing_time));
     return list;
   }, [all, text, cats, level, sort]);
@@ -330,11 +333,13 @@ const PageButton: React.FC<{ active?: boolean; disabled?: boolean; onClick: () =
 );
 
 const ProcedureRow: React.FC<{ p: ProcedureListItem }> = ({ p }) => {
+  const location = useLocation();
   const desc = shortDescription(p.description);
   const agency = shortAgency(p.submission_place);
   return (
     <Link
       to={`/thu-tuc/${p.id}`}
+      state={{ from: `${location.pathname}${location.search}` }}
       className="group flex flex-col gap-4 rounded-lg bg-white p-6 drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] hover:ring-1 hover:ring-law-blue/30 sm:flex-row sm:items-center"
     >
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -352,7 +357,7 @@ const ProcedureRow: React.FC<{ p: ProcedureListItem }> = ({ p }) => {
         <h2 className="line-clamp-2 font-serif text-xl font-medium leading-[27.5px] text-law-ink group-hover:text-law-navy" title={p.name}>
           {displayName(p.name, p.issuing_authority)}
         </h2>
-        {desc && <p className="line-clamp-2 text-sm leading-[22.75px] text-law-muted">{desc}</p>}
+        {desc && <p className="line-clamp-2 text-justify text-sm leading-[22.75px] text-law-muted">{desc}</p>}
       </div>
       <div className="flex shrink-0 flex-col items-start gap-1 sm:max-w-[220px] sm:items-end sm:text-right">
         <span className="text-base font-semibold leading-6 text-law-ink">{shortDuration(p.processing_time)}</span>

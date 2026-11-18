@@ -3,6 +3,7 @@ import { AppShell } from './components/layout/AppShell';
 import App from './App';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { ProcedureListPage } from './pages/ProcedureListPage';
+import { ProcedureDetailPage } from './pages/ProcedureDetailPage';
 
 // Tuyến trang. Các màn hình còn PlaceholderPage sẽ được thay theo từng giai đoạn làm lại giao diện.
 export const router = createBrowserRouter([
@@ -11,7 +12,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <App /> },
       { path: 'thu-tuc', element: <ProcedureListPage /> },
-      { path: 'thu-tuc/:procedureId', element: <PlaceholderPage title="Chi tiết thủ tục" stage="Giai đoạn 2" /> },
+      { path: 'thu-tuc/:procedureId', element: <ProcedureDetailPage /> },
       { path: 'quan-tri/*', element: <PlaceholderPage title="Cổng quản trị" stage="Giai đoạn 4" /> },
       { path: '*', element: <PlaceholderPage title="Không tìm thấy trang" stage="404" /> },
     ],

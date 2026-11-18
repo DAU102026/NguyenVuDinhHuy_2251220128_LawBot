@@ -36,6 +36,8 @@ interface ChatPanelProps {
   sessionToken?: string;
   onStop?: () => void;
   onNewSession?: () => void;
+  // Câu hỏi soạn sẵn (vd. từ nút "Hỏi trợ lý về thủ tục này"): điền vào ô nhập, người dùng tự bấm gửi
+  draft?: { text: string; key: string } | null;
 }
 
 // Dòng phân cách ngày (Figma node 6:588): "HÔM NAY, 24 THÁNG 10, 2026"
@@ -64,8 +66,18 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   sessionToken,
   onStop,
   onNewSession,
+  draft,
 }) => {
   const [input, setInput] = useState('');
+  // Nhận câu soạn sẵn một lần cho mỗi lượt điều hướng (điều chỉnh state ngay khi render, không qua effect)
+  const [draftKey, setDraftKey] = useState<string | null>(null);
+  if (draft && draft.key !== draftKey) {
+    setDraftKey(draft.key);
+    setInput(draft.text.slice(0, MAX_QUESTION_LENGTH));
+  }
+  useEffect(() => {
+    if (draftKey) inputRef.current?.focus();
+  }, [draftKey]);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
