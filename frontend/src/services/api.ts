@@ -13,13 +13,15 @@ import type {
   SystemStats,
 } from '../types';
 
+import { getAdminSession } from './adminAuth';
+
 export type { SystemStats };
 
 const API_BASE = ''; // Đã cấu hình Vite Proxy chuyển hướng /api -> http://127.0.0.1:8000
 
-// Helper lấy JWT token lưu trong localStorage (cho Admin)
+// Helper gắn JWT của phiên quản trị (xem services/adminAuth.ts)
 function getAdminAuthHeaders(): Record<string, string> {
-  const token = localStorage.getItem('lawbot_admin_access_token');
+  const token = getAdminSession()?.access;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
@@ -412,4 +414,25 @@ export async function fetchProcedureDetail(id: number): Promise<ProcedureDetailI
   if (!res.ok) return null;
   const data = await res.json();
   return data.procedure || null;
+}
+
+// API 14: đăng nhập quản trị. Trả nguyên thông báo lỗi của server (sai mật khẩu, không có quyền, bị khóa 15 phút).
+export async function adminLogin(
+  username: string,
+  password: string,
+): Promise<{ ok: true; access: string; username: string; expires_in: number } | { ok: false; error: string; status: number }> {
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/login/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    const body = await res.json().catch(() => null);
+    if (res.ok && body?.access) return { ok: true, access: body.access, username: body.user?.username || username, expires_in: body.expires_in || 3600 };
+    // Lỗi 429 của server đã kèm thời gian cần chờ trong câu báo
+    const error = (body && typeof body.error === 'string' && body.error) || `Đăng nhập không thành công (mã ${res.status}).`;
+    return { ok: false, error, status: res.status };
+  } catch {
+    return { ok: false, error: 'Không kết nối được máy chủ. Vui lòng thử lại sau.', status: 0 };
+  }
 }

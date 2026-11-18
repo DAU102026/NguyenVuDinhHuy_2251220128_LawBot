@@ -180,3 +180,12 @@ body {
   from { transform: translateX(-24px); opacity: 0; }
   to { transform: translateX(0); opacity: 1; }
 }
+
+/* Ẩn nút xem mật khẩu / xóa nhanh có sẵn của Edge (trang đã có nút hiện/ẩn mật khẩu riêng) */
+/* Mỗi bộ chọn một quy tắc: trình duyệt không hiểu một bộ chọn thì bỏ cả quy tắc gộp */
+input::-ms-reveal {
+  display: none;
+}
+input::-ms-clear {
+  display: none;
+}
