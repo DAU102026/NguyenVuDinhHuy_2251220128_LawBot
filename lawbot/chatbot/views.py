@@ -1174,6 +1174,11 @@ def procedure_detail_api(request, procedure_id):
         'status': STATUS_DISPLAY_MAP.get(pd.document.status, pd.document.status),
         'status_raw': pd.document.status,
         'note': pd.note,
+        # Thẻ căn cứ pháp lý ở trang chi tiết (Figma 58:357)
+        'document_type': pd.document.document_type,
+        'issued_date': pd.document.issued_date.strftime('%d/%m/%Y') if pd.document.issued_date else None,
+        'effective_date': pd.document.effective_date.strftime('%d/%m/%Y') if pd.document.effective_date else None,
+        'source_url': pd.document.source_url,
     } for pd in proc.procedure_documents.select_related('document').all()]
 
     return JsonResponse({

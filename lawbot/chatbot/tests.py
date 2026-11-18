@@ -1237,3 +1237,18 @@ class PublicProcedureListApiTests(TestCase):
         self.assertEqual(item['issuing_authority'], 'UBND tỉnh Ninh Bình')
         self.assertTrue(item['description'].startswith('Đối tượng thực hiện'))
         self.assertRegex(item['updated_at'], r'^\d{2}:\d{2} \d{2}/\d{2}/\d{4}$')
+
+    def test_detail_legal_documents_include_type_dates_and_source(self):
+        from datetime import date
+        from core.models import ProcedureDocument
+        proc = Procedure.objects.create(name='Đăng ký kết hôn', procedure_code='HT-KH', category='Hộ tịch')
+        doc = LegalDocument.objects.create(
+            title='Luật Hộ tịch', document_number='60/2014/QH13', document_type='Luật', content='...',
+            effective_date=date(2016, 1, 1), source_url='https://vbpl.vn/x', status='active',
+        )
+        ProcedureDocument.objects.create(procedure=proc, document=doc, note='Căn cứ pháp lý theo Cổng DVC')
+        r = self.client.get(f'/api/procedures/{proc.id}/')
+        self.assertEqual(r.status_code, 200)
+        ld = r.json()['procedure']['legal_documents'][0]
+        self.assertEqual((ld['document_type'], ld['effective_date'], ld['issued_date'], ld['source_url']),
+                         ('Luật', '01/01/2016', None, 'https://vbpl.vn/x'))
