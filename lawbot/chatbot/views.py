@@ -1135,6 +1135,11 @@ def procedures_list_api(request):
         'fee': p.fee,
         'processing_time': p.processing_time,
         'steps_count': p.step_items.count(),
+        # Dùng cho thẻ danh sách (Figma 58:2): mô tả ngắn, nhãn bản địa phương, ngày cập nhật
+        'description': (p.description or '')[:400],
+        'is_local': p.is_local,
+        'issuing_authority': p.issuing_authority,
+        'updated_at': timezone.localtime(p.updated_at).strftime('%H:%M %d/%m/%Y'),
     } for p in items]
 
     return JsonResponse({

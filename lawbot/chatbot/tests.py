@@ -1220,3 +1220,20 @@ class HealthCheckTests(TestCase):
             resp = self.client.get('/')
         self.assertEqual(resp.status_code, 503)
         self.assertEqual((resp.json()['status'], resp.json()['total_chunks']), ('degraded', None))
+
+
+class PublicProcedureListApiTests(TestCase):
+    """API 11: thẻ danh sách cần mô tả, nhãn bản địa phương và ngày cập nhật (Figma 58:2)."""
+
+    def test_list_includes_card_fields(self):
+        Procedure.objects.create(
+            name='Ninh Bình_Đính chính Giấy chứng nhận', procedure_code='LOCAL-01', category='Đất đai',
+            description='Đối tượng thực hiện: Công dân Việt Nam', is_local=True, issuing_authority='UBND tỉnh Ninh Bình',
+        )
+        r = self.client.get('/api/procedures/?page_size=100')
+        self.assertEqual(r.status_code, 200)
+        item = next(p for p in r.json()['procedures'] if p['procedure_code'] == 'LOCAL-01')
+        self.assertTrue(item['is_local'])
+        self.assertEqual(item['issuing_authority'], 'UBND tỉnh Ninh Bình')
+        self.assertTrue(item['description'].startswith('Đối tượng thực hiện'))
+        self.assertRegex(item['updated_at'], r'^\d{2}:\d{2} \d{2}/\d{2}/\d{4}$')
