@@ -9,6 +9,7 @@ import { RequireAdmin } from './pages/admin/RequireAdmin';
 import { AdminPlaceholder } from './pages/admin/AdminPlaceholder';
 import { AdminLayout } from './pages/admin/AdminLayout';
 import { AdminStatsPage } from './pages/admin/AdminStatsPage';
+import { AdminDocumentsPage } from './pages/admin/AdminDocumentsPage';
 
 // Tuyến trang. Các màn hình còn PlaceholderPage sẽ được thay theo từng giai đoạn làm lại giao diện.
 export const router = createBrowserRouter([
@@ -24,7 +25,7 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to="thong-ke" replace /> },
           { path: 'thong-ke', element: <AdminStatsPage /> },
-          { path: 'van-ban', element: <AdminPlaceholder title="Quản lý văn bản" stage="Bước 4c" /> },
+          { path: 'van-ban', element: <AdminDocumentsPage /> },
           { path: 'hieu-luc', element: <AdminPlaceholder title="Cập nhật hiệu lực" stage="Bước 4d" /> },
           { path: 'thu-tuc', element: <AdminPlaceholder title="Quản lý thủ tục" stage="Bước 4e" /> },
           { path: 'cau-hoi', element: <AdminPlaceholder title="Câu hỏi chưa trả lời" stage="Bước 4f" /> },
