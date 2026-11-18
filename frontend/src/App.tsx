@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ChatSidebar } from './components/ChatSidebar';
 import { ChatPanel } from './components/ChatPanel';
 import { CitationDrawer } from './components/CitationDrawer';
+import { FeedbackPanel } from './components/FeedbackPanel';
 import { useLocation, useNavigate } from 'react-router-dom';
 import iconPanelToggle from './assets/figma/icon-panel-toggle.svg';
 import type { ChatSession, Message } from './types';
@@ -21,6 +22,8 @@ function loadStoredSessions(): ChatSession[] {
 
 export function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const closeFeedback = useCallback(() => setFeedbackOpen(false), []);
   // Câu hỏi soạn sẵn từ trang thủ tục: nhận một lần rồi xóa khỏi lịch sử để F5 không điền lại
   const location = useLocation();
   const navigate = useNavigate();
@@ -411,7 +414,7 @@ export function App() {
         onClearAllSessions={handleClearAllSessions}
         onSelectSuggestion={handleSendMessage}
         onRenameSession={handleRenameSession}
-        onOpenFeedback={() => showNotice('Biểu mẫu góp ý đang được làm lại theo thiết kế (giai đoạn 3).')}
+        onOpenFeedback={() => setFeedbackOpen(true)}
       />
 
       <main className="relative flex min-w-0 flex-1">
@@ -443,6 +446,7 @@ export function App() {
       </main>
 
       <CitationDrawer chunkId={selectedChunkId} onClose={() => setSelectedChunkId(null)} />
+      <FeedbackPanel open={feedbackOpen} onClose={closeFeedback} sessionToken={tokenOf(activeSessionId)} />
     </div>
   );
 }

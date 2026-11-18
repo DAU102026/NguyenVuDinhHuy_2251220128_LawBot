@@ -361,7 +361,11 @@ export async function submitMessageFeedback(
   }
 }
 
-export async function submitGeneralFeedback(content: string, sessionToken?: string): Promise<boolean> {
+// API 13: góp ý hệ thống. Trả thông báo lỗi của server (vd. vượt 5 lượt/giờ) để hiển thị cho người dùng.
+export async function submitGeneralFeedback(
+  content: string,
+  sessionToken?: string,
+): Promise<{ ok: boolean; error?: string }> {
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (sessionToken) headers['X-Session-Token'] = sessionToken;
@@ -371,10 +375,12 @@ export async function submitGeneralFeedback(content: string, sessionToken?: stri
       headers,
       body: JSON.stringify({ content }),
     });
-    return res.ok;
+    if (res.ok) return { ok: true };
+    const body = await res.json().catch(() => null);
+    return { ok: false, error: (body && typeof body.error === 'string' && body.error) || `Không gửi được góp ý (mã ${res.status}).` };
   } catch (err) {
     console.error('Lỗi gửi góp ý hệ thống:', err);
-    return false;
+    return { ok: false, error: 'Không kết nối được máy chủ. Vui lòng thử lại sau.' };
   }
 }
 
