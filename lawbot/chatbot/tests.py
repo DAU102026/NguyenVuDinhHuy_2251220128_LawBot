@@ -867,6 +867,26 @@ class AdminQuestionsAndStatsApiTests(TestCase):
         self.assertEqual((d['latency_sample_size'], d['unanswered_questions'], d['unanswered_unresolved']), (2, 2, 2))
         self.assertEqual((d['feedback_summary']['likes'], d['feedback_summary']['dislikes']), (1, 1))
 
+    def test_api21_analytics_period_counts_rates_and_domains(self):
+        # Gắn căn cứ cho 2 câu đã trả lời: một thủ tục Hộ tịch, một luật Đất đai
+        ChatMessage.objects.filter(pk=self.ok1.pk).update(sources=[{'rank': 1, 'source_type': 'procedure', 'category': 'Hộ tịch'}], confidence_score=0.9)
+        ChatMessage.objects.filter(pk=self.ok2.pk).update(sources=[{'rank': 1, 'source_type': 'law', 'source_title': 'Luật Đất đai số 31/2024/QH15'}], confidence_score=0.7)
+        a = self.client.get('/api/admin/system-stats/?days=7').json()['analytics']
+        self.assertEqual(a['period']['days'], 7)
+        self.assertEqual(a['questions']['total'], 5)  # 5 câu người dùng trong setUp, đều hôm nay
+        self.assertEqual(len(a['questions']['per_day']), 7)
+        self.assertEqual(a['questions']['per_day'][-1]['count'], 5)
+        ans = a['answers']
+        self.assertEqual((ans['legal_total'], ans['grounded'], ans['refused'], ans['llm_errors']), (4, 2, 1, 1))
+        self.assertEqual(ans['grounded_rate'], 66.7)  # 2/3, không tính lượt Gemini lỗi
+        self.assertEqual(a['latency']['median_total_ms'], 2000.0)
+        self.assertEqual(a['confidence']['mean'], 0.8)
+        doms = {d['name']: d['count'] for d in a['domains']}
+        self.assertEqual((doms['Hộ tịch'], doms['Đất đai'], doms['Lao động']), (1, 1, 0))
+        self.assertEqual((a['ratings']['likes'], a['ratings']['dislikes']), (1, 1))
+        # Kỳ không hợp lệ quay về 30 ngày
+        self.assertEqual(self.client.get('/api/admin/system-stats/?days=5').json()['analytics']['period']['days'], 30)
+
     def test_api21_empty_database_has_no_fake_numbers(self):
         ChatMessage.objects.all().delete()
         body = self.client.get('/api/admin/system-stats/').json()

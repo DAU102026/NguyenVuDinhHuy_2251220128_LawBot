@@ -11,7 +11,8 @@ import secrets
 import time
 import json
 import logging
-from datetime import timedelta
+from collections import Counter
+from datetime import datetime, timedelta
 from typing import Optional
 
 import re
@@ -1973,6 +1974,112 @@ def admin_unanswered_questions_api(request, message_id: Optional[int] = None):
     return JsonResponse({'success': True, 'total': total, 'page': page, 'limit': limit, 'items': items}, status=200)
 
 
+# ---------- Thống kê theo kỳ cho màn Thống kê quản trị (Figma 58:1521) ----------
+# Câu hỏi không lưu lĩnh vực: suy ra từ căn cứ xếp hạng 1 của câu trả lời
+# (thủ tục: theo lĩnh vực của thủ tục; văn bản: theo từ khóa trong tên văn bản).
+_DOMAIN_KEYWORDS = [
+    ('Đất đai', ('đất đai', 'nhà ở', 'bất động sản', 'quy hoạch')),
+    ('Lao động', ('lao động', 'bảo hiểm', 'việc làm', 'bhxh', 'tiền lương', 'an toàn, vệ sinh lao động')),
+    ('Hộ tịch', ('hộ tịch', 'hôn nhân', 'cư trú', 'nuôi con', 'căn cước', 'quốc tịch', 'chứng thực')),
+]
+ANALYTICS_PERIODS = (7, 30, 90)
+
+
+def _domain_of_source(src: dict) -> str:
+    if src.get('source_type') == 'procedure':
+        cat = src.get('category') or ''
+        return 'Lao động' if cat in ('Lao động', 'Bảo hiểm') else (cat if cat in ('Đất đai', 'Hộ tịch') else 'Khác')
+    title = (src.get('source_title') or '').lower()
+    for name, keys in _DOMAIN_KEYWORDS:
+        if any(k in title for k in keys):
+            return name
+    return 'Khác'
+
+
+def _median(values):
+    vals = sorted(values)
+    if not vals:
+        return None
+    mid = len(vals) // 2
+    return round(vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2, 1)
+
+
+def build_admin_analytics(days: int) -> dict:
+    tz_now = timezone.localtime()
+    end_date = tz_now.date()
+    start_date = end_date - timedelta(days=days - 1)
+    start_dt = timezone.make_aware(datetime.combine(start_date, datetime.min.time()), timezone.get_current_timezone())
+
+    user_msgs = ChatMessage.objects.filter(models.Q(role='user') | models.Q(sender='user'), created_at__gte=start_dt)
+    bot_msgs = ChatMessage.objects.filter(models.Q(role='assistant') | models.Q(sender='bot'), created_at__gte=start_dt)
+
+    # Số câu hỏi theo ngày (giờ Việt Nam), đủ mọi ngày trong kỳ kể cả ngày không có câu nào
+    per_day = {start_date + timedelta(days=i): 0 for i in range(days)}
+    questions = Counter()
+    for created, content, intent in user_msgs.values_list('created_at', 'content', 'intent'):
+        d = timezone.localtime(created).date()
+        if d in per_day:
+            per_day[d] += 1
+        # "Câu hỏi hay gặp" chỉ tính câu pháp lý, bỏ câu chào hỏi / cảm ơn
+        key = ' '.join(str(content or '').lower().split()).rstrip('?.! ')
+        if key and intent == 'legal':
+            questions[key] += 1
+    series = [{'date': d.isoformat(), 'count': c} for d, c in sorted(per_day.items())]
+    total_q = sum(per_day.values())
+    active = [x for x in series if x['count'] > 0]
+    peak = max(active, key=lambda x: x['count']) if active else None
+    low = min(active, key=lambda x: x['count']) if active else None
+
+    legal = list(bot_msgs.filter(intent='legal').values('is_unanswered', 'timing', 'confidence_score', 'sources', 'rating'))
+    llm_errors = [m for m in legal if isinstance(m['timing'], dict) and m['timing'].get('llm_error')]
+    refused = [m for m in legal if m['is_unanswered'] and m not in llm_errors]
+    answered = [m for m in legal if not m['is_unanswered'] and m not in llm_errors]
+    totals = [float(m['timing']['total_ms']) for m in answered
+              if isinstance(m['timing'], dict) and isinstance(m['timing'].get('total_ms'), (int, float))]
+    confs = [float(m['confidence_score']) for m in answered if isinstance(m['confidence_score'], (int, float))]
+
+    domains = Counter()
+    for m in answered:
+        srcs = [x for x in (m['sources'] or []) if isinstance(x, dict)]
+        if srcs:
+            domains[_domain_of_source(sorted(srcs, key=lambda x: x.get('rank') or 99)[0])] += 1
+    dom_total = sum(domains.values())
+    order = ['Đất đai', 'Lao động', 'Hộ tịch', 'Khác']
+    domain_rows = [{'name': n, 'count': domains[n], 'pct': round(domains[n] / dom_total * 100, 1) if dom_total else 0.0}
+                   for n in order if domains[n] or n != 'Khác']
+
+    likes = sum(1 for m in legal if m['rating'] == 1)
+    dislikes = sum(1 for m in legal if m['rating'] == -1)
+    judged = len(answered) + len(refused)
+    return {
+        'period': {'days': days, 'from': start_date.strftime('%d/%m/%Y'), 'to': end_date.strftime('%d/%m/%Y')},
+        'questions': {
+            'total': total_q,
+            'avg_per_day': round(total_q / days, 1),
+            'per_day': series,
+            'peak': peak,
+            'low': low,
+            'top': [{'text': t, 'count': c} for t, c in questions.most_common(3)],
+        },
+        'answers': {
+            'legal_total': len(legal),
+            'grounded': len(answered),
+            'refused': len(refused),
+            'llm_errors': len(llm_errors),
+            # Tỷ lệ có căn cứ: trong các câu pháp lý hệ thống xét được (bỏ lượt Gemini lỗi)
+            'grounded_rate': round(len(answered) / judged * 100, 1) if judged else None,
+            'refused_rate': round(len(refused) / judged * 100, 1) if judged else None,
+        },
+        'latency': {'median_total_ms': _median(totals), 'sample_size': len(totals)},
+        'confidence': {'mean': round(sum(confs) / len(confs), 3) if confs else None,
+                       'threshold': getattr(settings, 'RAG_CONFIDENCE_THRESHOLD', 0.20)},
+        'domains': domain_rows,
+        'domains_basis': dom_total,
+        'ratings': {'likes': likes, 'dislikes': dislikes,
+                    'approval_rate': round(likes / (likes + dislikes) * 100, 1) if (likes + dislikes) else None},
+    }
+
+
 @csrf_exempt
 def admin_system_stats_api(request):
     """
@@ -2002,8 +2109,16 @@ def admin_system_stats_api(request):
     dislikes = rated.filter(rating=-1).count()
     unanswered = ChatMessage.objects.filter(role='assistant', is_unanswered=True)
 
+    try:
+        days = int(request.GET.get('days', 30))
+    except (TypeError, ValueError):
+        days = 30
+    if days not in ANALYTICS_PERIODS:
+        days = 30
+
     return JsonResponse({
         'success': True,
+        'analytics': build_admin_analytics(days),
         'total_docs': LegalDocument.objects.count(),
         'total_procedures': Procedure.objects.count(),
         'total_chunks': DocumentChunk.objects.count(),
