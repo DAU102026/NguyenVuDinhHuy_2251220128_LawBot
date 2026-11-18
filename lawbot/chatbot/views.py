@@ -1534,6 +1534,11 @@ def admin_document_upload_api(request):
     doc_number = (request.POST.get('number') or request.POST.get('document_number') or '').strip()
     doc_type = (request.POST.get('doc_type') or request.POST.get('document_type') or 'Luật').strip()
     content = request.POST.get('content', '').strip()
+    issued_date, err1 = parse_optional_date(request.POST.get('issued_date'), 'issued_date')
+    effective_date, err2 = parse_optional_date(request.POST.get('effective_date'), 'effective_date')
+    if err1 or err2:
+        return JsonResponse({'success': False, 'error': err1 or err2}, status=400)
+    source_url = (request.POST.get('source_url') or '').strip()
 
     if doc_type not in DOCUMENT_TYPES:
         return JsonResponse({'success': False, 'error': f'"doc_type" phải là một trong: {", ".join(DOCUMENT_TYPES)}.'}, status=400)
@@ -1560,7 +1565,7 @@ def admin_document_upload_api(request):
     if existing:
         return JsonResponse({
             'success': False,
-            'error': f'Văn bản số {doc_number} đã có trong hệ thống (id={existing.id}). Dùng API 23 để sửa nội dung.',
+            'error': f'Văn bản số {doc_number} đã có trong kho. Hãy sửa văn bản đó thay vì tải lên lại.',
             'document_id': existing.id,
         }, status=409)
 
@@ -1575,6 +1580,9 @@ def admin_document_upload_api(request):
                 document_type=doc_type,
                 content=content,
                 status='active',
+                issued_date=issued_date,
+                effective_date=effective_date,
+                source_url=source_url,
                 uploaded_by=user,
                 last_checked_at=timezone.now(),
             )
@@ -1707,6 +1715,17 @@ def admin_chunk_validity_api(request, chunk_id):
 
 PROCEDURE_CATEGORIES = [value for value, _ in Procedure.CATEGORY_CHOICES]
 DOCUMENT_TYPES = [value for value, _ in LegalDocument.DOCUMENT_TYPE_CHOICES]
+
+
+def parse_optional_date(value, field: str):
+    """Ngày tùy chọn dạng YYYY-MM-DD (ô <input type="date">). Trả (date|None, lỗi|None); chuỗi rỗng = xóa ngày."""
+    from datetime import date
+    if value in (None, ''):
+        return None, None
+    try:
+        return date.fromisoformat(str(value).strip()), None
+    except ValueError:
+        return None, f'"{field}" phải có dạng YYYY-MM-DD.'
 DOCUMENT_STATUSES = ('active', 'partially_expired', 'expired')
 
 
@@ -1978,9 +1997,9 @@ def admin_unanswered_questions_api(request, message_id: Optional[int] = None):
 # Câu hỏi không lưu lĩnh vực: suy ra từ căn cứ xếp hạng 1 của câu trả lời
 # (thủ tục: theo lĩnh vực của thủ tục; văn bản: theo từ khóa trong tên văn bản).
 _DOMAIN_KEYWORDS = [
-    ('Đất đai', ('đất đai', 'nhà ở', 'bất động sản', 'quy hoạch')),
-    ('Lao động', ('lao động', 'bảo hiểm', 'việc làm', 'bhxh', 'tiền lương', 'an toàn, vệ sinh lao động')),
-    ('Hộ tịch', ('hộ tịch', 'hôn nhân', 'cư trú', 'nuôi con', 'căn cước', 'quốc tịch', 'chứng thực')),
+    ('Đất đai', ('đất', 'nhà ở', 'bất động sản', 'quy hoạch', 'tái định cư')),
+    ('Lao động', ('lao động', 'bảo hiểm', 'việc làm', 'bhxh', 'tiền lương')),
+    ('Hộ tịch', ('hộ tịch', 'hôn nhân', 'cư trú', 'nuôi con', 'căn cước', 'quốc tịch', 'chứng thực', 'bộ tư pháp')),
 ]
 ANALYTICS_PERIODS = (7, 30, 90)
 
@@ -2182,6 +2201,13 @@ def admin_documents_list_api(request):
         'last_checked_at': d.last_checked_at.strftime('%d/%m/%Y') if d.last_checked_at else None,
         'needs_review': bool(d.last_checked_at and d.last_checked_at < cutoff_date),
         'chunk_count': d.chunk_count,
+        # Màn Quản lý văn bản (Figma 58:948): lĩnh vực suy từ tên văn bản như ở màn Thống kê
+        'domain': _domain_of_source({'source_type': 'law', 'source_title': d.title}),
+        'issued_date': d.issued_date.strftime('%d/%m/%Y') if d.issued_date else None,
+        'issued_date_iso': d.issued_date.isoformat() if d.issued_date else None,
+        'effective_date_iso': d.effective_date.isoformat() if d.effective_date else None,
+        'source_url': d.source_url,
+        'updated_at': timezone.localtime(d.updated_at).strftime('%H:%M %d/%m/%Y'),
     } for d in items]
 
     return JsonResponse({
@@ -2252,6 +2278,16 @@ def admin_document_detail_api(request, document_id):
         if data['status'] not in DOCUMENT_STATUSES:
             return bad(f'"status" phải là một trong: {", ".join(DOCUMENT_STATUSES)}.')
         doc.status = data['status']
+    for key in ('issued_date', 'effective_date'):
+        if key in data:
+            day, err = parse_optional_date(data[key], key)
+            if err:
+                return bad(err)
+            setattr(doc, key, day)
+    if 'source_url' in data:
+        if not isinstance(data['source_url'], str):
+            return bad('"source_url" phải là chuỗi văn bản.')
+        doc.source_url = data['source_url'].strip()
     content_changed = 'content' in data and data['content'].strip() != (doc.content or '').strip()
     if 'content' in data:
         if not data['content'].strip():

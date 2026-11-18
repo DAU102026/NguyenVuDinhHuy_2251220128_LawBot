@@ -21,6 +21,7 @@ class LegalDocument(models.Model):
 
     DOCUMENT_TYPE_CHOICES = [
         ('Luật', 'Luật'),
+        ('Bộ luật', 'Bộ luật'),  # vd. Bộ luật Lao động 45/2019/QH14
         ('Nghị định', 'Nghị định'),
         ('Thông tư', 'Thông tư'),
         ('Quyết định', 'Quyết định'),

@@ -938,11 +938,34 @@ class AdminDocumentApiTests(TestCase):
         self.doc.refresh_from_db()
         self.assertEqual((self.doc.status, self.doc.title), ('expired', 'Luật Hộ tịch'))
 
+    def test_api15_accepts_bo_luat_type(self, _emb):
+        resp = self._upload(title='Bộ luật Thử', doc_type='Bộ luật', number='98/2026/QH15', content=_LAW_TEXT)
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(LegalDocument.objects.get(document_number='98/2026/QH15').document_type, 'Bộ luật')
+
     def test_api15_rejects_bad_type_and_unsupported_file(self, _emb):
         self.assertEqual(self._upload(title='X', doc_type='Hiến pháp', number='1/X', content=_LAW_TEXT).status_code, 400)
         resp = self._upload(title='X', doc_type='Luật', number='2/X', file=SimpleUploadedFile('a.docx', b'xx'))
         self.assertEqual(resp.status_code, 400)
         self.assertFalse(LegalDocument.objects.filter(document_number__in=['1/X', '2/X']).exists())
+
+    def test_api15_22_23_dates_source_and_domain(self, _emb):
+        resp = self._upload(title='Luật Đất đai', doc_type='Luật', number='31/2024/QH15', content=_LAW_TEXT,
+                            issued_date='2024-01-18', effective_date='2024-08-01', source_url='https://vbpl.vn/dd')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(self._upload(title='Z', doc_type='Luật', number='4/Z', content=_LAW_TEXT,
+                                      issued_date='18/01/2024').status_code, 400)
+        rows = {d['document_number']: d for d in self.client.get('/api/admin/documents/?page_size=100').json()['documents']}
+        dd = rows['31/2024/QH15']
+        self.assertEqual((dd['domain'], dd['issued_date'], dd['effective_date'], dd['source_url']),
+                         ('Đất đai', '18/01/2024', '01/08/2024', 'https://vbpl.vn/dd'))
+        self.assertEqual(rows['60/2014/QH13']['domain'], 'Hộ tịch')
+        doc_id = dd['id']
+        put = self.client.put(f'/api/admin/documents/{doc_id}/', data=json.dumps({'effective_date': '', 'source_url': 'https://vbpl.vn/x'}),
+                              content_type='application/json')
+        self.assertEqual(put.status_code, 200, put.content)
+        doc = LegalDocument.objects.get(id=doc_id)
+        self.assertEqual((doc.effective_date, doc.source_url), (None, 'https://vbpl.vn/x'))
 
     def test_api15_embedding_failure_leaves_no_half_saved_document(self, emb):
         emb.side_effect = RuntimeError('model lỗi')
