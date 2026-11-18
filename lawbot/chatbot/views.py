@@ -2172,7 +2172,7 @@ def admin_documents_list_api(request):
     q = request.GET.get('q', '').strip()
     status_filter = request.GET.get('status', '').strip()
 
-    queryset = LegalDocument.objects.annotate(chunk_count=models.Count('chunks')).order_by('-created_at')
+    queryset = LegalDocument.objects.select_related('replaced_by').annotate(chunk_count=models.Count('chunks')).order_by('-created_at')
     if q:
         queryset = queryset.filter(models.Q(title__icontains=q) | models.Q(document_number__icontains=q))
     if status_filter:
@@ -2208,6 +2208,10 @@ def admin_documents_list_api(request):
         'effective_date_iso': d.effective_date.isoformat() if d.effective_date else None,
         'source_url': d.source_url,
         'updated_at': timezone.localtime(d.updated_at).strftime('%H:%M %d/%m/%Y'),
+        # Màn Cập nhật hiệu lực (Figma 58:3052): ngày rà soát để tính số ngày, văn bản thay thế
+        'last_checked_iso': timezone.localtime(d.last_checked_at).date().isoformat() if d.last_checked_at else None,
+        'replaced_by_id': d.replaced_by_id,
+        'replaced_by_number': d.replaced_by.document_number if d.replaced_by else None,
     } for d in items]
 
     return JsonResponse({

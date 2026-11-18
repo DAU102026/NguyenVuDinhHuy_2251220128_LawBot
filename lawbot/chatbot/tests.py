@@ -967,6 +967,15 @@ class AdminDocumentApiTests(TestCase):
         doc = LegalDocument.objects.get(id=doc_id)
         self.assertEqual((doc.effective_date, doc.source_url), (None, 'https://vbpl.vn/x'))
 
+    def test_api22_lists_review_date_and_replacement(self, _emb):
+        new = LegalDocument.objects.create(document_number='74/2025/QH15', title='Luật Việc làm mới', document_type='Luật')
+        self.assertEqual(self._patch({'status': 'expired', 'replaced_by_id': new.id, 'last_checked_at': '2026-01-05'}).status_code, 200)
+        rows = {d['document_number']: d for d in self.client.get('/api/admin/documents/?page_size=100').json()['documents']}
+        old = rows['60/2014/QH13']
+        self.assertEqual((old['status'], old['replaced_by_id'], old['replaced_by_number'], old['last_checked_iso']),
+                         ('expired', new.id, '74/2025/QH15', '2026-01-05'))
+        self.assertIsNone(rows['74/2025/QH15']['replaced_by_number'])
+
     def test_api15_embedding_failure_leaves_no_half_saved_document(self, emb):
         emb.side_effect = RuntimeError('model lỗi')
         resp = self._upload(title='Y', doc_type='Luật', number='3/Y', content=_LAW_TEXT)
