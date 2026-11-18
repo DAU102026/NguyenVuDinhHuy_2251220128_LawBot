@@ -10,6 +10,7 @@ import { AdminPlaceholder } from './pages/admin/AdminPlaceholder';
 import { AdminLayout } from './pages/admin/AdminLayout';
 import { AdminStatsPage } from './pages/admin/AdminStatsPage';
 import { AdminDocumentsPage } from './pages/admin/AdminDocumentsPage';
+import { AdminValidityPage } from './pages/admin/AdminValidityPage';
 
 // Tuyến trang. Các màn hình còn PlaceholderPage sẽ được thay theo từng giai đoạn làm lại giao diện.
 export const router = createBrowserRouter([
@@ -26,7 +27,7 @@ export const router = createBrowserRouter([
           { index: true, element: <Navigate to="thong-ke" replace /> },
           { path: 'thong-ke', element: <AdminStatsPage /> },
           { path: 'van-ban', element: <AdminDocumentsPage /> },
-          { path: 'hieu-luc', element: <AdminPlaceholder title="Cập nhật hiệu lực" stage="Bước 4d" /> },
+          { path: 'hieu-luc', element: <AdminValidityPage /> },
           { path: 'thu-tuc', element: <AdminPlaceholder title="Quản lý thủ tục" stage="Bước 4e" /> },
           { path: 'cau-hoi', element: <AdminPlaceholder title="Câu hỏi chưa trả lời" stage="Bước 4f" /> },
           { path: '*', element: <AdminPlaceholder title="Không tìm thấy trang quản trị" stage="404" /> },

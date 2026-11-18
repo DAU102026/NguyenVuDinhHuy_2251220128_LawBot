@@ -84,6 +84,9 @@ export interface AdminDocument {
   domain: string;
   source_url: string;
   updated_at: string;
+  last_checked_iso: string | null;
+  replaced_by_id: number | null;
+  replaced_by_number: string | null;
 }
 
 export const fetchAdminDocuments = () =>
@@ -100,3 +103,19 @@ export const updateAdminDocument = (id: number, data: Record<string, string>) =>
 
 export const deleteAdminDocument = (id: number) =>
   adminRequest<{ deleted_chunks: number }>(`/api/admin/documents/${id}/`, { method: 'DELETE' });
+
+/* ---------- API 16: cập nhật hiệu lực văn bản ---------- */
+export const DOCUMENT_STATUSES = [
+  { value: 'active', label: 'Còn hiệu lực' },
+  { value: 'partially_expired', label: 'Hết hiệu lực một phần' },
+  { value: 'expired', label: 'Hết hiệu lực' },
+] as const;
+
+// Không gửi last_checked_at thì server lấy hôm nay làm ngày rà soát
+export const updateDocumentValidity = (
+  id: number,
+  body: { status?: string; replaced_by_id?: number | null; last_checked_at?: string },
+) => adminRequest<{ status: string; status_display: string; last_checked_at: string }>(`/api/admin/documents/${id}/validity/`, {
+  method: 'PATCH',
+  body: JSON.stringify(body),
+});
