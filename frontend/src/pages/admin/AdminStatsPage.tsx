@@ -117,7 +117,7 @@ export function AdminStatsPage() {
                   aria-checked={days === p.days}
                   onClick={() => setDays(p.days)}
                   className={`rounded-sm px-3 py-1 text-[10px] font-semibold leading-[14px] tracking-[0.4px] ${
-                    days === p.days ? 'bg-white text-law-navy drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)]' : 'text-law-muted hover:text-law-ink'
+                    days === p.days ? 'bg-white text-law-navy shadow-law-panel ring-1 ring-law-border/40' : 'text-law-muted hover:text-law-ink'
                   }`}
                 >
                   {p.label}
@@ -182,7 +182,7 @@ export function AdminStatsPage() {
 
         {/* 2 biểu đồ */}
         <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-          <div className="flex flex-col overflow-hidden rounded-lg bg-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] xl:col-span-7">
+          <div className="flex flex-col overflow-hidden rounded-lg bg-white shadow-law-panel ring-1 ring-law-border/40 xl:col-span-7">
             <div className="flex flex-col gap-4 p-6">
               <div>
                 <h2 className="font-serif text-xl font-medium leading-7 text-law-navy">Tần suất câu hỏi theo ngày</h2>
@@ -201,7 +201,7 @@ export function AdminStatsPage() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-6 rounded-lg bg-white p-6 drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] xl:col-span-5">
+          <div className="flex flex-col gap-6 rounded-lg bg-white p-6 shadow-law-panel ring-1 ring-law-border/40 xl:col-span-5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="font-serif text-xl font-medium leading-7 text-law-navy">Cơ cấu truy vấn theo lĩnh vực</h2>
@@ -228,7 +228,7 @@ export function AdminStatsPage() {
               <span className="text-[10px] font-semibold uppercase leading-[14px] tracking-[0.5px] text-law-muted">Câu hỏi pháp lý gặp nhiều nhất</span>
               {a && a.questions.top.length ? (
                 a.questions.top.map((q) => (
-                  <span key={q.text} className="flex w-fit max-w-full items-center gap-2 rounded-sm bg-white px-2 py-0.5 text-xs leading-[18px] text-law-ink drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)]">
+                  <span key={q.text} className="flex w-fit max-w-full items-center gap-2 rounded-sm bg-white px-2 py-0.5 text-xs leading-[18px] text-law-ink shadow-law-panel ring-1 ring-law-border/40">
                     <span className="truncate first-letter:uppercase">{q.text}</span>
                     <span className="shrink-0 text-[10px] font-semibold text-law-subtle">×{q.count}</span>
                   </span>
@@ -241,7 +241,7 @@ export function AdminStatsPage() {
         </section>
 
         {/* Chỉ số tin cậy RAG */}
-        <section className="flex flex-col gap-4 rounded-lg bg-white p-6 drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)]">
+        <section className="flex flex-col gap-4 rounded-lg bg-white p-6 shadow-law-panel ring-1 ring-law-border/40">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
             <div className="flex items-center gap-3">
               <span className="flex size-8 items-center justify-center rounded bg-law-chip">
@@ -297,7 +297,7 @@ const DOMAIN_LABEL: Record<string, string> = {
 };
 
 const MetricCard: React.FC<{ label: string; icon: string; iw: number; ih: number; value: string; accent: string; note: string }> = ({ label, icon, iw, ih, value, accent, note }) => (
-  <div className="flex flex-col gap-3.5 rounded-lg bg-white p-6 drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)]">
+  <div className="flex flex-col gap-3.5 rounded-lg bg-white p-6 shadow-law-panel ring-1 ring-law-border/40">
     <div className="flex items-start justify-between gap-2">
       <span className="text-xs font-medium leading-4 tracking-[0.24px] text-law-muted">{label}</span>
       <img src={icon} alt="" width={iw} height={ih} className="shrink-0" />

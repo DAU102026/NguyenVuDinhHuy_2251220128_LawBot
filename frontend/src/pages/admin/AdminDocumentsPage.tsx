@@ -129,7 +129,7 @@ export function AdminDocumentsPage() {
       </section>
 
       {/* Thanh lọc */}
-      <section className="flex flex-wrap items-center gap-3 rounded-lg bg-law-surface p-3" aria-label="Lọc văn bản">
+      <section className="flex flex-wrap items-center gap-3 rounded-lg bg-white p-3 shadow-law-panel ring-1 ring-law-border/40" aria-label="Lọc văn bản">
         <label className="relative flex min-w-[220px] flex-1 items-center">
           <img src={iconSearchSm} alt="" width={13.5} height={13.5} className="pointer-events-none absolute left-3" />
           <span className="sr-only">Tìm văn bản</span>
@@ -160,7 +160,7 @@ export function AdminDocumentsPage() {
       </section>
 
       {/* Bảng văn bản */}
-      <section className="overflow-hidden rounded-lg bg-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)]">
+      <section className="overflow-hidden rounded-lg bg-white shadow-law-panel ring-1 ring-law-border/40">
         <div className="overflow-x-auto">
           {/* Độ rộng cột cố định: đổi trang không làm bảng xê dịch */}
           <table className="w-full min-w-[920px] table-fixed border-collapse text-left">
@@ -269,7 +269,7 @@ export function AdminDocumentsPage() {
 
       {/* Thẻ thông tin */}
       <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="flex flex-col gap-2 rounded-lg bg-law-surface p-5">
+        <div className="flex flex-col gap-2 rounded-lg bg-white p-5 shadow-law-panel ring-1 ring-law-border/40">
           <span className="flex items-center gap-2 text-xs font-semibold text-law-navy">
             <img src={iconProvenance} alt="" width={12} height={15} />
             Nguồn dữ liệu
@@ -333,7 +333,7 @@ export function AdminDocumentsPage() {
 }
 
 const Metric: React.FC<{ icon: string; label: string; value: React.ReactNode; unit: string; note: string; warn?: boolean }> = ({ icon, label, value, unit, note, warn }) => (
-  <div className="flex flex-col gap-1 rounded-lg bg-law-surface p-4">
+  <div className="flex flex-col gap-1 rounded-lg bg-white p-4 shadow-law-panel ring-1 ring-law-border/40">
     <span className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase leading-[14px] tracking-[0.5px] text-law-muted">
       {label}
       <img src={icon} alt="" width={15} height={15} className="shrink-0" />

@@ -94,6 +94,10 @@ export default {
         'law-header': '0 1px 21px rgba(28, 38, 48, 0.05)',
         'law-pill': '0 1px 3px rgba(28, 38, 48, 0.03)',
         'law-card': '0 4px 12px rgba(0, 54, 107, 0.06)',
+        // Khu quản trị: tách khung trắng, sidebar, header khỏi nền trang
+        'law-panel': '0 1px 2px rgba(18, 28, 38, 0.06), 0 2px 8px rgba(0, 54, 107, 0.06)',
+        'law-aside': '2px 0 12px rgba(0, 54, 107, 0.08)',
+        'law-bar': '0 2px 10px rgba(0, 54, 107, 0.08)',
       }
     },
   },

@@ -64,7 +64,7 @@ export function AdminLayout() {
   };
 
   const aside = (
-    <aside className="flex h-full w-[288px] flex-col justify-between bg-law-surface drop-shadow-[0_1px_4px_rgba(0,0,0,0.04)]">
+    <aside className="relative z-20 flex h-full w-[288px] flex-col justify-between border-r border-law-border/60 bg-law-chip shadow-law-aside">
       <div className="flex flex-col">
         <div className="flex flex-col gap-1 p-6">
           <Link to="/quan-tri/thong-ke" className="flex h-[42px] items-center gap-1" aria-label="LawBot - trang quản trị">
@@ -74,7 +74,7 @@ export function AdminLayout() {
               <span className="text-[10px] leading-[12.5px] text-law-subtle">Trợ lý tra cứu pháp luật &amp; TTHC</span>
             </span>
           </Link>
-          <span className="mt-1 flex w-fit items-center gap-1.5 rounded bg-[#dfe9f7] px-2 py-0.5 text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-ink">
+          <span className="mt-1 flex w-fit items-center gap-1.5 rounded bg-white px-2 py-0.5 text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-ink">
             <span className="size-1.5 rounded-full bg-law-navy" aria-hidden="true" />
             Quản trị hệ thống
           </span>
@@ -87,7 +87,7 @@ export function AdminLayout() {
               onClick={() => setNavOpen(false)}
               className={({ isActive }) =>
                 `flex items-center justify-between rounded px-4 py-2.5 text-sm font-medium leading-5 ${
-                  isActive ? 'bg-law-active/50 text-law-navy' : 'text-law-muted hover:bg-law-hover'
+                  isActive ? 'bg-white text-law-navy shadow-law-pill ring-1 ring-law-border/50' : 'text-law-muted hover:bg-white/60'
                 }`
               }
             >
@@ -106,7 +106,7 @@ export function AdminLayout() {
           ))}
         </nav>
       </div>
-      <div className="flex flex-col gap-2 bg-law-chip/50 p-4">
+      <div className="flex flex-col gap-2 border-t border-law-border/50 bg-law-surface/60 p-4">
         <div className="flex items-center gap-2 p-1">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-law-navy">
             <img src={iconAvatar} alt="" width={12} height={12} />
@@ -139,7 +139,7 @@ export function AdminLayout() {
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-16 shrink-0 items-center justify-between gap-3 bg-law-surface px-4 drop-shadow-[0_1px_4px_rgba(0,0,0,0.04)] sm:px-6">
+        <header className="relative z-10 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-law-border/50 bg-white px-4 shadow-law-bar sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button type="button" onClick={() => setNavOpen(true)} className="rounded px-2 py-1 text-lg text-law-navy hover:bg-law-hover lg:hidden" aria-label="Mở menu quản trị">
               ☰
