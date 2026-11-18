@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { clearAdminSession, getAdminSession } from '../../services/adminAuth';
-import { AdminAuthError, fetchAdminStats } from '../../services/adminApi';
+import { AdminAuthError, UNANSWERED_CHANGED, fetchAdminStats } from '../../services/adminApi';
 import logoScale from '../../assets/figma/logo-scale.svg';
 import navDocuments from '../../assets/figma/nav-documents.svg';
 import navValidity from '../../assets/figma/nav-validity.svg';
@@ -50,8 +50,19 @@ export function AdminLayout() {
       .catch((e) => {
         if (e instanceof AdminAuthError) navigate('/quan-tri/dang-nhap', { replace: true, state: { from: location.pathname, expired: true } });
       });
+    // Trang khác đổi trạng thái câu hỏi: cập nhật huy hiệu ngay, không chờ tải lại trang
+    const onChanged = (e: Event) => {
+      const count = (e as CustomEvent<number | undefined>).detail;
+      if (typeof count === 'number') setUnresolved(count);
+      else
+        fetchAdminStats(30)
+          .then((s) => alive && setUnresolved(s.details.unanswered_unresolved))
+          .catch(() => {});
+    };
+    window.addEventListener(UNANSWERED_CHANGED, onChanged);
     return () => {
       alive = false;
+      window.removeEventListener(UNANSWERED_CHANGED, onChanged);
     };
     // chỉ tải một lần khi vào khu quản trị
     // eslint-disable-next-line react-hooks/exhaustive-deps

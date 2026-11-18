@@ -146,3 +146,35 @@ export const createAdminProcedure = (data: ProcedurePayload) =>
 
 export const updateAdminProcedure = (id: number, data: ProcedurePayload) =>
   adminRequest<{ procedure_id: number; updated_at: string } & ReindexResult>(`/api/admin/procedures/${id}/`, { method: 'PUT', body: JSON.stringify(data) });
+
+/* ---------- API 20: câu hỏi chưa trả lời được ---------- */
+export interface UnansweredItem {
+  id: number;
+  query: string;
+  rewritten_query: string;
+  confidence_score: number | null;
+  reason: 'low_confidence' | 'llm_error';
+  is_resolved: boolean;
+  session_id: string;
+  created_at: string; // "dd/mm/YYYY HH:MM" giờ Việt Nam
+}
+
+// API giới hạn 100 dòng/trang: tải lần lượt tới hết
+export async function fetchAllUnanswered(): Promise<UnansweredItem[]> {
+  const all: UnansweredItem[] = [];
+  for (let page = 1; page <= 50; page++) {
+    const res = await adminRequest<{ total: number; items: UnansweredItem[] }>(`/api/admin/unanswered-questions/?page=${page}&limit=100`);
+    all.push(...res.items);
+    if (all.length >= res.total || !res.items.length) break;
+  }
+  return all;
+}
+
+export const setUnansweredResolved = (id: number, isResolved: boolean) =>
+  adminRequest<{ success: boolean }>(`/api/admin/unanswered-questions/${id}/`, { method: 'PATCH', body: JSON.stringify({ is_resolved: isResolved }) });
+
+// Báo cho huy hiệu "Câu hỏi chưa trả lời" ở sidebar cập nhật ngay.
+// Có count thì đặt thẳng số đó, không có thì sidebar tự tải lại từ API 21.
+export const UNANSWERED_CHANGED = 'lawbot:unanswered-changed';
+export const notifyUnansweredChanged = (count?: number) =>
+  window.dispatchEvent(new CustomEvent<number | undefined>(UNANSWERED_CHANGED, { detail: count }));

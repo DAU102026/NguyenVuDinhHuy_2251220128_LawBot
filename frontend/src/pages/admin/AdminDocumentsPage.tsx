@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AdminAuthError, type AdminDocument, deleteAdminDocument, fetchAdminDocuments } from '../../services/adminApi';
 import { searchPhraseFirst } from '../../utils/procedures';
 import { DocumentFormModal } from './DocumentFormModal';
@@ -26,7 +26,11 @@ export function AdminDocumentsPage() {
   const [domain, setDomain] = useState('');
   const [embed, setEmbed] = useState<'' | 'done' | 'none'>('');
   const [page, setPage] = useState(1);
-  const [modal, setModal] = useState<{ mode: 'upload' | 'edit'; doc?: AdminDocument } | null>(null);
+  const location = useLocation();
+  // Mở sẵn form tải lên khi được chuyển tới từ "Bổ sung căn cứ" ở màn Câu hỏi chưa trả lời
+  const [modal, setModal] = useState<{ mode: 'upload' | 'edit'; doc?: AdminDocument } | null>(() =>
+    (location.state as { upload?: boolean } | null)?.upload ? { mode: 'upload' } : null,
+  );
   const [confirmDel, setConfirmDel] = useState<AdminDocument | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [toast, setToast] = useState('');
