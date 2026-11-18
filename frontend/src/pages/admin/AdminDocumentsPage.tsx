@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AdminAuthError, type AdminDocument, deleteAdminDocument, fetchAdminDocuments } from '../../services/adminApi';
-import { fold } from '../../utils/procedures';
+import { searchPhraseFirst } from '../../utils/procedures';
 import { DocumentFormModal } from './DocumentFormModal';
 import iconUploadBtn from '../../assets/figma/icon-upload-btn.svg';
 import metricDocs from '../../assets/figma/metric-docs.svg';
@@ -57,15 +57,10 @@ export function AdminDocumentsPage() {
 
   const all = useMemo(() => docs || [], [docs]);
   const filtered = useMemo(() => {
-    const words = fold(q).split(/\s+/).filter(Boolean);
-    return all.filter((d) => {
-      if (domain && d.domain !== domain) return false;
-      if (embed === 'done' && !d.chunk_count) return false;
-      if (embed === 'none' && d.chunk_count) return false;
-      if (!words.length) return true;
-      const hay = fold(`${d.title} ${d.document_number} ${d.document_type}`);
-      return words.every((w) => hay.includes(w));
-    });
+    const base = all.filter(
+      (d) => (!domain || d.domain === domain) && (embed !== 'done' || d.chunk_count > 0) && (embed !== 'none' || !d.chunk_count),
+    );
+    return searchPhraseFirst(base, q, (d) => `${d.title} ${d.document_number} ${d.document_type}`);
   }, [all, q, domain, embed]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const cur = Math.min(page, pages);

@@ -7,7 +7,7 @@ import {
   fetchAdminDocuments,
   updateDocumentValidity,
 } from '../../services/adminApi';
-import { fold } from '../../utils/procedures';
+import { searchPhraseFirst } from '../../utils/procedures';
 import iconSearchSm from '../../assets/figma/icon-search-sm.svg';
 import iconDownload from '../../assets/figma/icon-download.svg';
 import iconPagePrev from '../../assets/figma/icon-page-prev.svg';
@@ -75,17 +75,14 @@ export function AdminValidityPage() {
     return n == null || n > REVIEW_DAYS;
   };
   const filtered = useMemo(() => {
-    const words = fold(q).split(/\s+/).filter(Boolean);
-    return all
-      .filter((d) => {
-        if (status && d.status !== status) return false;
-        if (domain && d.domain !== domain) return false;
-        if (timeline === 'overdue' && !isOverdue(d)) return false;
-        if (timeline === 'recent' && isOverdue(d)) return false;
-        if (!words.length) return true;
-        const hay = fold(`${d.title} ${d.document_number} ${d.document_type}`);
-        return words.every((w) => hay.includes(w));
-      })
+    const base = all.filter(
+      (d) =>
+        (!status || d.status === status) &&
+        (!domain || d.domain === domain) &&
+        (timeline !== 'overdue' || isOverdue(d)) &&
+        (timeline !== 'recent' || !isOverdue(d)),
+    );
+    return searchPhraseFirst(base, q, (d) => `${d.title} ${d.document_number} ${d.document_type}`)
       // Văn bản rà soát lâu nhất lên đầu
       .sort((a, b) => (daysSince(b.last_checked_iso) ?? 1e9) - (daysSince(a.last_checked_iso) ?? 1e9));
   }, [all, q, status, domain, timeline]);

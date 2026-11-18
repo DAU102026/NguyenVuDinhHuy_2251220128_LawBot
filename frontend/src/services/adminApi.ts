@@ -119,3 +119,30 @@ export const updateDocumentValidity = (
   method: 'PATCH',
   body: JSON.stringify(body),
 });
+
+/* ---------- API 18, 19: thủ tục hành chính ---------- */
+export const PROCEDURE_CATEGORIES = ['Hộ tịch', 'Đất đai', 'Lao động', 'Bảo hiểm', 'Khác']; // khớp Procedure.CATEGORY_CHOICES
+export const PROCEDURE_LEVELS = ['Cấp Xã', 'Cấp Tỉnh', 'Cấp Tỉnh, Cấp Xã'];
+
+export interface ProcedureStepInput { title: string; description: string; note?: string }
+export type ProcedurePayload = Partial<{
+  name: string;
+  procedure_code: string;
+  category: string;
+  level: string;
+  description: string;
+  submission_place: string;
+  fee: string;
+  processing_time: string;
+  legal_basis: string;
+  required_documents: string;
+  steps: ProcedureStepInput[];
+}>;
+
+interface ReindexResult { total_chunks: number; index_status: 'embedded_success' | 'embedding_failed'; index_error?: string }
+
+export const createAdminProcedure = (data: ProcedurePayload) =>
+  adminRequest<{ id: number; title: string } & ReindexResult>('/api/admin/procedures/', { method: 'POST', body: JSON.stringify(data) });
+
+export const updateAdminProcedure = (id: number, data: ProcedurePayload) =>
+  adminRequest<{ procedure_id: number; updated_at: string } & ReindexResult>(`/api/admin/procedures/${id}/`, { method: 'PUT', body: JSON.stringify(data) });

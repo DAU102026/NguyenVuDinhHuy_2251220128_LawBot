@@ -188,3 +188,15 @@ export function splitPlace(text: string): { agency: string; channels: string[] }
     .filter(Boolean);
   return { agency, channels };
 }
+
+// Tìm không dấu: ưu tiên khớp nguyên cụm; không có kết quả mới tìm theo từng từ (không cần đúng thứ tự).
+// Tránh trường hợp "ket hon" khớp "kết cấu ... hơn" ở một thủ tục không liên quan.
+export function searchPhraseFirst<T>(items: T[], text: string, hay: (item: T) => string): T[] {
+  const phrase = fold(text).replace(/\s+/g, ' ').trim();
+  if (!phrase) return items;
+  const norm = (i: T) => fold(hay(i)).replace(/\s+/g, ' ');
+  const exact = items.filter((i) => norm(i).includes(phrase));
+  if (exact.length) return exact;
+  const words = phrase.split(' ');
+  return items.filter((i) => words.every((w) => norm(i).includes(w)));
+}
