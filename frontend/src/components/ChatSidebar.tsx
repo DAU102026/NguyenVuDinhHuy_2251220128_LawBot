@@ -53,7 +53,8 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
       aria-label="Lịch sử và chủ đề tra cứu"
       // min-w-0 + overflow-hidden ở mọi trạng thái: nếu chỉ thêm khi thu gọn thì lúc mở lại min-width quay về
       // độ rộng nội dung (280px) ngay lập tức và sidebar nhảy thẳng ra, không trượt
-      className={`relative z-20 flex h-full min-w-0 shrink-0 flex-col overflow-hidden bg-law-surface shadow-[inset_-1px_0_0_rgba(18,28,38,0.06)] transition-[width] duration-300 ease-in-out motion-reduce:transition-none ${
+      // Điện thoại (< md): ngăn kéo cố định đè lên cả header, có nền mờ phía sau (App.tsx)
+      className={`fixed inset-y-0 left-0 z-50 flex min-w-0 shrink-0 flex-col overflow-hidden bg-law-surface shadow-[inset_-1px_0_0_rgba(18,28,38,0.06)] md:relative md:z-20 md:h-full ${isOpen ? 'max-md:shadow-law-aside' : ''} transition-[width] duration-300 ease-in-out motion-reduce:transition-none ${
         isOpen ? 'w-[280px]' : 'w-0'
       }`}
     >

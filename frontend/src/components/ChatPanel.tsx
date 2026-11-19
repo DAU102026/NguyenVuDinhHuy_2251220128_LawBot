@@ -10,6 +10,7 @@ import iconListCheck from '../assets/figma/icon-list-check.svg';
 import iconLockLg from '../assets/figma/icon-lock-lg.svg';
 import iconSendLg from '../assets/figma/icon-send-lg.svg';
 import iconShieldAmber from '../assets/figma/icon-shield-amber.svg';
+import iconChevron from '../assets/figma/icon-rag-expand.svg';
 
 // BR-04: độ dài câu hỏi tối đa (khớp MAX_QUESTION_LENGTH ở backend chatbot/views.py)
 const MAX_QUESTION_LENGTH = 500;
@@ -203,11 +204,16 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         <button
           type="button"
           onClick={() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })}
-          className="absolute bottom-40 right-6 z-20 rounded-full bg-white p-2.5 text-law-navy shadow-law-card hover:bg-law-surface"
+          // Giữa khung chat, ngay trên ô nhập (ô nhập trên điện thoại thấp hơn nên nút cũng thấp hơn)
+          className="absolute bottom-28 left-1/2 z-20 flex size-9 -translate-x-1/2 items-center justify-center rounded-full bg-white text-law-navy shadow-law-card ring-1 ring-law-border/40 transition-colors hover:bg-law-surface md:bottom-48"
           aria-label="Cuộn xuống tin nhắn mới nhất"
           title="Cuộn xuống tin nhắn mới nhất"
         >
-          ↓
+          <span
+            aria-hidden="true"
+            className="inline-block bg-current"
+            style={{ width: 12, height: 7.4, WebkitMask: `url("${iconChevron}") center / contain no-repeat`, mask: `url("${iconChevron}") center / contain no-repeat` }}
+          />
         </button>
       )}
 
@@ -253,7 +259,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
           ) : (
             <form
               onSubmit={handleSubmit}
-              className="flex flex-col gap-2.5 rounded-lg bg-white p-3 drop-shadow-[0_2px_6px_rgba(18,28,38,0.04)] focus-within:ring-1 focus-within:ring-law-blue/40"
+              // Điện thoại (Figma 24:3427): một hàng gồm ô nhập tự giãn và nút gửi dạng icon
+              className="flex items-end gap-1.5 rounded-lg bg-white p-1.5 drop-shadow-[0_2px_6px_rgba(18,28,38,0.04)] focus-within:ring-1 focus-within:ring-law-blue/40 md:flex-col md:items-stretch md:gap-2.5 md:p-3"
             >
               <label htmlFor="chat-input" className="sr-only">Câu hỏi pháp lý</label>
               <textarea
@@ -264,18 +271,18 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 onKeyDown={handleKeyDown}
                 rows={3}
                 maxLength={MAX_QUESTION_LENGTH}
-                placeholder="Nhập câu hỏi pháp lý hoặc tình huống thực tế của bạn..."
-                className="max-h-40 min-h-[68px] w-full resize-none bg-transparent text-sm leading-[22.75px] text-law-ink placeholder:text-law-subtle/70 focus:outline-none"
+                placeholder={messages.length ? "Đặt câu hỏi pháp lý tiếp theo..." : "Nhập câu hỏi pháp lý hoặc tình huống thực tế của bạn..."}
+                className="max-h-40 w-full resize-none bg-transparent text-sm leading-[22.75px] text-law-ink placeholder:text-law-subtle/70 focus:outline-none max-md:max-h-32 max-md:min-h-9 max-md:px-1 max-md:py-[6.6px] max-md:[field-sizing:content] md:min-h-[68px]"
               />
-              <div className="flex items-center justify-between pt-2 shadow-[inset_0_1px_0_rgba(18,28,38,0.04)]">
+              <div className="flex shrink-0 items-center justify-between md:pt-2 md:shadow-[inset_0_1px_0_rgba(18,28,38,0.04)]">
                 <span
-                  className="flex items-center gap-1 rounded-sm px-2.5 py-1 text-xs font-medium leading-4 tracking-[0.24px] text-law-muted"
+                  className="flex items-center gap-1 rounded-sm px-2.5 py-1 max-md:hidden text-xs font-medium leading-4 tracking-[0.24px] text-law-muted"
                   title="Hệ thống tra cứu trên toàn bộ 29 văn bản và 50 thủ tục đã nạp"
                 >
                   <img src={iconScopeScale} alt="" width={13.3333} height={12.6667} />
                   Toàn bộ hệ thống văn bản
                 </span>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2 md:gap-3">
                   {input.length > MAX_QUESTION_LENGTH - 100 && (
                     <span className={`text-[11px] ${input.length >= MAX_QUESTION_LENGTH ? 'font-medium text-red-700' : 'text-law-subtle'}`}>
                       {input.length}/{MAX_QUESTION_LENGTH}
@@ -285,19 +292,20 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     <button
                       type="button"
                       onClick={onStop}
-                      className="flex items-center justify-center gap-1.5 rounded border border-red-300 bg-white px-4 py-2 text-xs font-medium leading-[18px] text-red-700 hover:bg-red-50"
+                      className="flex items-center justify-center gap-1.5 rounded border border-red-300 bg-white px-4 py-2 text-xs font-medium leading-[18px] text-red-700 hover:bg-red-50 max-md:size-9 max-md:px-0"
+                      aria-label="Dừng tạo câu trả lời"
                     >
                       <span className="size-2.5 rounded-[1px] bg-red-700" aria-hidden="true" />
-                      Dừng
+                      <span className="max-md:sr-only">Dừng</span>
                     </button>
                   ) : (
                     <button
                       type="submit"
                       disabled={!input.trim() || Boolean(idWarning)}
                       title={idWarning ? 'Hãy ẩn hoặc xóa số định danh trước khi gửi' : undefined}
-                      className="flex items-center justify-center gap-1.5 rounded bg-law-navy px-4 py-2 text-xs leading-[18px] text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] hover:bg-law-navy-hover disabled:cursor-not-allowed disabled:opacity-40"
+                      className="flex items-center justify-center gap-1.5 rounded bg-law-navy px-4 py-2 text-xs leading-[18px] text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] hover:bg-law-navy-hover disabled:cursor-not-allowed disabled:opacity-40 max-md:size-9 max-md:rounded-sm max-md:px-0"
                     >
-                      Tra cứu
+                      <span className="max-md:sr-only">Tra cứu</span>
                       <img src={iconSend} alt="" width={12.6667} height={10.6667} />
                     </button>
                   )}
@@ -333,7 +341,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               </div>
             </div>
           )}
-          <p className="mt-2 text-center text-xs leading-[16.5px] text-law-subtle/80">
+          <p className="mt-2 text-center text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-subtle md:text-xs md:font-normal md:leading-[16.5px] md:tracking-normal md:text-law-subtle/80">
             Thông tin tham khảo, không thay thế tư vấn pháp lý.
           </p>
         </div>

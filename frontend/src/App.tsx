@@ -5,6 +5,7 @@ import { CitationDrawer } from './components/CitationDrawer';
 import { FeedbackPanel } from './components/FeedbackPanel';
 import { useLocation, useNavigate } from 'react-router-dom';
 import iconPanelToggle from './assets/figma/icon-panel-toggle.svg';
+import { OPEN_HISTORY_EVENT } from './utils/events';
 import type { ChatSession, Message } from './types';
 import { fetchSessions, createNewSession, fetchSessionMessages, deleteSession, streamChat, updateSessionTitle, ChatRequestError } from './services/api';
 
@@ -20,8 +21,29 @@ function loadStoredSessions(): ChatSession[] {
   }
 }
 
+// Màn hẹp hơn md (768px): thanh lịch sử là ngăn kéo đè lên trang, mặc định đóng
+const isNarrow = () => typeof window !== 'undefined' && !window.matchMedia('(min-width: 768px)').matches;
+
 export function App() {
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => !isNarrow());
+  // Trên điện thoại: chọn xong một mục trong ngăn lịch sử thì đóng ngăn để thấy cuộc trò chuyện
+  const closeDrawerOnNarrow = () => {
+    if (isNarrow()) setIsSidebarOpen(false);
+  };
+  useEffect(() => {
+    const open = () => setIsSidebarOpen(true);
+    window.addEventListener(OPEN_HISTORY_EVENT, open);
+    // Thu cửa sổ xuống cỡ điện thoại (hoặc xoay máy): đóng ngăn để không đè lên cuộc trò chuyện
+    const mq = window.matchMedia('(min-width: 768px)');
+    const onChange = (e: MediaQueryListEvent) => {
+      if (!e.matches) setIsSidebarOpen(false);
+    };
+    mq.addEventListener('change', onChange);
+    return () => {
+      window.removeEventListener(OPEN_HISTORY_EVENT, open);
+      mq.removeEventListener('change', onChange);
+    };
+  }, []);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const closeFeedback = useCallback(() => setFeedbackOpen(false), []);
   // Câu hỏi soạn sẵn từ trang thủ tục: nhận một lần rồi xóa khỏi lịch sử để F5 không điền lại
@@ -408,14 +430,30 @@ export function App() {
         onToggle={() => setIsSidebarOpen((prev) => !prev)}
         sessions={sessions}
         activeSessionId={activeSessionId}
-        onSelectSession={handleSelectSession}
-        onNewSession={handleNewSession}
+        onSelectSession={(id) => {
+          closeDrawerOnNarrow();
+          handleSelectSession(id);
+        }}
+        onNewSession={() => {
+          closeDrawerOnNarrow();
+          handleNewSession();
+        }}
         onDeleteSession={handleDeleteSession}
         onClearAllSessions={handleClearAllSessions}
-        onSelectSuggestion={handleSendMessage}
+        onSelectSuggestion={(q) => {
+          closeDrawerOnNarrow();
+          handleSendMessage(q);
+        }}
         onRenameSession={handleRenameSession}
-        onOpenFeedback={() => setFeedbackOpen(true)}
+        onOpenFeedback={() => {
+          closeDrawerOnNarrow();
+          setFeedbackOpen(true);
+        }}
       />
+      {/* Nền mờ phía sau ngăn lịch sử trên điện thoại: chạm để đóng */}
+      {isSidebarOpen && (
+        <button type="button" onClick={() => setIsSidebarOpen(false)} className="fixed inset-0 z-40 bg-law-ink/20 md:hidden" aria-label="Đóng lịch sử tra cứu" />
+      )}
 
       <main className="relative flex min-w-0 flex-1">
         {/* Nút mở lại: luôn gắn sẵn để hiện dần sau khi sidebar thu xong, ẩn tức thì khi mở */}
@@ -424,7 +462,7 @@ export function App() {
           onClick={() => setIsSidebarOpen(true)}
           tabIndex={isSidebarOpen ? -1 : 0}
           aria-hidden={isSidebarOpen}
-          className={`absolute left-4 top-4 z-10 rounded p-2 hover:bg-law-hover transition-opacity ease-out motion-reduce:transition-none ${
+          className={`absolute left-4 top-4 z-10 rounded p-2 hover:bg-law-hover transition-opacity max-md:hidden ease-out motion-reduce:transition-none ${
             isSidebarOpen ? 'pointer-events-none opacity-0 duration-75' : 'opacity-100 duration-200 delay-200'
           }`}
           aria-label="Mở thanh bên"
