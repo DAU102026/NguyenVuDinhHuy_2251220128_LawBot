@@ -5,6 +5,7 @@ import iconClose from '../../assets/figma/icon-close.svg';
 import iconCloud from '../../assets/figma/icon-cloud.svg';
 import iconFileOk from '../../assets/figma/icon-file-ok.svg';
 import iconSave from '../../assets/figma/icon-save.svg';
+import { SavingProgress } from './SavingProgress';
 
 // Tải lên văn bản mới (API 15, Figma 162:3437) hoặc sửa thông tin văn bản (API 23)
 const ACCEPT = '.pdf,.html,.htm,.txt'; // định dạng API 15 đọc được
@@ -219,6 +220,18 @@ export const DocumentFormModal: React.FC<Props> = ({ mode, doc, onClose, onDone,
                 </button>
               )}
             </div>
+          )}
+
+          {busy && mode === 'upload' && (
+            <SavingProgress
+              title="Đang tải lên và xử lý văn bản…"
+              steps={[
+                'Đọc nội dung tệp (PDF/HTML; PDF ảnh scan được đọc bằng OCR)',
+                'Cắt văn bản theo từng Điều/Khoản',
+                'Sinh vector BGE-M3 cho từng đoạn',
+                'Lưu vào kho tra cứu (pgvector) để trợ lý dùng ngay',
+              ]}
+            />
           )}
 
           <div className="flex items-center justify-end gap-3 border-t border-law-border/40 pt-5">

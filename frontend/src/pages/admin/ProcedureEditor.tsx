@@ -15,6 +15,7 @@ import { DocsGroupEditor } from './DocsGroupEditor';
 import { parseDocGroups } from '../../utils/procedures';
 import iconClose from '../../assets/figma/icon-close.svg';
 import iconSave from '../../assets/figma/icon-save.svg';
+import { SavingProgress } from './SavingProgress';
 
 // Cột phải: sửa / thêm thủ tục (Figma 73:5268). API 19 sửa, API 18 thêm; chỉ gửi trường đã đổi để
 // không ghi đè dữ liệu Cổng DVC (văn bản hồ sơ có tiêu đề nhóm, các bước nhiều dòng).
@@ -410,9 +411,21 @@ export const ProcedureEditor: React.FC<Props> = ({ procedureId, onClose, onSaved
             {busy ? 'Đang lưu…' : isNew ? 'Thêm thủ tục' : 'Lưu thay đổi'}
           </button>
         </div>
-        <p className="text-center text-[10px] font-semibold tracking-[0.4px] text-law-muted">
-          Sau khi lưu, hệ thống dựng lại các đoạn tra cứu (chunk) để trợ lý trả lời theo nội dung mới.
-        </p>
+        {busy ? (
+          <SavingProgress
+            title={isNew ? 'Đang thêm thủ tục và cập nhật dữ liệu tra cứu…' : 'Đang lưu và cập nhật dữ liệu tra cứu…'}
+            steps={[
+              'Lưu thông tin thủ tục, các bước thực hiện và thành phần hồ sơ',
+              'Cắt lại thành các đoạn tra cứu (trình tự, hồ sơ, lệ phí, thời hạn, cơ quan…)',
+              'Sinh vector BGE-M3 cho từng đoạn',
+              'Thay các đoạn cũ trong kho tra cứu để trợ lý trả lời theo nội dung mới',
+            ]}
+          />
+        ) : (
+          <p className="text-center text-[10px] font-semibold tracking-[0.4px] text-law-muted">
+            Sau khi lưu, hệ thống dựng lại các đoạn tra cứu (chunk) để trợ lý trả lời theo nội dung mới.
+          </p>
+        )}
       </div>
     </aside>
   );
