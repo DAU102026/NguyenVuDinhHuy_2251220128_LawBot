@@ -5,7 +5,6 @@
 import type {
   ChatSession,
   Message,
-  InspectorResponse,
   ChunkDetail,
   CitationSource,
   TimingBreakdown,
@@ -13,21 +12,10 @@ import type {
   SystemStats,
 } from '../types';
 
-import { getAdminSession } from './adminAuth';
 
 export type { SystemStats };
 
 const API_BASE = ''; // Đã cấu hình Vite Proxy chuyển hướng /api -> http://127.0.0.1:8000
-
-// Helper gắn JWT của phiên quản trị (xem services/adminAuth.ts)
-function getAdminAuthHeaders(): Record<string, string> {
-  const token = getAdminSession()?.access;
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-  return headers;
-}
 
 // API 4: chỉ trả về các phiên mà trình duyệt này giữ token (nhiều token ngăn cách bằng dấu phẩy)
 export async function fetchSessions(sessionTokens: string[]): Promise<ChatSession[]> {
@@ -142,56 +130,6 @@ export async function fetchChunkDetail(chunkId: number): Promise<ChunkDetail | n
     procedure_info: c.procedure || undefined,
     cross_references: c.cross_references || [],
     metadata: c.metadata || {},
-  };
-}
-
-export async function runRAGAnalysis(params: {
-  q: string;
-  rerank?: boolean;
-  use_rerank?: boolean;
-  use_llm?: boolean;
-  use_rewrite?: boolean;
-  top_k?: number;
-  initial_k?: number;
-  chunk_type?: string;
-}): Promise<InspectorResponse> {
-  const headers = getAdminAuthHeaders();
-  const res = await fetch(`${API_BASE}/api/query/`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      q: params.q,
-      rerank: params.use_rerank ?? params.rerank ?? true,
-      use_llm: params.use_llm ?? true,
-      use_rewrite: params.use_rewrite ?? true,
-      top_k: params.top_k ?? 5,
-      ...(params.initial_k ? { initial_k: params.initial_k } : {}),
-      chunk_type: params.chunk_type || 'all',
-    }),
-  });
-
-  if (!res.ok) {
-    if (res.status === 401 || res.status === 403) {
-      throw new Error('Tính năng Soi luồng RAG yêu cầu quyền Quản trị viên (IsAdminUser)');
-    }
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP error ${res.status}`);
-  }
-
-  const data = await res.json();
-  return {
-    success: data.success,
-    // Khóa theo Bảng 3.3: rewritten_q, initial_chunks, reranked_chunks, llm_answer
-    query: data.query || params.q,
-    rewritten_query: data.rewritten_q || null,
-    use_rerank: params.use_rerank ?? true,
-    use_llm: params.use_llm ?? true,
-    use_rewrite: params.use_rewrite ?? true,
-    ai_answer: data.llm_answer || null,
-    timing: data.timing || {},
-    initial_count: data.initial_chunks?.length || 0,
-    initial_results: data.initial_chunks || [],
-    reranked_results: data.reranked_chunks || [],
   };
 }
 

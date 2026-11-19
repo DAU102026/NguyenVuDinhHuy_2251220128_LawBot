@@ -178,3 +178,49 @@ export const setUnansweredResolved = (id: number, isResolved: boolean) =>
 export const UNANSWERED_CHANGED = 'lawbot:unanswered-changed';
 export const notifyUnansweredChanged = (count?: number) =>
   window.dispatchEvent(new CustomEvent<number | undefined>(UNANSWERED_CHANGED, { detail: count }));
+
+/* ---------- API 3: soi luồng RAG (Inspector) ---------- */
+export interface RagChunk {
+  id: number;
+  initial_rank?: number | null;
+  final_rank?: number;
+  rank_delta?: number;
+  similarity_score: number;
+  rerank_score?: number;
+  reference: string;
+  source_type: 'law' | 'procedure';
+  source_title: string;
+  source_number: string;
+  content: string;
+  cross_references: string[];
+  doc_status: string | null;
+  doc_status_label: string;
+  replaced_by_number: string;
+  char_count: number;
+}
+export interface RagCrossRef { id: number; source_title: string; source_number: string; reference: string; content: string; referred_by_chunk_id: number }
+export type RagLlmStatus = 'answered' | 'refused_low_confidence' | 'llm_error' | 'skipped';
+export interface RagInspectResult {
+  query: string;
+  rewritten_q: string | null;
+  search_used: string;
+  confidence_score: number;
+  initial_chunks: RagChunk[];
+  reranked_chunks: RagChunk[];
+  cross_references_expanded: RagCrossRef[];
+  llm_answer: string | null;
+  llm_status: RagLlmStatus;
+  used_sources: { index: number; chunk_id: number; match_type: string }[];
+  confidence_threshold: number;
+  context_chunk_ids: number[];
+  prompt_payload: string;
+  system_instruction: string;
+  timing: { total_ms: number; rewrite_ms: number; retriever_ms: number; reranker_ms: number; llm_ms: number };
+}
+export const RAG_TOP_K = 5;
+export const RAG_INITIAL_K_RANGE = [10, 40] as const; // khớp RAG_INITIAL_TOP_K_MAX ở settings
+export const inspectRag = (p: { q: string; initialK: number; rewrite: boolean; rerank: boolean }) =>
+  adminRequest<RagInspectResult>('/api/query/', {
+    method: 'POST',
+    body: JSON.stringify({ q: p.q, initial_k: p.initialK, top_k: RAG_TOP_K, use_rewrite: p.rewrite, rerank: p.rerank, use_llm: true }),
+  });

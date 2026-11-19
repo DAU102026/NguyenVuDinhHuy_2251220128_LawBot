@@ -9,6 +9,7 @@ import navProcedures from '../../assets/figma/nav-procedures.svg';
 import navQuestions from '../../assets/figma/nav-questions.svg';
 import navStats from '../../assets/figma/nav-stats.svg';
 import iconLogout from '../../assets/figma/icon-logout.svg';
+import navInspector from '../../assets/figma/icon-rag-query.svg';
 import iconAvatar from '../../assets/figma/icon-avatar.svg';
 import iconBack from '../../assets/figma/icon-back.svg';
 
@@ -19,6 +20,7 @@ const ADMIN_NAV = [
   { to: '/quan-tri/thu-tuc', label: 'Thủ tục', icon: navProcedures, w: 16.667, h: 15 },
   { to: '/quan-tri/cau-hoi', label: 'Câu hỏi chưa trả lời', icon: navQuestions, w: 16.667, h: 16.667, badge: true },
   { to: '/quan-tri/thong-ke', label: 'Thống kê', icon: navStats, w: 15, h: 15 },
+  { to: '/quan-tri/soi-luong', label: 'Soi luồng RAG', icon: navInspector, w: 16.667, h: 10.833 },
 ];
 
 // Tô màu icon theo chữ (navy khi đang chọn) bằng mask thay vì đổi file SVG

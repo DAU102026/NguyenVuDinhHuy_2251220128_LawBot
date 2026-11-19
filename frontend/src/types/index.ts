@@ -79,47 +79,6 @@ export interface Message {
   errorCode?: string;
 }
 
-export interface InspectorChunk {
-  id?: number;
-  rank?: number;
-  new_rank?: number;
-  old_rank?: number;
-  rank_diff?: number;
-  score?: number;
-  rerank_score?: number;
-  old_score?: number;
-  reference: string;
-  content: string;
-  source_type: 'law' | 'procedure';
-  source_type_label: string;
-  source_title: string;
-  source_number: string;
-  category: string;
-  cross_references?: string[];
-  referenced_chunks?: Array<{
-    id: number;
-    reference: string;
-    source_title: string;
-    source_number: string;
-    content: string;
-  }>;
-}
-
-export interface InspectorResponse {
-  success: boolean;
-  query: string;
-  rewritten_query: string | null;
-  use_rerank: boolean;
-  use_llm: boolean;
-  use_rewrite: boolean;
-  ai_answer: string | null;
-  timing: TimingBreakdown;
-  initial_count: number;
-  initial_results: InspectorChunk[];
-  reranked_results: InspectorChunk[];
-  error?: string;
-}
-
 export interface ChunkDetail {
   id: number;
   reference: string;

@@ -1110,6 +1110,42 @@ class InspectorQueryApiTests(TestCase):
             body = self._q().json()
         self.assertEqual((body['llm_answer'], body['llm_status']), (None, 'llm_error'))
 
+    @patch('chatbot.views.ask_gemini_stream')
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_api3_returns_doc_status_threshold_and_prompt_payload(self, mock_ret, mock_rr, mock_llm):
+        new_doc = LegalDocument.objects.create(document_number='99/2025/QH15', title='Luật mới', document_type='Luật')
+        old = self.c1.legal_document
+        old.status, old.replaced_by = 'partially_expired', new_doc
+        old.save()
+        mock_ret.return_value = [(self.c1, 0.8)]
+        mock_rr.return_value = [(self.c1, 0.05)]   # dưới ngưỡng: không gọi Gemini nhưng vẫn trả payload
+        body = self._q().json()
+        mock_llm.assert_not_called()
+        self.assertEqual(body['confidence_threshold'], 0.20)
+        self.assertEqual(body['context_chunk_ids'], [self.c1.id])
+        self.assertIn('Thủ tục đăng ký khai sinh', body['prompt_payload'])
+        self.assertIn('đăng ký khai sinh', body['prompt_payload'].split('[CÂU HỎI CỦA NGƯỜI DÙNG]')[1])
+        self.assertTrue(body['system_instruction'])
+        for item in (body['initial_chunks'][0], body['reranked_chunks'][0]):
+            self.assertEqual(item['doc_status'], 'partially_expired')
+            self.assertEqual(item['doc_status_label'], 'Hết hiệu lực một phần')
+            self.assertEqual(item['replaced_by_number'], '99/2025/QH15')
+            self.assertEqual(item['char_count'], len('Thủ tục đăng ký khai sinh'))
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_api3_accepts_jwt_post_from_frontend_without_csrf_token(self, _ret, _rr):
+        # Frontend (Vite/nginx) gọi bằng JWT ở header, không có CSRF token: không được trả 403
+        from django.test import Client
+        from rest_framework_simplejwt.tokens import RefreshToken
+        token = RefreshToken.for_user(_User.objects.get(username='admin')).access_token
+        client = Client(enforce_csrf_checks=True)
+        resp = client.post('/api/query/', data=json.dumps({'q': 'đăng ký khai sinh', 'use_rewrite': False, 'use_llm': False}),
+                           content_type='application/json', HTTP_AUTHORIZATION=f'Bearer {token}',
+                           HTTP_ORIGIN='http://localhost:5173')
+        self.assertEqual(resp.status_code, 200, resp.content)
+
     def test_api3_requires_post_and_valid_json(self):
         self.assertEqual(self.client.get('/api/query/?q=x').status_code, 405)
         self.assertEqual(self.client.post('/api/query/', data='{bad', content_type='application/json').status_code, 400)

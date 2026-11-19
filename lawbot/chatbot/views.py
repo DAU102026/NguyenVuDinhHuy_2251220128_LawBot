@@ -1251,6 +1251,20 @@ def feedback_create_api(request):
 # =====================================================================
 
 @csrf_exempt
+def _inspector_doc_fields(chunk) -> dict:
+    """Thông tin hiệu lực của văn bản gốc để Inspector gắn nhãn từng chunk (thủ tục thì để trống)."""
+    doc = chunk.legal_document
+    if doc is None:
+        return {'doc_status': None, 'doc_status_label': '', 'replaced_by_number': '', 'char_count': len(chunk.content or '')}
+    return {
+        'doc_status': doc.status,
+        'doc_status_label': doc.get_status_display(),
+        'replaced_by_number': doc.replaced_by.document_number if doc.replaced_by_id else '',
+        'char_count': len(chunk.content or ''),
+    }
+
+
+@csrf_exempt
 def query_api(request):
     """API 3: Soi luồng RAG chuyên sâu cho Inspector Dashboard (Bảo vệ bằng JWT IsAdminUser)."""
     is_admin, status_code, err_msg, _ = authenticate_admin_request(request)
@@ -1338,6 +1352,7 @@ def query_api(request):
             'content': clean_legal_markdown(chunk.content),
             'cross_references': format_cross_references(filter_valid_references(refs, chunk.legal_document)),
             'metadata': chunk.metadata or {},
+            **_inspector_doc_fields(chunk),
         })
 
     # Bước 3: Tầng 2 - Cross-Encoder Reranker
@@ -1387,6 +1402,7 @@ def query_api(request):
                 'content': clean_legal_markdown(chunk.content),
                 'cross_references': format_cross_references(filter_valid_references(refs, chunk.legal_document)),
                 'metadata': chunk.metadata or {},
+                **_inspector_doc_fields(chunk),
             }
             final_list.append(chunk_info)
 
@@ -1417,19 +1433,24 @@ def query_api(request):
     used_sources = []
     llm_duration = 0.0
     threshold = getattr(settings, 'RAG_CONFIDENCE_THRESHOLD', 0.20)
+    # Gói ngữ cảnh đúng như sẽ gửi Gemini, trả về để Inspector hiển thị (kể cả khi bị chặn dưới ngưỡng)
+    context_chunks = []
+    prompt_payload = ''
+    if final_list:
+        context_chunks = [c for c, _ in rerank_output] if rerank_output else [
+            c for c, _ in initial_results[:top_k]
+        ]
+        context_chunks = context_chunks + cross_ref_objs
+        prompt_payload = build_legal_prompt(context_chunks, query)
     if use_llm and final_list:
         if confidence_score < threshold:
             llm_status = 'refused_low_confidence'
         else:
-            context_chunks = [c for c, _ in rerank_output] if rerank_output else [
-                c for c, _ in initial_results[:top_k]
-            ]
-            context_chunks = context_chunks + cross_ref_objs
             t3_start = time.time()
             try:
                 llm_answer = clean_legal_markdown(''.join(
                     part for part in ask_gemini_stream(
-                        prompt=build_legal_prompt(context_chunks, query),
+                        prompt=prompt_payload,
                         system_instruction=LEGAL_SYSTEM_PROMPT,
                         temperature=0.2,
                     ) if part
@@ -1459,6 +1480,10 @@ def query_api(request):
         'llm_answer': llm_answer,
         'llm_status': llm_status,
         'used_sources': used_sources,
+        'confidence_threshold': threshold,
+        'context_chunk_ids': [c.id for c in context_chunks],
+        'prompt_payload': prompt_payload,
+        'system_instruction': LEGAL_SYSTEM_PROMPT,
         'timing': {
             'total_ms': total_duration,
             'rewrite_ms': rewrite_duration,

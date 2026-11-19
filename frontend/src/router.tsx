@@ -6,6 +6,7 @@ import { ProcedureListPage } from './pages/ProcedureListPage';
 import { ProcedureDetailPage } from './pages/ProcedureDetailPage';
 import { AdminLoginPage } from './pages/admin/AdminLoginPage';
 import { RequireAdmin } from './pages/admin/RequireAdmin';
+import { AdminInspectorPage } from './pages/admin/AdminInspectorPage';
 import { AdminPlaceholder } from './pages/admin/AdminPlaceholder';
 import { AdminLayout } from './pages/admin/AdminLayout';
 import { AdminStatsPage } from './pages/admin/AdminStatsPage';
@@ -32,6 +33,7 @@ export const router = createBrowserRouter([
           { path: 'hieu-luc', element: <AdminValidityPage /> },
           { path: 'thu-tuc', element: <AdminProceduresPage /> },
           { path: 'cau-hoi', element: <AdminQuestionsPage /> },
+          { path: 'soi-luong', element: <AdminInspectorPage /> },
           { path: '*', element: <AdminPlaceholder title="Không tìm thấy trang quản trị" stage="404" /> },
         ],
       },
