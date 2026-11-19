@@ -42,17 +42,21 @@ function parseArticle(content: string) {
 
 export const CitationDrawer: React.FC<CitationDrawerProps> = ({ chunkId, onClose }) => {
   const [detail, setDetail] = useState<ChunkDetail | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(chunkId));
   const [copied, setCopied] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
+  // Đổi sang căn cứ khác (hoặc đóng): bỏ nội dung cũ ngay khi render để không hiện nhầm căn cứ trước
+  const [lastChunkId, setLastChunkId] = useState(chunkId);
+  if (chunkId !== lastChunkId) {
+    setLastChunkId(chunkId);
+    setDetail(null);
+    setLoading(Boolean(chunkId));
+  }
+
   useEffect(() => {
-    if (!chunkId) {
-      setDetail(null);
-      return;
-    }
+    if (!chunkId) return;
     let alive = true;
-    setLoading(true);
     fetchChunkDetail(chunkId)
       .then((d) => alive && setDetail(d))
       .catch((err) => console.error('Lỗi tải chi tiết căn cứ:', err))
@@ -103,23 +107,30 @@ export const CitationDrawer: React.FC<CitationDrawerProps> = ({ chunkId, onClose
       >
         {/* Đầu ngăn kéo */}
         <div className="border-b border-law-border/60 px-6 pt-5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className={`rounded-sm px-2 py-0.5 text-[11px] font-semibold uppercase leading-[22px] tracking-[0.275px] ${badge.cls}`}>{badge.label}</span>
-              <span className="text-xs leading-[22px] text-law-subtle">{doc ? 'Văn bản gốc' : 'Cổng Dịch vụ công'}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              {sourceUrl && (
-                <a href={sourceUrl} target="_blank" rel="noreferrer" className="flex items-center gap-0.5 text-xs font-medium leading-[22px] text-law-navy hover:underline">
-                  {doc ? 'vbpl.vn' : 'dichvucong.gov.vn'}
+          <div className="flex items-start justify-between gap-3">
+            {/* Trái: nhãn trạng thái + nguồn (tên nguồn gộp vào liên kết). Màn quá hẹp thì nguồn xuống hàng nguyên cụm.
+                Phải: nút đóng luôn ở góc trên. */}
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <span className={`whitespace-nowrap rounded-sm px-2 py-0.5 text-[11px] font-semibold uppercase leading-[22px] tracking-[0.275px] ${badge.cls}`}>{badge.label}</span>
+              {sourceUrl ? (
+                <a
+                  href={sourceUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={doc ? 'Mở văn bản gốc trên vbpl.vn' : 'Mở thủ tục trên Cổng Dịch vụ công'}
+                  className="flex items-center gap-1 whitespace-nowrap text-xs font-medium leading-[22px] text-law-navy hover:underline"
+                >
+                  {doc ? 'Văn bản gốc' : 'Cổng Dịch vụ công'}
                   <img src={iconExternalSm} alt="" width={10.5} height={10.5} />
                 </a>
+              ) : (
+                <span className="whitespace-nowrap text-xs leading-[22px] text-law-subtle">{doc ? 'Văn bản gốc' : 'Cổng Dịch vụ công'}</span>
               )}
-              <button type="button" onClick={onClose} className="ml-1 flex items-center gap-1.5 rounded-sm py-1 pl-2 pr-1.5 hover:bg-law-hover" aria-label="Đóng bảng tra cứu (Esc)">
-                <span className="rounded-sm border border-law-border px-1 text-[10px] font-semibold uppercase leading-[18px] tracking-[0.5px] text-law-subtle">Esc</span>
-                <img src={iconClose} alt="" width={11.6667} height={11.6667} />
-              </button>
             </div>
+            <button type="button" onClick={onClose} className="-mr-1.5 flex shrink-0 items-center gap-1.5 rounded-sm py-1 pl-2 pr-1.5 hover:bg-law-hover" aria-label="Đóng bảng tra cứu (Esc)">
+              <span className="rounded-sm border border-law-border px-1 text-[10px] font-semibold uppercase leading-[18px] tracking-[0.5px] text-law-subtle max-sm:hidden">Esc</span>
+              <img src={iconClose} alt="" width={11.6667} height={11.6667} />
+            </button>
           </div>
           <h2 className="pt-2 font-serif text-[22px] font-semibold leading-[30px] tracking-[-0.55px] text-law-ink">
             {doc ? shortTitle(doc.title) : proc?.name || (loading ? 'Đang tải…' : '')}

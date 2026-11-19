@@ -6,20 +6,18 @@ import { FeedbackPanel } from './components/FeedbackPanel';
 import { useLocation, useNavigate } from 'react-router-dom';
 import iconPanelToggle from './assets/figma/icon-panel-toggle.svg';
 import { OPEN_HISTORY_EVENT } from './utils/events';
-import type { ChatSession, Message } from './types';
+import type { Message } from './types';
 import { fetchSessions, createNewSession, fetchSessionMessages, deleteSession, streamChat, updateSessionTitle, ChatRequestError } from './services/api';
-
-// Trình duyệt chỉ biết các phiên do chính nó tạo: lưu {session_id, session_token} trong LocalStorage
-const SESSIONS_STORAGE_KEY = 'lawbot_sessions';
-
-function loadStoredSessions(): ChatSession[] {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(SESSIONS_STORAGE_KEY) || '[]');
-    return Array.isArray(parsed) ? parsed.filter((s) => s?.session_id && s?.session_token) : [];
-  } catch {
-    return [];
-  }
-}
+import {
+  getChatState,
+  loadStoredSessions,
+  patchChat,
+  setIsStreaming,
+  setMessages,
+  setSessions,
+  streamAbort,
+  useChatState,
+} from './state/chatStore';
 
 // Màn hẹp hơn md (768px): thanh lịch sử là ngăn kéo đè lên trang, mặc định đóng
 const isNarrow = () => typeof window !== 'undefined' && !window.matchMedia('(min-width: 768px)').matches;
@@ -54,19 +52,14 @@ export function App() {
   useEffect(() => {
     if (draftText) navigate(location.pathname, { replace: true, state: null });
   }, [draftText, navigate, location.pathname]);
-  const [sessions, setSessions] = useState<ChatSession[]>(loadStoredSessions);
-  // Phiên vừa được server tạo ngay trong luồng SSE: chưa có lịch sử để nạp lại
-  const streamCreatedSessionRef = useRef<string | null>(null);
+  // Phiên, tin nhắn và cờ đang trả lời nằm trong chatStore để không mất khi rời trang Tư vấn rồi quay lại
+  const { sessions, activeSessionId, messages, isStreaming } = useChatState();
+  // Mở phiên khác: tin nhắn của phiên đó nạp từ server (effect bên dưới); bỏ chọn thì xóa tin nhắn
+  const setActiveSessionId = (id: string | null) => patchChat(id ? { activeSessionId: id } : { activeSessionId: null, messages: [], messagesFor: null });
 
   const tokenOf = (sessionId: string | null): string | undefined =>
     sessions.find((s) => s.session_id === sessionId)?.session_token;
 
-  useEffect(() => {
-    localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(sessions));
-  }, [sessions]);
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [isStreaming, setIsStreaming] = useState(false);
   // Thông báo ngắn cho các thao tác bị từ chối (đang trả lời, vượt giới hạn BR-04...)
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
@@ -77,50 +70,36 @@ export function App() {
   };
   const BUSY_NOTICE = 'Hệ thống đang trả lời câu hỏi trước. Vui lòng đợi câu trả lời hoàn tất rồi thao tác tiếp.';
   const [selectedChunkId, setSelectedChunkId] = useState<number | null>(null);
-  const abortRef = useRef<{ controller: AbortController; botId: number } | null>(null);
-  // Load initial sessions
-  const loadSessions = useCallback(async () => {
-    try {
-      const stored = loadStoredSessions();
-      const data = await fetchSessions(stored.map((s) => s.session_token as string));
-      setSessions(data);
-      if (data.length > 0 && !activeSessionId) {
-        setActiveSessionId(data[0].session_id);
-      }
-    } catch (err) {
-      console.error('Lỗi khi nạp danh sách phiên chat:', err);
-    }
-  }, [activeSessionId]);
-
+  // Nạp danh sách phiên một lần cho cả tab; quay lại trang Tư vấn không nạp lại để giữ phiên đang mở
   useEffect(() => {
-    loadSessions();
+    if (getChatState().sessionsLoaded) return;
+    patchChat({ sessionsLoaded: true });
+    fetchSessions(loadStoredSessions().map((s) => s.session_token as string))
+      .then((data) => {
+        // Tự chọn phiên mới nhất nếu người dùng chưa chọn hoặc chưa hỏi gì trong lúc chờ
+        // Giữ phiên vừa tạo trong lúc chờ (hỏi ngay khi mở trang) vì server chưa biết token của phiên đó
+        patchChat((st) => ({
+          sessions: [...st.sessions.filter((x) => x.created_at === 'Vừa xong' && !data.some((d) => d.session_id === x.session_id)), ...data],
+          activeSessionId: st.activeSessionId ?? data[0]?.session_id ?? null,
+        }));
+      })
+      .catch((err) => console.error('Lỗi khi nạp danh sách phiên chat:', err));
   }, []);
 
-  // Load messages whenever activeSessionId changes
+  // Nạp tin nhắn khi đổi phiên. Bỏ qua nếu kho đã giữ tin nhắn của phiên này (vd. đang trả lời dở khi rời trang)
   useEffect(() => {
-    if (!activeSessionId) {
-      setMessages([]);
-      return;
-    }
-
-    if (streamCreatedSessionRef.current === activeSessionId) {
-      streamCreatedSessionRef.current = null;
-      return;
-    }
-
-    let isMounted = true;
-    fetchSessionMessages(activeSessionId, tokenOf(activeSessionId))
+    const st = getChatState();
+    if (!activeSessionId || st.messagesFor === activeSessionId) return;
+    const token = st.sessions.find((x) => x.session_id === activeSessionId)?.session_token;
+    const stillActive = () => getChatState().activeSessionId === activeSessionId;
+    fetchSessionMessages(activeSessionId, token)
       .then(({ messages: msgs }) => {
-        if (isMounted) setMessages(msgs);
+        if (stillActive()) patchChat({ messages: msgs, messagesFor: activeSessionId });
       })
       .catch((err) => {
         console.error('Lỗi khi nạp tin nhắn phiên:', err);
-        if (isMounted) setMessages([]);
+        if (stillActive()) patchChat({ messages: [], messagesFor: activeSessionId });
       });
-
-    return () => {
-      isMounted = false;
-    };
   }, [activeSessionId]);
 
   // Handle switching to a session
@@ -149,8 +128,7 @@ export function App() {
         },
         ...prev,
       ]);
-      setActiveSessionId(newSess.session_id);
-      setMessages([]);
+      patchChat({ activeSessionId: newSess.session_id, messages: [], messagesFor: newSess.session_id });
     } catch (err: any) {
       console.error('Lỗi tạo phiên mới:', err);
       showNotice(err?.message || 'Không thể tạo phiên trò chuyện mới.');
@@ -221,7 +199,12 @@ export function App() {
 
   // Handle sending a chat message with SSE streaming
   const handleSendMessage = async (queryText: string) => {
-    if (!queryText.trim() || isStreaming) return;
+    if (!queryText.trim()) return;
+    // Câu trước còn đang trả lời (kể cả khi đã rời trang rồi quay lại): không gửi chồng, báo cho người dùng
+    if (getChatState().isStreaming) {
+      showNotice(BUSY_NOTICE);
+      return;
+    }
 
     const userMsg: Message = {
       id: Date.now(),
@@ -242,10 +225,10 @@ export function App() {
       created_at: new Date().toISOString(),
     };
 
-    setMessages((prev) => [...prev, userMsg, initialBotMsg]);
-    setIsStreaming(true);
+    // Gắn tin nhắn với phiên đang mở để effect nạp tin nhắn không ghi đè khi quay lại trang
+    patchChat((st) => ({ messages: [...st.messages, userMsg, initialBotMsg], isStreaming: true, messagesFor: st.activeSessionId }));
     const controller = new AbortController();
-    abortRef.current = { controller, botId: tempBotId };
+    streamAbort.current = { controller, botId: tempBotId };
 
     try {
       await streamChat(
@@ -261,8 +244,8 @@ export function App() {
         {
           onSession: (data) => {
             if (data.is_new || !activeSessionId) {
-              if (data.is_new) streamCreatedSessionRef.current = data.session_id;
-              setActiveSessionId(data.session_id);
+              // Tin nhắn đang hiển thị chính là của phiên này: không nạp lại từ server
+              patchChat({ activeSessionId: data.session_id, messagesFor: data.session_id });
               setSessions((prev) => {
                 const exists = prev.some((s) => s.session_id === data.session_id);
                 if (exists) {
@@ -397,13 +380,13 @@ export function App() {
       }
       setIsStreaming(false);
     } finally {
-      if (abortRef.current?.controller === controller) abortRef.current = null;
+      if (streamAbort.current?.controller === controller) streamAbort.current = null;
     }
   };
 
   // Nút "Dừng" (Figma Screen 2): hủy luồng, giữ phần đã nhận và đánh dấu câu trả lời bị dừng
   const handleStop = () => {
-    const current = abortRef.current;
+    const current = streamAbort.current;
     if (!current) return;
     current.controller.abort();
     setMessages((prev) =>
