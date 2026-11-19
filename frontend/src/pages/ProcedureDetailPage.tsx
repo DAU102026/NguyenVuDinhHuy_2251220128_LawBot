@@ -132,6 +132,8 @@ export function ProcedureDetailPage() {
 /* ---------- Phần đầu ---------- */
 const HeaderCard: React.FC<{ proc: ProcedureDetailItem; name: string; onAsk: () => void }> = ({ proc, name, onAsk }) => {
   const desc = shortDescription(proc.description);
+  // Ghi chú khi cấp thực hiện khác Cổng DVC (vd. Cổng ghi cấp ban hành quyết định thay vì cấp giải quyết)
+  const levelNote = (proc.description || '').match(/^Cấp thực hiện:\s*([^\n]+)/m)?.[1];
   return (
     <section className="flex flex-col gap-6 rounded-lg bg-white p-6 drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] sm:p-10 lg:flex-row lg:items-center">
       <div className="flex min-w-0 flex-1 flex-col gap-3">
@@ -161,6 +163,7 @@ const HeaderCard: React.FC<{ proc: ProcedureDetailItem; name: string; onAsk: () 
               : `Cơ quan công bố: ${proc.issuing_authority} · áp dụng thống nhất toàn quốc`}
           </p>
         )}
+        {levelNote && <p className="max-w-[720px] text-xs leading-[18px] text-law-subtle">{levelNote}</p>}
       </div>
       <button
         type="button"

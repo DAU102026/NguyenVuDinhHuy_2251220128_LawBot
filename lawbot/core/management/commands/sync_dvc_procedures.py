@@ -109,8 +109,27 @@ def doc_numbers(codes) -> list:
     return out
 
 
+def resolve_level(d: dict) -> tuple[str, str]:
+    """
+    Cấp thực hiện thực tế và ghi chú khi khác Cổng DVC.
+    Thủ tục do UBND tỉnh công bố có khi bị Cổng ghi "Cấp Tỉnh" (cấp ban hành quyết định công bố) dù hồ sơ
+    nộp và giải quyết ở cấp xã (vd. 1.116609: thẩm quyền Chủ tịch UBND cấp xã, nộp tại Trung tâm PVHCC cấp xã).
+    Khi cơ quan thực hiện và nơi tiếp nhận chỉ nhắc cấp xã thì lấy "Cấp Xã" để nhãn, bộ lọc và nơi nộp khớp nhau.
+    """
+    level = (d.get('level') or '').strip()
+    agency = (d.get('agency') or '').lower()
+    receiving = (d.get('receiving_address') or '').lower()
+    at_commune = 'cấp xã' in agency and 'cấp xã' in receiving
+    mentions_province = any(w in agency + ' ' + receiving for w in ('cấp tỉnh', 'sở ', 'văn phòng đăng ký đất đai'))
+    if level == 'Cấp Tỉnh' and at_commune and not mentions_province:
+        return 'Cấp Xã', ('Cấp thực hiện: Cổng DVC ghi "Cấp tỉnh" theo cấp ban hành quyết định công bố; '
+                          'hồ sơ nộp và giải quyết tại cấp xã nên hệ thống ghi "Cấp xã".')
+    return level, ''
+
+
 def build_fields(d: dict) -> dict:
     """Chi tiết từ crawler -> giá trị các trường của Procedure."""
+    level, level_note = resolve_level(d)
     description = []
     if d.get('subjects'):
         description.append('Đối tượng thực hiện: ' + '; '.join(d['subjects']))
@@ -121,6 +140,8 @@ def build_fields(d: dict) -> dict:
     if d.get('is_local') and d.get('promulgated_by'):
         description.append(f"Phạm vi: thủ tục do {d['promulgated_by']} công bố, áp dụng tại địa phương này; "
                            'tỉnh/thành khác có thể quy định thời hạn, lệ phí, nơi nộp khác.')
+    if level_note:
+        description.append(level_note)
     place = d.get('agency') or ''
     if d.get('receiving_address'):
         place = (place + '\n' if place else '') + 'Nơi tiếp nhận hồ sơ: ' + d['receiving_address']
@@ -128,7 +149,7 @@ def build_fields(d: dict) -> dict:
     fields = {
         'name': _fit(clean_name(d['name']), FIELD_LIMITS['name']),
         'procedure_code': d['procedure_code'],
-        'level': _fit(d.get('level') or '', FIELD_LIMITS['level']),
+        'level': _fit(level, FIELD_LIMITS['level']),
         'description': '\n'.join(description),
         'required_docs': d.get('required_docs') or [],
         'required_documents': d.get('required_documents') or '',

@@ -746,6 +746,20 @@ class DvcProcedureSyncTests(TestCase):
                                          reference=chunks[0]['reference'])
         self.assertIn('[PHẠM VI ĐỊA PHƯƠNG: do UBND tỉnh Nghệ An công bố]', format_context_for_llm([c]))
 
+    def test_level_follows_commune_agency_when_portal_says_province(self):
+        # 1.116609: Cổng ghi "Cấp Tỉnh" (cấp ban hành) nhưng thẩm quyền và nơi nộp đều ở cấp xã
+        from core.management.commands.sync_dvc_procedures import build_fields, resolve_level
+        d = {'name': 'Đăng ký đất đai lần đầu', 'procedure_code': '1.116609', 'level': 'Cấp Tỉnh',
+             'agency': 'Ủy ban nhân dân cấp xã', 'is_local': True, 'promulgated_by': 'UBND tỉnh Quảng Ngãi',
+             'receiving_address': '- Nộp trực tiếp tại Trung tâm Phục vụ hành chính công cấp xã.'}
+        fields, _ = build_fields(d)
+        self.assertEqual(fields['level'], 'Cấp Xã')
+        self.assertIn('Cổng DVC ghi "Cấp tỉnh"', fields['description'])
+        # Thủ tục cấp tỉnh thật (nộp tại Sở / Văn phòng đăng ký đất đai) giữ nguyên
+        self.assertEqual(resolve_level(dict(d, agency='Sở Tư pháp', receiving_address='Nộp tại Sở Tư pháp'))[0], 'Cấp Tỉnh')
+        self.assertEqual(resolve_level(dict(d, receiving_address='Văn phòng đăng ký đất đai cấp xã'))[0], 'Cấp Tỉnh')
+        self.assertEqual(resolve_level(dict(d, level='Cấp Tỉnh, Cấp Xã'))[0], 'Cấp Tỉnh, Cấp Xã')
+
     def test_long_procedure_section_is_split(self):
         from core.chunking import chunk_procedure, PROCEDURE_SECTION_MAX
         proc = Procedure.objects.create(name='Thủ tục thử', procedure_code='9.999999', category='Đất đai',
