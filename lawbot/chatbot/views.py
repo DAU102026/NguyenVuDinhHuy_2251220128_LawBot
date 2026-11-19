@@ -1958,6 +1958,20 @@ def _question_for(bot_msg) -> str:
     return user_msg or ''
 
 
+def review_queue():
+    """
+    Hàng đợi "Câu hỏi chưa trả lời được" (FR-11, UC-11): câu trả lời bị Gatekeeper từ chối / Gemini lỗi
+    (is_unanswered) hoặc bị người dùng đánh giá Dislike, để quản trị viên bổ sung kho dữ liệu.
+    """
+    return ChatMessage.objects.filter(role='assistant').filter(models.Q(is_unanswered=True) | models.Q(rating=-1))
+
+
+def _review_reason(m) -> str:
+    if m.is_unanswered:
+        return 'llm_error' if (m.timing or {}).get('llm_error') else 'low_confidence'
+    return 'disliked'
+
+
 @csrf_exempt
 def admin_unanswered_questions_api(request, message_id: Optional[int] = None):
     """
@@ -1965,14 +1979,14 @@ def admin_unanswered_questions_api(request, message_id: Optional[int] = None):
     - GET  /api/admin/unanswered-questions/?page=1&limit=20&is_resolved=false
       -> {"total", "page", "limit", "items": [{"id", "query", "confidence_score", ...}]}
     - PATCH /api/admin/unanswered-questions/<id>/  Body: {"is_resolved": true}
-    "Câu hỏi chưa trả lời được" là câu trả lời có is_unanswered = True: bị Gatekeeper từ chối
-    (confidence_score < 0.20) hoặc Gemini không phản hồi được.
+    "Câu hỏi chưa trả lời được" (FR-11): câu trả lời bị Gatekeeper từ chối (confidence_score < 0.20),
+    Gemini không phản hồi được, hoặc bị người dùng đánh giá Dislike (reason = "disliked", kèm ý kiến).
     """
     is_admin, status_code, err_msg, _ = authenticate_admin_request(request)
     if not is_admin:
         return JsonResponse({'success': False, 'error': err_msg}, status=status_code)
 
-    base = ChatMessage.objects.filter(role='assistant', is_unanswered=True)
+    base = review_queue()
 
     if message_id is not None:
         if request.method != 'PATCH':
@@ -2012,7 +2026,9 @@ def admin_unanswered_questions_api(request, message_id: Optional[int] = None):
         'query': _question_for(m),
         'rewritten_query': m.rewritten_query or '',
         'confidence_score': m.confidence_score,
-        'reason': 'llm_error' if (m.timing or {}).get('llm_error') else 'low_confidence',
+        'reason': _review_reason(m),
+        'is_disliked': m.rating == -1,
+        'feedback_comment': m.feedback_comment or '' if m.rating == -1 else '',
         'is_resolved': m.is_resolved,
         'session_id': str(m.session.session_id),
         'created_at': timezone.localtime(m.created_at).strftime('%d/%m/%Y %H:%M'),
@@ -2174,7 +2190,8 @@ def admin_system_stats_api(request):
             'latency_sample_size': len(latencies),
             'overdue_review_documents': LegalDocument.objects.filter(last_checked_at__lt=cutoff_date).count(),
             'unanswered_questions': unanswered.count(),
-            'unanswered_unresolved': unanswered.filter(is_resolved=False).count(),
+            # Số câu đang chờ ở hàng đợi API 20 (cả câu bị Dislike): khớp huy hiệu sidebar và trang Câu hỏi
+            'unanswered_unresolved': review_queue().filter(is_resolved=False).count(),
             'feedback_summary': {
                 'likes': likes,
                 'dislikes': dislikes,

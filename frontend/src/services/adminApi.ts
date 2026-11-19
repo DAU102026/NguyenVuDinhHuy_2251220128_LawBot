@@ -153,7 +153,10 @@ export interface UnansweredItem {
   query: string;
   rewritten_query: string;
   confidence_score: number | null;
-  reason: 'low_confidence' | 'llm_error';
+  // disliked: câu trả lời bị người dùng đánh giá Dislike (FR-11), kèm ý kiến nếu có
+  reason: 'low_confidence' | 'llm_error' | 'disliked';
+  is_disliked: boolean;
+  feedback_comment: string;
   is_resolved: boolean;
   session_id: string;
   created_at: string; // "dd/mm/YYYY HH:MM" giờ Việt Nam

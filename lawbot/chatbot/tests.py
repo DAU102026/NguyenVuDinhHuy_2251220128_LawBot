@@ -862,8 +862,24 @@ class AdminQuestionsAndStatsApiTests(TestCase):
         first = body['items'][0]
         self.assertEqual(first['query'], 'thủ tục kết hôn')
         self.assertEqual(first['reason'], 'llm_error')
-        second = self.client.get('/api/admin/unanswered-questions/?page=2&limit=1').json()['items'][0]
+        second = self.client.get('/api/admin/unanswered-questions/?page=2&limit=1&is_resolved=false').json()['items'][0]
         self.assertEqual((second['query'], second['confidence_score'], second['reason']), ('mức phạt nồng độ cồn', 0.12, 'low_confidence'))
+
+    def test_api20_includes_disliked_answers_with_comment(self):
+        # FR-11: câu bị đánh giá Dislike cũng vào hàng đợi, kèm ý kiến người dùng; Like thì không
+        ChatMessage.objects.filter(pk=self.ok2.pk).update(is_resolved=False, feedback_comment='Sai thời hạn')
+        items = {i['id']: i for i in self.client.get('/api/admin/unanswered-questions/?is_resolved=false').json()['items']}
+        self.assertEqual(set(items), {self.refused.id, self.llm_err.id, self.ok2.id})
+        self.assertEqual((items[self.ok2.id]['reason'], items[self.ok2.id]['is_disliked'], items[self.ok2.id]['feedback_comment']),
+                         ('disliked', True, 'Sai thời hạn'))
+        self.assertEqual((items[self.refused.id]['is_disliked'], items[self.refused.id]['feedback_comment']), (False, ''))
+        self.assertNotIn(self.ok1.id, items)
+        # Huy hiệu sidebar (API 21) đếm cùng hàng đợi
+        self.assertEqual(self.client.get('/api/admin/system-stats/').json()['details']['unanswered_unresolved'], 3)
+        # Đánh dấu xử lý câu bị Dislike được
+        resp = self.client.patch(f'/api/admin/unanswered-questions/{self.ok2.id}/', data=json.dumps({'is_resolved': True}),
+                                 content_type='application/json')
+        self.assertEqual(resp.status_code, 200)
 
     def test_api20_patch_marks_resolved(self):
         url = f'/api/admin/unanswered-questions/{self.refused.id}/'

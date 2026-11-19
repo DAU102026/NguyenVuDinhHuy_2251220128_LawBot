@@ -15,6 +15,7 @@ const THRESHOLD = 0.2;
 const REASON: Record<UnansweredItem['reason'], { label: string; note: string; cls: string }> = {
   low_confidence: { label: 'Dưới ngưỡng tin cậy', note: 'Chưa tìm thấy căn cứ phù hợp', cls: 'bg-[rgba(255,222,166,0.5)] text-law-amber' },
   llm_error: { label: 'Gemini không phản hồi', note: 'Có căn cứ, lỗi tạo câu trả lời', cls: 'bg-red-50 text-red-800' },
+  disliked: { label: 'Đánh giá chưa chính xác', note: 'Người dùng bấm Dislike', cls: 'bg-[#fff1f2] text-[#9f1239]' },
 };
 
 // "dd/mm/YYYY HH:MM" -> Date
@@ -74,7 +75,8 @@ export function AdminQuestionsPage() {
     const base = all.filter((i) => {
       if (status === 'open' && i.is_resolved) return false;
       if (status === 'done' && !i.is_resolved) return false;
-      if (reason && i.reason !== reason) return false;
+      // Lọc "Bị đánh giá chưa chính xác" lấy mọi câu bị Dislike (kể cả câu đồng thời dưới ngưỡng), khớp số trên thẻ
+      if (reason && (reason === 'disliked' ? !i.is_disliked : i.reason !== reason)) return false;
       if (period) {
         const d = parseVn(i.created_at);
         if (!d || now - d.getTime() > Number(period) * 86_400_000) return false;
@@ -89,6 +91,7 @@ export function AdminQuestionsPage() {
 
   const lowOpen = open.filter((i) => i.reason === 'low_confidence');
   const errOpen = open.filter((i) => i.reason === 'llm_error');
+  const dislikedOpen = open.filter((i) => i.is_disliked);
   const new24h = open.filter((i) => {
     const d = parseVn(i.created_at);
     return d && now - d.getTime() <= 86_400_000;
@@ -131,8 +134,12 @@ export function AdminQuestionsPage() {
 
   const exportCsv = () => {
     const rows = [
-      ['Thời gian', 'Câu hỏi', 'Câu đã viết lại', 'Điểm tin cậy', 'Lý do', 'Trạng thái', 'Mã phiên'],
-      ...filtered.map((i) => [i.created_at, i.query, i.rewritten_query, i.confidence_score ?? '', REASON[i.reason].label, i.is_resolved ? 'Đã xử lý' : 'Chờ xử lý', i.session_id]),
+      ['Thời gian', 'Câu hỏi', 'Câu đã viết lại', 'Điểm tin cậy', 'Lý do', 'Ý kiến người dùng', 'Trạng thái', 'Mã phiên'],
+      ...filtered.map((i) => [
+        i.created_at, i.query, i.rewritten_query, i.confidence_score ?? '',
+        REASON[i.reason].label + (i.is_disliked && i.reason !== 'disliked' ? ' + bị Dislike' : ''),
+        i.feedback_comment, i.is_resolved ? 'Đã xử lý' : 'Chờ xử lý', i.session_id,
+      ]),
     ];
     const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }));
@@ -156,7 +163,7 @@ export function AdminQuestionsPage() {
           </span>
           <h1 className="font-serif text-[28px] font-semibold leading-10 text-law-navy sm:text-[32px] sm:leading-[44px]">Câu hỏi chưa trả lời được</h1>
           <p className="text-sm leading-[22px] text-law-muted">
-            Xử lý các câu hỏi bị từ chối vì điểm tin cậy &lt; {THRESHOLD.toLocaleString('vi-VN')} (BR-02) hoặc Gemini không phản hồi, để bổ sung dữ liệu cho kho văn bản.
+            Xử lý các câu hỏi bị từ chối vì điểm tin cậy &lt; {THRESHOLD.toLocaleString('vi-VN')} (BR-02), Gemini không phản hồi, hoặc câu trả lời bị người dùng đánh giá chưa chính xác (FR-11), để bổ sung dữ liệu cho kho văn bản.
           </p>
         </div>
         <div className="flex gap-2">
@@ -174,14 +181,14 @@ export function AdminQuestionsPage() {
 
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Tổng quan câu hỏi chưa trả lời">
         <Card label="Chờ xử lý" value={items ? open.length : '…'} unit="câu hỏi" note={items ? `${new24h} câu mới trong 24 giờ` : ''} warn={open.length > 0} />
-        <Card label="Dưới ngưỡng tin cậy" value={items ? lowOpen.length : '…'} unit="câu hỏi" note={items ? `${pct(lowOpen.length)} số câu chờ · thiếu căn cứ` : ''} />
-        <Card label="Gemini không phản hồi" value={items ? errOpen.length : '…'} unit="câu hỏi" note={items ? `${pct(errOpen.length)} số câu chờ · nên hỏi lại` : ''} />
         <Card
-          label="Điểm tin cậy trung bình"
-          value={meanScore == null ? '—' : fmtScore(meanScore)}
-          unit="/ 1,00"
-          note={`Câu dưới ngưỡng đang chờ · ngưỡng từ chối < ${THRESHOLD.toLocaleString('vi-VN')}`}
+          label="Dưới ngưỡng tin cậy"
+          value={items ? lowOpen.length : '…'}
+          unit="câu hỏi"
+          note={items ? `Điểm TB ${meanScore == null ? '—' : fmtScore(meanScore)} · ngưỡng từ chối < ${THRESHOLD.toLocaleString('vi-VN')}` : ''}
         />
+        <Card label="Gemini không phản hồi" value={items ? errOpen.length : '…'} unit="câu hỏi" note={items ? `${pct(errOpen.length)} số câu chờ · nên hỏi lại` : ''} />
+        <Card label="Đánh giá chưa chính xác" value={items ? dislikedOpen.length : '…'} unit="câu hỏi" note={items ? `${pct(dislikedOpen.length)} số câu chờ · người dùng bấm Dislike` : ''} />
       </section>
 
       <section className="flex flex-wrap items-center gap-3" aria-label="Lọc câu hỏi">
@@ -207,6 +214,7 @@ export function AdminQuestionsPage() {
           <option value="">Tất cả lý do</option>
           <option value="low_confidence">{REASON.low_confidence.label}</option>
           <option value="llm_error">{REASON.llm_error.label}</option>
+          <option value="disliked">{REASON.disliked.label}</option>
         </select>
         <select value={period} onChange={(e) => { setPeriod(e.target.value as '' | '1' | '7' | '30'); reset(); }} aria-label="Thời gian" className={selectCls}>
           <option value="">Mọi thời điểm</option>
@@ -276,6 +284,11 @@ export function AdminQuestionsPage() {
                           <span className="shrink-0 font-mono" title={i.session_id}>#{i.session_id.slice(0, 8)}</span>
                           {i.rewritten_query && i.rewritten_query !== i.query && <span className="truncate font-normal text-law-subtle" title={i.rewritten_query}>Đã viết lại: {i.rewritten_query}</span>}
                         </span>
+                        {i.feedback_comment && (
+                          <span className="truncate text-[11px] leading-4 text-[#9f1239]" title={i.feedback_comment}>
+                            Ý kiến người dùng: “{i.feedback_comment}”
+                          </span>
+                        )}
                       </span>
                     </td>
                     <td className="px-3 py-4">
@@ -289,7 +302,10 @@ export function AdminQuestionsPage() {
                     </td>
                     <td className="px-3 py-4">
                       <span className="flex flex-col gap-1">
-                        <span className={`w-fit rounded px-2 py-0.5 text-[10px] font-semibold ${rs.cls}`}>{rs.label}</span>
+                        <span className={`w-fit whitespace-nowrap rounded px-2 py-0.5 text-[10px] font-semibold ${rs.cls}`}>{rs.label}</span>
+                        {i.is_disliked && i.reason !== 'disliked' && (
+                          <span className="w-fit rounded bg-[#fff1f2] px-2 py-0.5 text-[10px] font-semibold text-[#9f1239]">· Bị Dislike</span>
+                        )}
                         <span className="text-[10px] text-law-muted">{i.is_resolved ? 'Đã xử lý' : rs.note}</span>
                       </span>
                     </td>
@@ -299,7 +315,7 @@ export function AdminQuestionsPage() {
                           <button type="button" disabled={busy} onClick={() => resolve([i.id], false)} className="rounded px-2 py-1 text-[11px] font-medium text-law-muted hover:bg-law-hover disabled:opacity-50">Mở lại</button>
                         ) : (
                           <>
-                            {i.reason === 'low_confidence' && (
+                            {(i.reason === 'low_confidence' || i.reason === 'disliked') && (
                               <button type="button" onClick={() => navigate('/quan-tri/van-ban', { state: { upload: true } })} className="rounded bg-law-chip px-2 py-1 text-[11px] font-semibold text-law-navy hover:bg-law-hover">
                                 Bổ sung căn cứ
                               </button>
@@ -348,7 +364,7 @@ export function AdminQuestionsPage() {
         <img src={iconProvenance} alt="" width={12} height={15} className="mt-0.5 h-[15px] w-3 shrink-0" />
         <div className="flex flex-col gap-1 text-xs leading-[19px] text-law-muted">
           <span className="font-semibold text-law-ink">Cơ chế phân loại tự động</span>
-          Câu hỏi có điểm tin cậy sau xếp hạng lại &lt; {THRESHOLD.toLocaleString('vi-VN')} bị từ chối và được đưa vào danh sách này; câu Gemini không phản hồi cũng được ghi lại. Sau khi bổ sung văn bản, hãy hỏi lại trên chat để kiểm tra rồi đánh dấu đã xử lý.
+          Câu hỏi có điểm tin cậy sau xếp hạng lại &lt; {THRESHOLD.toLocaleString('vi-VN')} bị từ chối và được đưa vào danh sách này; câu Gemini không phản hồi và câu trả lời bị người dùng bấm Dislike (kèm ý kiến nếu có) cũng được đưa vào. Sau khi bổ sung văn bản, hãy hỏi lại trên chat để kiểm tra rồi đánh dấu đã xử lý.
         </div>
       </div>
 
