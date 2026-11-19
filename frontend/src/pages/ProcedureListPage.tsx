@@ -16,6 +16,7 @@ import {
 import iconDatabase from '../assets/figma/icon-database.svg';
 import iconFilter from '../assets/figma/icon-filter.svg';
 import iconSearch from '../assets/figma/icon-search.svg';
+import iconChevron from '../assets/figma/icon-chevron-down.svg';
 import iconSortDown from '../assets/figma/icon-sort-down.svg';
 import iconArrowNavy from '../assets/figma/icon-arrow-navy.svg';
 import iconInfoSm from '../assets/figma/icon-info-sm.svg';
@@ -45,6 +46,8 @@ export function ProcedureListPage() {
   const [items, setItems] = useState<ProcedureListItem[] | null>(null);
   const [error, setError] = useState('');
   const [sort, setSort] = useState<'category' | 'duration'>('category');
+  // Màn hẹp (< lg): bộ lọc thu thành một nút để danh sách hiện ngay ở đầu trang
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   // Ô tìm kiếm giữ giá trị riêng: ghi thẳng lên URL ở mỗi phím làm bộ gõ tiếng Việt (Telex/VNI của Windows)
   // bị React ghi đè giữa lúc đang ghép dấu, sinh chữ lặp. URL chỉ cập nhật sau khi gõ xong.
@@ -135,6 +138,7 @@ export function ProcedureListPage() {
 
   const toggleCat = (c: string) => update({ 'linh-vuc': (cats.includes(c) ? cats.filter((x) => x !== c) : [...cats, c]).join(',') });
   const hasFilter = Boolean(text || cats.length || level);
+  const activeFilters = cats.length + (level ? 1 : 0);
 
   return (
     <div className="h-full overflow-y-auto">
@@ -163,11 +167,23 @@ export function ProcedureListPage() {
         <div className="grid grid-cols-1 gap-6 pb-10 lg:grid-cols-12 lg:gap-10">
           {/* Bộ lọc */}
           <aside className="lg:col-span-3">
-            <div className="flex flex-col gap-6 rounded-lg bg-white p-6 drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] lg:sticky lg:top-4">
-              <div className="flex items-center justify-between pb-2">
-                <h2 className="flex items-center gap-1 text-base font-semibold leading-6 text-law-ink">
-                  <img src={iconFilter} alt="" width={13.5} height={13.5} />
-                  Bộ lọc tìm kiếm
+            <div className={`flex flex-col gap-6 rounded-lg bg-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] lg:sticky lg:top-4 lg:p-6 ${filtersOpen ? 'p-6' : 'px-4 py-3'}`}>
+              <div className={`flex items-center justify-between lg:pb-2 ${filtersOpen ? 'pb-2' : ''}`}>
+                <h2 className="text-base font-semibold leading-6 text-law-ink">
+                  <button
+                    type="button"
+                    onClick={() => setFiltersOpen((v) => !v)}
+                    aria-expanded={filtersOpen}
+                    aria-controls="procedure-filters"
+                    className="flex items-center gap-1 lg:pointer-events-none"
+                  >
+                    <img src={iconFilter} alt="" width={13.5} height={13.5} />
+                    Bộ lọc tìm kiếm
+                    {activeFilters > 0 && (
+                      <span className="ml-1 rounded-xl bg-law-navy px-1.5 text-[10px] font-semibold leading-4 text-white lg:hidden">{activeFilters}</span>
+                    )}
+                    <img src={iconChevron} alt="" width={8} height={4.933} className={`ml-1 transition-transform lg:hidden ${filtersOpen ? 'rotate-180' : ''}`} />
+                  </button>
                 </h2>
                 <button
                   type="button"
@@ -183,6 +199,7 @@ export function ProcedureListPage() {
                 </button>
               </div>
 
+              <div id="procedure-filters" className={`flex-col gap-6 lg:flex ${filtersOpen ? 'flex' : 'hidden'}`}>
               <fieldset className="flex flex-col gap-2">
                 <legend className="pb-3 text-[10px] font-semibold uppercase leading-[14px] tracking-[0.5px] text-law-muted">Lĩnh vực</legend>
                 <FilterRow checked={!cats.length} onChange={() => update({ 'linh-vuc': '' })} label="Tất cả lĩnh vực" count={all.length} />
@@ -206,12 +223,13 @@ export function ProcedureListPage() {
                   </label>
                 ))}
               </fieldset>
+              </div>
             </div>
           </aside>
 
           {/* Danh sách */}
           <section className="flex min-w-0 flex-col gap-6 lg:col-span-9" aria-label="Danh sách thủ tục">
-            <div className="flex flex-col gap-4 rounded-lg bg-white p-6 drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)]">
+            <div className="flex flex-col gap-4 rounded-lg bg-white p-4 drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] sm:p-6">
               <label className="flex items-center rounded bg-law-surface px-4 py-2.5 focus-within:ring-1 focus-within:ring-law-blue/40">
                 <img src={iconSearch} alt="" width={24.5} height={16.5} />
                 <span className="sr-only">Tìm thủ tục</span>
