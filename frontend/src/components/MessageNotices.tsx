@@ -157,6 +157,20 @@ export const SystemErrorNotice: React.FC<{
   );
 };
 
+/* ---------- Nhãn phạm vi địa phương (đề cương mục 6.1.2) ---------- */
+// Câu trả lời dẫn thủ tục do UBND một tỉnh/thành công bố: thời hạn, lệ phí, nơi nộp có thể khác nơi khác.
+// Cùng màu với nhãn "Bản địa phương" ở trang chi tiết thủ tục.
+export const LocalScopeNotice: React.FC<{ authorities: string[] }> = ({ authorities }) => (
+  <p className="flex w-full items-start gap-2 rounded-lg bg-[#fffbeb] px-3 py-2 text-xs leading-[18px] text-[#92400e]" role="note">
+    <span className="mt-[5px] size-1.5 shrink-0 rounded-full bg-[#b45309]" aria-hidden="true" />
+    <span>
+      <span className="font-semibold">Phạm vi địa phương · </span>
+      Câu trả lời dẫn thủ tục do {authorities.length ? authorities.join(', ') : 'một tỉnh/thành'} công bố. Thời hạn, lệ phí và nơi nộp có thể khác ở
+      tỉnh/thành của bạn, hãy kiểm tra lại trên Cổng Dịch vụ công của địa phương mình.
+    </span>
+  </p>
+);
+
 /* ---------- Chưa xác định căn cứ (Figma node 222:204) ---------- */
 export const UnresolvedCitationNotice: React.FC = () => (
   <div className="flex w-full items-start gap-3 rounded-xl border border-[#fcd34d] bg-[#fffbeb] px-4 py-3.5">

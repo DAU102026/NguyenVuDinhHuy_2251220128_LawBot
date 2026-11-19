@@ -30,6 +30,9 @@ export interface CitationSource {
   amended_by?: string;
   snippet: string;
   is_cross_reference: boolean;
+  // Thủ tục bản địa phương (do UBND một tỉnh/thành công bố): giao diện gắn nhãn phạm vi
+  is_local?: boolean;
+  issuing_authority?: string;
   // Số [n] gốc trong câu trả lời (server lưu kèm nguồn đã dùng, để ghép lại khi nạp lịch sử)
   marker?: number;
 }

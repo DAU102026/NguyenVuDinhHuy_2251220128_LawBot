@@ -222,6 +222,30 @@ class ChatbotStreamIntegrationTests(TestCase):
     @patch('chatbot.views.ask_gemini_stream')
     @patch('chatbot.views.rerank')
     @patch('chatbot.views.retrieve_with_scores')
+    def test_local_procedure_source_carries_scope_label(self, mock_retrieve, mock_rerank, mock_gemini):
+        # Mục 6.1.2: nguồn là thủ tục bản địa phương mang theo nhãn phạm vi (cả lúc stream và khi nạp lại lịch sử)
+        local = Procedure.objects.create(name='Đăng ký đất đai lần đầu', procedure_code='1.116609', category='Đất đai',
+                                         is_local=True, issuing_authority='UBND tỉnh Quảng Ngãi')
+        national = Procedure.objects.create(name='Đăng ký khai sinh', procedure_code='1.001193', category='Hộ tịch',
+                                            issuing_authority='Bộ Tư pháp')
+        c1 = DocumentChunk.objects.create(procedure=local, chunk_type='procedure', reference='Trình tự thực hiện', content='Nộp tại cấp xã')
+        c2 = DocumentChunk.objects.create(procedure=national, chunk_type='procedure', reference='Trình tự thực hiện', content='Nộp tờ khai')
+        mock_retrieve.return_value = [(c1, 0.8), (c2, 0.7)]
+        mock_rerank.return_value = [(c1, 0.9), (c2, 0.85)]
+        mock_gemini.return_value = iter(['Nộp hồ sơ tại cấp xã [1], còn khai sinh xem [2].'])
+        resp = self.client.post('/api/chat/stream/', data=json.dumps({'q': 'Thủ tục đăng ký đất đai lần đầu'}),
+                                content_type='application/json')
+        events = parse_sse_events(b''.join(resp.streaming_content).decode('utf-8'))
+        srcs = {s['id']: s for s in next(d for t, d in events if t == 'sources')['sources']}
+        self.assertEqual((srcs[c1.id]['is_local'], srcs[c1.id]['issuing_authority']), (True, 'UBND tỉnh Quảng Ngãi'))
+        self.assertEqual((srcs[c2.id]['is_local'], srcs[c2.id]['issuing_authority']), (False, ''))
+        done = next(d for t, d in events if t == 'done')
+        saved = ChatSession.objects.get(session_id=done['session_id']).messages.get(role='assistant').sources
+        self.assertTrue(next(s for s in saved if s['id'] == c1.id)['is_local'])
+
+    @patch('chatbot.views.ask_gemini_stream')
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
     def test_legal_citation_unresolved_without_marker_or_article(self, mock_retrieve, mock_rerank, mock_gemini):
         """
         Mục 3.6: LLM không gắn [n] và không nêu số Điều nào:

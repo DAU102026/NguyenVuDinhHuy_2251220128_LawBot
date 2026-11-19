@@ -52,15 +52,24 @@ export const CitationCard: React.FC<CitationCardProps> = ({ source, onClick }) =
   const isProcedure = source.source_type === 'procedure';
   const variant = isProcedure ? 'active' : variantOf(source);
   const st = STYLE[variant];
-  const score = typeof source.score === 'number' ? ` · ${source.score.toFixed(3)}` : '';
+  const score = typeof source.score === 'number' ? source.score.toFixed(3) : '';
 
+  const isLocal = isProcedure && Boolean(source.is_local);
   const label = isProcedure
-    ? 'Thủ tục hành chính'
+    ? isLocal
+      ? 'Thủ tục bản địa phương'
+      : 'Thủ tục hành chính'
     : variant === 'amended'
-      ? 'Đã sửa đổi (amended)'
+      ? 'Đã sửa đổi, bổ sung'
       : variant === 'partial'
-        ? 'Văn bản hết hiệu lực một phần'
+        ? 'Hết hiệu lực một phần'
         : 'Điều khoản còn hiệu lực';
+
+  const footer = source.is_cross_reference
+    ? 'Điều khoản dẫn chiếu'
+    : isProcedure
+      ? source.category || 'Thủ tục hành chính'
+      : source.document_status || 'Văn bản pháp luật';
 
   const leadIcon = isProcedure
     ? { src: iconDocument, w: 12.75, h: 12.75 }
@@ -89,23 +98,36 @@ export const CitationCard: React.FC<CitationCardProps> = ({ source, onClick }) =
       title={`Xem toàn văn ${source.reference}`}
     >
       <div className="flex w-full flex-col gap-2">
-        <div className="flex w-full items-start justify-between gap-2">
+        {/* Nhãn luôn một dòng (dài thì cắt "…", di chuột xem đủ) để icon góc canh giữa theo hàng */}
+        <div className="flex w-full items-center justify-between gap-1.5">
           <div className="flex min-w-0 items-center gap-1">
             <span className={`flex size-7 shrink-0 items-center justify-center rounded ${st.iconBox}`}>
               <img src={leadIcon.src} alt="" width={leadIcon.w} height={leadIcon.h} />
             </span>
-            <span className={`flex min-w-0 items-center gap-1 rounded-xl px-2 py-0.5 ${st.pill}`}>
-              <span className={`size-1.5 shrink-0 rounded-xl ${st.dot}`} aria-hidden="true" />
-              <span className={`text-[10px] font-medium leading-[14px] tracking-[0.4px] ${st.pillText}`}>
-                {label}{score}
+            <span className={`flex min-w-0 items-center gap-[3px] rounded-xl px-1.5 py-0.5 ${st.pill}`}>
+              {/* Thủ tục bản địa phương: chấm hổ phách như nhãn "Bản địa phương" ở trang chi tiết thủ tục */}
+              <span className={`size-1.5 shrink-0 rounded-xl ${isLocal ? 'bg-[#b45309]' : st.dot}`} aria-hidden="true" />
+              <span
+                className={`truncate whitespace-nowrap text-[10px] font-medium leading-[14px] ${st.pillText}`}
+                title={isLocal && source.issuing_authority ? `${label}: do ${source.issuing_authority} công bố` : label}
+              >
+                {label}
               </span>
             </span>
           </div>
-          <img src={cornerIcon.src} alt="" width={cornerIcon.w} height={cornerIcon.h} className="mt-1 shrink-0 opacity-70 group-hover:opacity-100" />
+          <img src={cornerIcon.src} alt="" width={cornerIcon.w} height={cornerIcon.h} className="shrink-0 opacity-70 group-hover:opacity-100" />
         </div>
 
         <div className="flex flex-col gap-0.5">
-          <span className="text-base font-bold leading-6 tracking-[-0.4px] text-law-navy">{source.reference}</span>
+          {/* Điểm xếp hạng đặt cạnh tên điều khoản (trong nhãn thì thẻ hẹp bị gãy dòng) */}
+          <span className="flex items-baseline justify-between gap-2">
+            <span className="text-base font-bold leading-6 tracking-[-0.4px] text-law-navy">{source.reference}</span>
+            {score && (
+              <span className="shrink-0 text-[10px] font-semibold tabular-nums leading-[14px] tracking-[0.4px] text-law-subtle" title="Điểm xếp hạng lại (Cross-Encoder)">
+                {score}
+              </span>
+            )}
+          </span>
           <span className="line-clamp-2 text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-subtle">{docLine}</span>
           {variant === 'amended' && source.amended_by ? (
             <span className="mt-0.5 line-clamp-3 rounded-lg bg-[#fef3c7] px-1 py-0.5 text-xs leading-[19.5px] text-law-muted">
@@ -120,11 +142,12 @@ export const CitationCard: React.FC<CitationCardProps> = ({ source, onClick }) =
         </div>
       </div>
 
-      <div className="flex w-full items-center justify-between pt-4">
-        <span className={`text-[10px] font-semibold leading-[14px] tracking-[0.4px] ${st.footText}`}>
-          {source.is_cross_reference ? 'Điều khoản dẫn chiếu' : isProcedure ? source.category : source.document_status || 'Văn bản pháp luật'}
+      {/* Chân thẻ: chữ trái một dòng (dài thì cắt "…"), liên kết phải không gãy dòng, hai bên canh giữa */}
+      <div className="flex w-full items-center justify-between gap-2 pt-4">
+        <span className={`min-w-0 truncate whitespace-nowrap text-[10px] font-semibold leading-[14px] ${st.footText}`} title={footer}>
+          {footer}
         </span>
-        <span className={`text-[10px] font-medium leading-[14px] tracking-[0.4px] ${st.link}`}>Xem văn bản →</span>
+        <span className={`shrink-0 whitespace-nowrap text-[10px] font-medium leading-[14px] ${st.link}`}>Xem văn bản →</span>
       </div>
     </button>
   );

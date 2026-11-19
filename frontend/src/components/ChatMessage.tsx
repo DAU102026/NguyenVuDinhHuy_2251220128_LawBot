@@ -6,7 +6,7 @@ import type { CitationSource, Message } from '../types';
 import { CitationCard } from './CitationCard';
 import { CitationChip } from './CitationChip';
 import { FeedbackReportForm } from './FeedbackReportForm';
-import { OutOfScopeNotice, SystemErrorNotice, UnresolvedCitationNotice } from './MessageNotices';
+import { LocalScopeNotice, OutOfScopeNotice, SystemErrorNotice, UnresolvedCitationNotice } from './MessageNotices';
 import { submitMessageFeedback } from '../services/api';
 import { cleanLegalContent, parseServerDate } from '../utils/formatters';
 import { buildMarkerResolver } from '../utils/citations';
@@ -412,6 +412,15 @@ const BotMessage: React.FC<ChatMessageProps> = ({ message, onSelectChunk, sessio
         />
       ) : (
         hasContent && <AnswerBody message={message} onSelectChunk={onSelectChunk} />
+      )}
+
+      {/* Nhãn phạm vi khi câu trả lời dẫn thủ tục bản địa phương */}
+      {!message.isStreaming && hasValidSources && message.sources!.some((s) => s.is_local) && (
+        <div className="pt-4">
+          <LocalScopeNotice
+            authorities={[...new Set(message.sources!.filter((s) => s.is_local && s.issuing_authority).map((s) => s.issuing_authority!))]}
+          />
+        </div>
       )}
 
       {/* Căn cứ trích dẫn (Figma node 6:1382) */}

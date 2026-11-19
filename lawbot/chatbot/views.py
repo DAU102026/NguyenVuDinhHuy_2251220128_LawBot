@@ -666,6 +666,9 @@ def chat_stream_api(request):
                 'amended_by': (chunk.metadata or {}).get('amended_by', ''),
                 'snippet': clean_legal_markdown(chunk.content[:220] + ('...' if len(chunk.content) > 220 else '')),
                 'is_cross_reference': False,
+                # Thủ tục bản địa phương (mục 6.1.2): giao diện gắn nhãn phạm vi dưới câu trả lời
+                'is_local': bool(not is_law and chunk.procedure.is_local),
+                'issuing_authority': (chunk.procedure.issuing_authority or '') if not is_law and chunk.procedure.is_local else '',
             }
             sources_payload.append(source_item)
 
