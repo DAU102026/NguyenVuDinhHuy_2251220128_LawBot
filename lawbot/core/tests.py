@@ -983,6 +983,48 @@ class RepealClauseTests(TestCase):
         self.assertIn('có hiệu lực từ 01/07/2025', format_context_for_llm([c]))
 
 
+class EffectPeriodTests(TestCase):
+    """Văn bản có thời hạn thực hiện: ghi thời hạn vào ngữ cảnh, cảnh báo khi sắp hết / đã hết (không gỡ nhãn bãi bỏ)."""
+
+    TEXT = ('Điều 20. Trách nhiệm thi hành\nNghị định này được thực hiện đến trước ngày 01 tháng 01 năm 2000 (câu nhiễu ở điều khác).\n'
+            'Điều 21. Hiệu lực thi hành\n1. Nghị định này có hiệu lực thi hành từ ngày 01 tháng 7 năm 2025.\n'
+            '2. Nghị định này được thực hiện đến trước ngày 01 tháng 3 năm 2027. Trường hợp các văn bản quy phạm pháp luật có '
+            'liên quan đã được sửa đổi, bổ sung thì thực hiện theo văn bản mới.\n')
+
+    def test_reads_period_from_effect_article_only(self):
+        import datetime
+        from core.effect_period import end_of_period
+        self.assertEqual(end_of_period(self.TEXT), (datetime.date(2027, 3, 1), False))
+        self.assertIsNone(end_of_period('Điều 1. Phạm vi\nNghị định này được thực hiện đến trước ngày 01 tháng 3 năm 2027.\n'))
+        self.assertEqual(end_of_period('Điều 9. Hiệu lực thi hành\nQuyết định này có hiệu lực đến hết ngày 31 tháng 12 năm 2026.'),
+                         (datetime.date(2026, 12, 31), True))
+        self.assertEqual(end_of_period('Điều 23. Hiệu lực thi hành\n2. Nghị định này hết hiệu lực kể từ ngày 01 tháng 3 năm 2027 trừ các trường hợp sau:'),
+                         (datetime.date(2027, 3, 1), False))
+
+    def test_warning_window(self):
+        import datetime
+        from core.effect_period import period_notes
+        doc = LegalDocument.objects.create(document_number='151/2025/NĐ-CP', title='NĐ 151', document_type='Nghị định',
+                                           content=self.TEXT)
+        suffix, warn = period_notes(doc, today=datetime.date(2026, 1, 1))
+        self.assertEqual((suffix, warn), (' — thực hiện đến trước ngày 01/03/2027', ''))
+        _, warn = period_notes(doc, today=datetime.date(2026, 11, 20))
+        self.assertIn('còn 101 ngày', warn)                         # 20/11/2026 -> hết 28/02/2027, tính cả hôm nay
+        _, warn = period_notes(doc, today=datetime.date(2027, 3, 1))
+        self.assertIn('đã hết thời hạn', warn)
+
+    def test_context_carries_period_and_warning(self):
+        import datetime
+        from core.retriever import format_context_for_llm
+        doc = LegalDocument.objects.create(document_number='151/2025/NĐ-CP', title='NĐ 151', document_type='Nghị định',
+                                           content=self.TEXT, effective_date=datetime.date(2025, 7, 1))
+        c = DocumentChunk.objects.create(legal_document=doc, reference='Điều 5', content='x')
+        with patch('core.effect_period._today', return_value=datetime.date(2026, 11, 20)):
+            ctx = format_context_for_llm([c])
+        self.assertIn('thực hiện đến trước ngày 01/03/2027', ctx)
+        self.assertIn('[CẢNH BÁO THỜI HẠN', ctx)
+
+
 class GeminiTimeoutConfigTests(SimpleTestCase):
     """Mỗi lời gọi Gemini có timeout và không để SDK tự thử lại (lỗi thì chuyển model dự phòng ngay)."""
     databases = []

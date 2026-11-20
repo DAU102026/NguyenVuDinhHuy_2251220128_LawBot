@@ -149,7 +149,12 @@ def format_context_for_llm(chunks: list[DocumentChunk]) -> str:
             # Ngày có hiệu lực: khi văn bản cũ và mới cùng được truy xuất, LLM áp dụng văn bản có hiệu lực sau (llm.py mục 4)
             eff = chunk.legal_document.effective_date
             date_suffix = f" — có hiệu lực từ {eff.strftime('%d/%m/%Y')}" if eff else ""
-            source = f"{chunk.legal_document.document_number} — {chunk.legal_document.title}{date_suffix}{status_suffix}"
+            # Văn bản có thời hạn thực hiện (ví dụ NĐ 151/2025 "đến trước ngày 01/3/2027"): ghi thời hạn và cảnh báo khi sắp hết
+            from core.effect_period import period_notes
+            period_suffix, period_warn = period_notes(chunk.legal_document)
+            amended_note += period_warn
+            source = (f"{chunk.legal_document.document_number} — {chunk.legal_document.title}"
+                      f"{date_suffix}{period_suffix}{status_suffix}")
         elif chunk.procedure:
             source = f"Thủ tục: {chunk.procedure.name}"
             if chunk.procedure.is_local and chunk.procedure.issuing_authority:

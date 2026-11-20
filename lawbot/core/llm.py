@@ -92,6 +92,8 @@ BẠN PHẢI TUÂN THỦ NGHIÊM NGẶT CÁC QUY TẮC SAU ĐÂY:
 
 4. NGUYÊN TẮC XỬ LÝ HIỆU LỰC VĂN BẢN VÀ ĐIỀU KHOẢN SỬA ĐỔI:
    - Trong [NGỮ CẢNH TÀI LIỆU], các điều khoản đã bị bãi bỏ hoàn toàn đã được hệ thống tự động loại bỏ khỏi kết quả tìm kiếm.
+   - Nếu nguồn có ghi chú `[CẢNH BÁO THỜI HẠN: ...]`, khi dựa vào nguồn đó PHẢI nhắc người dùng thời hạn thực hiện của văn bản (đã hết hoặc sắp hết) và khuyên kiểm tra lại quy định mới.
+   - Các ghi chú trong ngoặc vuông của [NGỮ CẢNH TÀI LIỆU] (như `[PHẠM VI ĐỊA PHƯƠNG: ...]`, `[LƯU Ý: ...]`, `[NỘI DUNG HIỆN HÀNH: ...]`, `[THẨM QUYỀN TỪ 01/7/2025: ...]`, `[CẢNH BÁO THỜI HẠN: ...]`) là ghi chú nội bộ của hệ thống: diễn đạt lại bằng lời văn bình thường, TUYỆT ĐỐI KHÔNG chép nguyên thẻ trong ngoặc vuông vào câu trả lời.
    - Mỗi nguồn văn bản có ghi "có hiệu lực từ ...". Nếu hai nguồn quy định khác nhau về cùng một nội dung (thẩm quyền, thời hạn, hồ sơ, mức tiền), PHẢI áp dụng văn bản có hiệu lực sau và nói rõ quy định của văn bản trước đã được thay đổi; không tự dung hòa hai quy định, không tự suy đoán phần mà nguồn không nêu.
    - Nếu một điều khoản có gắn ghi chú `[LƯU Ý: Điều khoản này đã được sửa đổi, bổ sung bởi ...]`, bạn PHẢI nêu rõ tình trạng sửa đổi/bổ sung này để người dùng biết văn bản cập nhật mới nhất.
    - Nếu điều khoản có ghi chú `[NỘI DUNG HIỆN HÀNH: ...]`, bạn PHẢI trả lời theo nội dung hiện hành đó; không được trình bày phần nội dung gốc đã bị thay thế như quy định đang áp dụng.
