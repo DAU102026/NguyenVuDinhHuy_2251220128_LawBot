@@ -146,7 +146,10 @@ def format_context_for_llm(chunks: list[DocumentChunk]) -> str:
             }
             status_label = status_map.get(doc_status, doc_status)
             status_suffix = f" — Hiệu lực: {status_label}" if not is_active and doc_status else ""
-            source = f"{chunk.legal_document.document_number} — {chunk.legal_document.title}{status_suffix}"
+            # Ngày có hiệu lực: khi văn bản cũ và mới cùng được truy xuất, LLM áp dụng văn bản có hiệu lực sau (llm.py mục 4)
+            eff = chunk.legal_document.effective_date
+            date_suffix = f" — có hiệu lực từ {eff.strftime('%d/%m/%Y')}" if eff else ""
+            source = f"{chunk.legal_document.document_number} — {chunk.legal_document.title}{date_suffix}{status_suffix}"
         elif chunk.procedure:
             source = f"Thủ tục: {chunk.procedure.name}"
             if chunk.procedure.is_local and chunk.procedure.issuing_authority:

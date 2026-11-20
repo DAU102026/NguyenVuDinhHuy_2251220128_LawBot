@@ -905,6 +905,84 @@ class AmendmentParsingTests(TestCase):
         self.assertFalse(rx.search('Điều 182, Khoản 1'))
 
 
+ND151_EFFECT = (
+    'Điều 20. Trách nhiệm thi hành\nCác Bộ trưởng chịu trách nhiệm thi hành Nghị định này.\n'
+    'Điều 21. Hiệu lực thi hành\n'
+    '1. Nghị định này có hiệu lực thi hành từ ngày 01 tháng 7 năm 2025.\n'
+    '4. Các quy định sau đây hết hiệu lực kể từ ngày Nghị định này có hiệu lực thi hành\n'
+    'a) Khoản 1 và khoản 2 Điều 22 Nghị định số 71/2024/NĐ-CP;\n'
+    'b) Khoản 5 và khoản 11 Điều 9; khoản 1 Điều 19; các Điều 21, 22, 28, 40, 60; các Mẫu số 01/ĐK, 14/ĐK '
+    'Nghị định số 101/2024/NĐ-CP;\n'
+    'c) Điểm c khoản 2 và điểm a khoản 3 Điều 94; các Điều 20, 21 Nghị định số 102/2024/NĐ-CP;\n'
+)
+
+
+class RepealClauseTests(TestCase):
+    """Cách 1 (20/11/2026): điều khoản hết hiệu lực theo điều "Hiệu lực thi hành" của văn bản khác."""
+
+    def setUp(self):
+        import datetime
+        self.nd151 = LegalDocument.objects.create(
+            document_number='151/2025/NĐ-CP', title='NĐ 151', document_type='Nghị định', content=ND151_EFFECT,
+            effective_date=datetime.date(2025, 7, 1))
+        self.nd101 = LegalDocument.objects.create(document_number='101/2024/NĐ-CP', title='NĐ 101',
+                                                  document_type='Nghị định', effective_date=datetime.date(2024, 8, 1))
+        self.nd102 = LegalDocument.objects.create(document_number='102/2024/NĐ-CP', title='NĐ 102', document_type='Nghị định')
+
+    def test_parse_list_of_repealed_articles_and_clauses(self):
+        from core.amendments import parse_repeals
+        rules = {(r['doc_number'], r['article'], tuple(sorted(r['khoan'])), r['status']): r
+                 for r in parse_repeals(self.nd151)}
+        self.assertIn(('101/2024/NĐ-CP', '40', (), 'repealed'), rules)
+        self.assertIn(('101/2024/NĐ-CP', '60', (), 'repealed'), rules)
+        self.assertIn(('101/2024/NĐ-CP', '9', ('11', '5'), 'repealed'), rules)
+        self.assertIn(('102/2024/NĐ-CP', '94', ('2', '3'), 'amended'), rules)     # bãi bỏ điểm: khoản vẫn còn
+        self.assertIn(('71/2024/NĐ-CP', '22', ('1', '2'), 'repealed'), rules)
+        self.assertIn('điểm b khoản 4 Điều 21 Nghị định 151/2025/NĐ-CP (hiệu lực 01/07/2025)',
+                      rules[('101/2024/NĐ-CP', '40', (), 'repealed')]['amended_by'])
+        self.assertFalse(any('Mẫu' in r['description'] for r in rules.values()))
+        self.assertFalse(any(r['doc_number'] == '151/2025/NĐ-CP' for r in rules.values()))
+
+    def test_single_repeal_line(self):
+        from core.amendments import parse_repeals
+        doc = LegalDocument.objects.create(
+            document_number='87/2020/NĐ-CP', title='NĐ 87', document_type='Nghị định',
+            content='Điều 25. Điều khoản thi hành\n1. Nghị định này có hiệu lực từ ngày 15/9/2020.\n'
+                    '2. Bãi bỏ quy định tại khoản 1, khoản 2 Điều 12 Nghị định số 123/2015/NĐ-CP ngày 15 tháng 11 năm 2015 của Chính phủ.\n')
+        (r,) = parse_repeals(doc)
+        self.assertEqual((r['doc_number'], r['article'], r['khoan'], r['status']),
+                         ('123/2015/NĐ-CP', '12', {'1', '2'}, 'repealed'))
+
+    def test_apply_excludes_repealed_and_keeps_district_note_off(self):
+        from core.validity_seed import apply_validity_tags
+        from core.district_authority import apply_district_labels
+        mk = lambda doc, ref, content='x': DocumentChunk.objects.create(legal_document=doc, reference=ref, content=content,
+                                                                       embedding=[0.1] * 1024)
+        d40 = mk(self.nd101, 'Điều 40, Khoản 2', 'Ủy ban nhân dân cấp xã chuyển hồ sơ đến cơ quan quản lý đất đai cấp huyện.')
+        k5, k4 = mk(self.nd101, 'Điều 9, Khoản 5'), mk(self.nd101, 'Điều 9, Khoản 4')
+        a94 = mk(self.nd102, 'Điều 94, Khoản 2')
+        apply_validity_tags(verbose=False)
+        apply_district_labels(verbose=False)
+        for c in (d40, k5, k4, a94):
+            c.refresh_from_db()
+        self.assertEqual(d40.metadata['validity_status'], 'repealed')
+        self.assertNotIn('district_note', d40.metadata)
+        self.assertEqual(k5.metadata['validity_status'], 'repealed')
+        self.assertNotIn('validity_status', k4.metadata or {})
+        self.assertEqual(a94.metadata['validity_status'], 'amended')
+        self.assertIn('Điểm c khoản 2', a94.metadata['note'])
+        from core.retriever import retrieve_with_scores
+        with patch('core.retriever.get_embedding', return_value=[0.1] * 1024):
+            ids = {c.id for c, _ in retrieve_with_scores('hiến đất', top_k=20)}
+        self.assertNotIn(d40.id, ids)
+        self.assertIn(k4.id, ids)
+
+    def test_context_shows_effective_date(self):
+        from core.retriever import format_context_for_llm
+        c = DocumentChunk.objects.create(legal_document=self.nd151, reference='Điều 5', content='x')
+        self.assertIn('có hiệu lực từ 01/07/2025', format_context_for_llm([c]))
+
+
 class GeminiTimeoutConfigTests(SimpleTestCase):
     """Mỗi lời gọi Gemini có timeout và không để SDK tự thử lại (lỗi thì chuyển model dự phòng ngay)."""
     databases = []

@@ -195,6 +195,8 @@ def apply_district_labels(verbose: bool = True) -> Dict[str, int]:
         targets = set(notes) | {c.id for c in candidates if HUYEN_RE.search(c.content)}
         for c in DocumentChunk.objects.filter(id__in=targets):
             meta = c.metadata or {}
+            if meta.get('validity_status') == 'repealed':   # điều khoản đã hết hiệu lực: không còn được truy xuất
+                continue
             specific = notes.get(c.id)
             meta['district_note'] = ' | '.join(specific) if specific else GENERIC_NOTE
             if meta.get('validity_status') != 'amended':   # không đè nhãn sửa đổi khác

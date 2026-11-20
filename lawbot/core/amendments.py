@@ -226,10 +226,87 @@ def parse_amendments(doc: LegalDocument) -> List[Dict]:
     return rules
 
 
+_EFFECT_TITLE = re.compile(r'^(Hiệu lực|Điều khoản thi hành)', re.IGNORECASE)
+_REPEAL_LIST_HEAD = re.compile(r'(?:quy định sau đây hết hiệu lực|bãi bỏ các quy định sau)', re.IGNORECASE)
+_REPEAL_ONE = re.compile(r'^(\d+)\.\s+Bãi bỏ (?:quy định tại )?(.+)$', re.IGNORECASE)
+
+
+def _repeal_segments(text: str, where: str, suffix: str, own_number: str) -> List[Dict]:
+    """
+    "Khoản 5 và khoản 11 Điều 9; khoản 1 Điều 19; các Điều 21, 22, 28; các Mẫu số 01/ĐK Nghị định số 101/2024/NĐ-CP"
+    -> quy tắc cho từng Điều / khoản. Bãi bỏ một điểm chỉ ghi chú (khoản vẫn còn); mẫu, phụ lục bỏ qua.
+    """
+    number = _target_number(text)
+    if not number or number == own_number:
+        return []
+    body = re.split(r'\s(?:của\s+)?(?:Nghị định|Luật|Bộ luật|Thông tư|Nghị quyết) số', text)[0]
+    rules = []
+    for part in body.split(';'):
+        part = _clean(part)
+        if not re.search(r'Điều \d', part):
+            continue                                   # "các Mẫu số 01/ĐK ...", "Phụ lục ..."
+        whole = re.match(r'^(?:các\s+)?Điều\s+(.+)$', part, re.IGNORECASE)
+        if whole:                                      # "các Điều 21, 22, 28, ..., 60" -> cả Điều
+            for a in re.findall(r'\d+[a-zđ]?', whole.group(1)):
+                rules.append({'doc_number': number, 'article': a, 'khoan': set(), 'status': 'repealed',
+                              'amended_by': where + suffix, 'note': '', 'description': f'Bãi bỏ Điều {a}'})
+            continue
+        art = re.findall(r'Điều (\d+[a-zđ]?)', part)[-1]
+        khoan = set(re.findall(r'khoản (\d+[a-zđ]?)', part, re.IGNORECASE))
+        if 'điểm' in part.lower():                     # "điểm c khoản 2 và điểm a khoản 3 Điều 94"
+            note = f'{part[0].upper() + part[1:]} đã hết hiệu lực ({where}{suffix}); phần còn lại vẫn áp dụng.'
+            rules.append({'doc_number': number, 'article': art, 'khoan': khoan, 'status': 'amended',
+                          'amended_by': where + suffix, 'note': note, 'description': f'Bãi bỏ {part}'})
+        else:
+            rules.append({'doc_number': number, 'article': art, 'khoan': khoan, 'status': 'repealed',
+                          'amended_by': where + suffix,
+                          'note': f'{part[0].upper() + part[1:]} đã hết hiệu lực ({where}{suffix}).',
+                          'description': f'Bãi bỏ {part}'})
+    return rules
+
+
+def parse_repeals(doc: LegalDocument) -> List[Dict]:
+    """
+    Điều khoản của văn bản KHÁC bị bãi bỏ / hết hiệu lực theo điều "Hiệu lực thi hành" (hoặc "Điều khoản thi hành") của
+    văn bản này, ví dụ khoản 4 Điều 21 Nghị định 151/2025/NĐ-CP liệt kê các Điều 21, 22, 28–49, 60 Nghị định 101/2024
+    hết hiệu lực; khoản 2 Điều 25 Nghị định 87/2020/NĐ-CP bãi bỏ khoản 1, khoản 2 Điều 12 Nghị định 123/2015/NĐ-CP.
+    Điều cha của khoản bị bãi bỏ (chưa tách khoản) không bị loại khỏi tìm kiếm: apply_validity_tags chỉ loại chunk
+    khớp đúng cấp ('exact') và ghi chú cho chunk 'part'.
+    """
+    content = _join_lines(doc.content or '')
+    eff = doc.effective_date.strftime('%d/%m/%Y') if doc.effective_date else ''
+    suffix = f' {doc.document_type} {doc.document_number}' + (f' (hiệu lực {eff})' if eff else '')
+    rules: List[Dict] = []
+    heads = list(_ART_HEAD.finditer(content))
+    for i, m in enumerate(heads):
+        if not _EFFECT_TITLE.match(m.group(2)):
+            continue
+        body = content[m.start(): heads[i + 1].start() if i + 1 < len(heads) else len(content)]
+        lines = body.split('\n')[1:]
+        list_item = None                                 # số khoản đang liệt kê "Các quy định sau đây hết hiệu lực"
+        for line in lines:
+            s = line.strip()
+            item = re.match(r'^(\d+)\.\s', s)
+            if item:
+                list_item = item.group(1) if _REPEAL_LIST_HEAD.search(s) else None
+                one = _REPEAL_ONE.match(s)
+                if one and list_item is None:
+                    rules += _repeal_segments(one.group(2), f'khoản {one.group(1)} Điều {m.group(1)}', suffix,
+                                              doc.document_number)
+                continue
+            sub = re.match(r'^([a-zđ])\)\s+(.+)$', s)
+            if sub and list_item:
+                rules += _repeal_segments(sub.group(2), f'điểm {sub.group(1)} khoản {list_item} Điều {m.group(1)}',
+                                          suffix, doc.document_number)
+    return rules
+
+
 def amendment_rules() -> List[Dict]:
     rules = []
     for doc in LegalDocument.objects.filter(document_number__in=AMENDING_DOCUMENTS):
         rules.extend(parse_amendments(doc))
+    for doc in LegalDocument.objects.all():          # điều khoản văn bản khác hết hiệu lực theo điều "Hiệu lực thi hành"
+        rules.extend(parse_repeals(doc))
     return rules
 
 
