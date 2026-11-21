@@ -42,6 +42,7 @@ from core.procedure_content import (
     ProcedureInputError, clean_text, parse_required_docs, parse_steps, required_docs_to_text, steps_to_text,
 )
 from core.intent import detect_smalltalk, _REPLIES
+from core.query_prep import prepare_first_turn_query
 from chatbot.models import ChatSession, ChatMessage, Citation, Feedback
 
 logger = logging.getLogger(__name__)
@@ -470,6 +471,16 @@ def chat_stream_api(request):
         rw_start = time.time()
         rw_duration = 0.0
         rw_intent = 'legal'
+
+        # Chuẩn hóa viết tắt / văn nói không dùng LLM (core/query_prep.py). Câu viết chuẩn giữ nguyên.
+        # Lượt đầu: câu vẫn "bẩn" (không dấu, viết tắt nhập nhằng) thì gọi Query Rewriter ngay, không đợi lượt 2.
+        prep = prepare_first_turn_query(user_query, use_rewrite=use_rewrite and not history_exists)
+        if prep['rewritten']:
+            search_query = prep['search_query']
+            rewritten_query = prep['rewritten']
+        if prep['rewrite_called']:
+            rw_intent = prep['intent']
+            rw_duration = round((time.time() - rw_start) * 1000, 1)
 
         if use_rewrite and history_exists:
             try:

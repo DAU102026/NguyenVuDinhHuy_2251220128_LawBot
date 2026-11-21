@@ -1025,6 +1025,106 @@ class EffectPeriodTests(TestCase):
         self.assertIn('[CẢNH BÁO THỜI HẠN', ctx)
 
 
+class QueryNormalizerTests(SimpleTestCase):
+    """Chuẩn hóa viết tắt / văn nói trước truy xuất (core/query_prep.py), không gọi LLM."""
+
+    def test_expands_abbreviations_in_context(self):
+        from core.query_prep import normalize_query
+        r = normalize_query('người lao động nghỉ vc thì cần lm j để chốt sổ bao hiểm xh')
+        self.assertEqual(r['text'], 'người lao động nghỉ việc thì cần làm gì để chốt sổ bảo hiểm xã hội')
+        self.assertEqual(normalize_query('nld bị cty nợ bhxh thì sao')['text'],
+                         'người lao động bị công ty nợ bảo hiểm xã hội thì sao')
+
+    def test_ambiguous_tokens_are_kept(self):
+        from core.query_prep import normalize_query
+        self.assertEqual(normalize_query('đk kết hôn cần giấy tờ gì')['text'], 'đăng ký kết hôn cần giấy tờ gì')
+        self.assertEqual(normalize_query('đk hưởng lương hưu là gì')['text'], 'điều kiện hưởng lương hưu là gì')
+        r = normalize_query('tài sản chung của vc khi ly hôn')
+        self.assertIn('vợ chồng', r['text'])
+        r = normalize_query('vc này giải quyết sao')            # không rõ nghĩa: giữ nguyên, báo nhập nhằng
+        self.assertIn('vc', r['text']); self.assertIn('vc', r['ambiguous'])
+
+    def test_no_legal_terms_are_added(self):
+        """Không thêm thuật ngữ pháp lý: câu nhiễu sau chuẩn hóa phải giống câu chuẩn của chính nó."""
+        from core.query_prep import normalize_query
+        self.assertEqual(normalize_query('lm the nao de huy so do')['text'], 'làm the nao de huy so do')
+        self.assertEqual(normalize_query('chốt sổ bao hiểm xh k')['text'], 'chốt sổ bảo hiểm xã hội không')
+
+    def test_clean_question_is_untouched(self):
+        from core.query_prep import normalize_query, prepare_first_turn_query
+        q = 'Người lao động nghỉ việc thì cần làm gì để chốt sổ bảo hiểm xã hội?'
+        self.assertEqual(normalize_query(q), {'text': q, 'changed': False, 'steps': [], 'unaccented': False, 'ambiguous': []})
+        self.assertIsNone(prepare_first_turn_query(q)['rewritten'])
+
+    def test_unaccented_flags_rewrite(self):
+        from core.query_prep import is_unaccented, prepare_first_turn_query
+        self.assertTrue(is_unaccented('nguoi lao dong nghi viec thi can lam gi'))
+        self.assertFalse(is_unaccented('Thủ tục đăng ký khai sinh'))
+        self.assertTrue(prepare_first_turn_query('dang ky ket hon can giay to gi')['needs_rewrite'])
+
+    def test_benchmark_questions_are_not_triggered(self):
+        """100 câu kiểm thử viết chuẩn: lớp chuẩn hóa không được đổi câu nào (số liệu mục 5.2.3 giữ nguyên)."""
+        import json, os
+        from core.query_prep import normalize_query
+        path = os.path.join(os.path.dirname(__file__), '..', '..', 'benchmark', 'test_suite_100.json')
+        if not os.path.exists(path):
+            path = '/tmp/test_suite_100.json'
+        if not os.path.exists(path):
+            self.skipTest('không có test_suite_100.json')
+        changed = [c['id'] for c in json.load(open(path, encoding='utf-8')) if normalize_query(c['question'])['changed']]
+        self.assertEqual(changed, [])
+
+
+class FirstTurnRewriteTests(SimpleTestCase):
+    """Bước 2: ở lượt đầu, câu vẫn bẩn được Gemini thêm dấu / viết đủ viết tắt (không diễn đạt lại)."""
+
+    def test_unaccented_question_is_restored_once(self):
+        from core.query_prep import prepare_first_turn_query
+        with patch('core.llm.restore_vietnamese_query', return_value='đăng ký kết hôn cần giấy tờ gì') as rs:
+            r = prepare_first_turn_query('dang ky ket hon can giay to gi', use_rewrite=True)
+        rs.assert_called_once()
+        self.assertEqual((r['search_query'], r['rewrite_called']), ('đăng ký kết hôn cần giấy tờ gì', True))
+
+    def test_paraphrase_is_rejected(self):
+        """Câu ngoài phạm vi không được biến thành câu chung chung khớp nhầm kho."""
+        from core.query_prep import prepare_first_turn_query
+        q = 'hanh vi nao bi nghiem cam theo luat chan nuoi nam 2018'
+        with patch('core.llm.restore_vietnamese_query',
+                   return_value='Các hành vi bị nghiêm cấm trong lĩnh vực đất đai và lao động theo quy định pháp luật'):
+            r = prepare_first_turn_query(q, use_rewrite=True)
+        self.assertEqual(r['search_query'], q)
+        self.assertIn('bỏ kết quả Gemini (khác câu gốc)', r['steps'])
+        with patch('core.llm.restore_vietnamese_query',
+                   return_value='Hành vi nào bị nghiêm cấm theo Luật Chăn nuôi năm 2018'):
+            r = prepare_first_turn_query(q, use_rewrite=True)
+        self.assertEqual(r['search_query'], 'Hành vi nào bị nghiêm cấm theo Luật Chăn nuôi năm 2018')
+
+    def test_clean_or_resolved_question_does_not_call_gemini(self):
+        from core.query_prep import prepare_first_turn_query
+        with patch('core.llm.restore_vietnamese_query') as rs:
+            prepare_first_turn_query('Thủ tục đăng ký khai sinh cần giấy tờ gì?', use_rewrite=True)
+            r = prepare_first_turn_query('người lao động nghỉ vc thì cần lm j để chốt sổ bao hiểm xh', use_rewrite=True)
+        rs.assert_not_called()
+        self.assertIn('nghỉ việc', r['search_query'])
+
+    def test_rewriter_error_falls_back_to_normalized_text(self):
+        from core.query_prep import prepare_first_turn_query
+        with patch('core.llm.restore_vietnamese_query', side_effect=RuntimeError('503')):
+            r = prepare_first_turn_query('vc nay giai quyet sao', use_rewrite=True)
+        self.assertEqual((r['search_query'], r['rewrite_called'], r['intent']), ('vc nay giai quyet sao', True, 'legal'))
+
+
+class UnaccentedSmalltalkTests(SimpleTestCase):
+    def test_unaccented_greetings_match(self):
+        for q in ('xin chao', 'cam on ban', 'tam biet nhe', 'chao buoi sang', 'ban la ai'):
+            self.assertIsNotNone(detect_smalltalk(q), q)
+
+    def test_unaccented_legal_questions_still_go_to_rag(self):
+        for q in ('xin chao, dang ky ket hon can giay to gi', 'cam on, cho hoi thu tuc khai sinh',
+                  'chao ban toi muon hoi ve so do', 'ok vay thu tuc tach thua the nao'):
+            self.assertIsNone(detect_smalltalk(q), q)
+
+
 class GeminiTimeoutConfigTests(SimpleTestCase):
     """Mỗi lời gọi Gemini có timeout và không để SDK tự thử lại (lỗi thì chuyển model dự phòng ngay)."""
     databases = []

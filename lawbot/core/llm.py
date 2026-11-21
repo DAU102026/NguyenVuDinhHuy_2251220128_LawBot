@@ -366,6 +366,26 @@ Nhiệm vụ: Phân tích ý định câu hỏi. Trả về đúng định dạn
         return {"intent": "legal", "query": clean_query}
 
 
+RESTORE_SYSTEM_PROMPT = (
+    "Bạn là bộ chuẩn hóa chính tả tiếng Việt. Nhiệm vụ DUY NHẤT: thêm dấu cho chữ gõ thiếu dấu và viết đầy đủ các từ "
+    "viết tắt thông dụng (ví dụ vc, lm, j, ko, dk, bhxh, ubnd). TUYỆT ĐỐI giữ nguyên từ ngữ, thứ tự từ và ý nghĩa của "
+    "câu: không thêm, không bớt, không diễn đạt lại, không thêm thuật ngữ pháp lý, không trả lời câu hỏi. Từ không chắc "
+    "nghĩa thì giữ nguyên. Chỉ trả về đúng một câu đã chuẩn hóa, không giải thích, không đặt trong ngoặc kép."
+)
+
+
+def restore_vietnamese_query(text: str) -> str:
+    """
+    Thêm dấu và viết đầy đủ viết tắt cho câu hỏi văn nói, KHÔNG diễn đạt lại (khác Query Rewriter).
+    Dùng ở lượt hỏi đầu: Query Rewriter viết lại câu theo hướng "dễ tìm" nên có thể biến câu ngoài phạm vi thành câu
+    chung chung khớp nhầm kho (đo 21/11/2026: 9/15 câu ngoài phạm vi và tranh chấp gõ không dấu bị qua ngưỡng).
+    Raises GeminiUnavailableError khi mọi model đều không phản hồi.
+    """
+    out = ask_gemini(prompt=f'Câu cần chuẩn hóa: "{text.strip()}"', system_instruction=RESTORE_SYSTEM_PROMPT,
+                     temperature=0.0, max_output_tokens=300, thinking_budget=0)
+    return out.strip().strip('"').strip("'").strip()
+
+
 def rewrite_query_for_legal_search(
     user_query: str,
     chat_history: Optional[list] = None,
