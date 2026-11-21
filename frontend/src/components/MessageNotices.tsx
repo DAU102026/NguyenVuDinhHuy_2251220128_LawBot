@@ -8,6 +8,7 @@ import iconServer from '../assets/figma/icon-server.svg';
 import iconReload from '../assets/figma/icon-reload.svg';
 import iconCopyQuestion from '../assets/figma/icon-copy-question.svg';
 import iconTerminal from '../assets/figma/icon-terminal.svg';
+import iconRagQuery from '../assets/figma/icon-rag-query.svg';
 import iconClock from '../assets/figma/icon-clock.svg';
 import iconAlertTriangle from '../assets/figma/icon-alert-triangle.svg';
 
@@ -168,6 +169,17 @@ export const LocalScopeNotice: React.FC<{ authorities: string[] }> = ({ authorit
       Câu trả lời dẫn thủ tục do {authorities.length ? authorities.join(', ') : 'một tỉnh/thành'} công bố. Thời hạn, lệ phí và nơi nộp có thể khác ở
       tỉnh/thành của bạn, hãy kiểm tra lại trên Cổng Dịch vụ công của địa phương mình.
     </span>
+  </p>
+);
+
+/* ---------- Chuẩn hóa câu hỏi (Figma node 6:1346 "Query Normalization Bar") ---------- */
+// Câu hệ thống dùng để tra cứu khi khác câu người dùng gõ: sau khi mở rộng viết tắt / thêm dấu (core/query_prep.py)
+// hoặc viết lại theo ngữ cảnh hội thoại (Query Rewriter, lượt 2+). Người dùng thấy bot hiểu gì để tự sửa nếu sai.
+export const UnderstoodQueryNotice: React.FC<{ text: string }> = ({ text }) => (
+  <p className="flex w-fit max-w-full items-start gap-1 rounded bg-[#e4effd] px-2 py-1" role="note">
+    <img src={iconRagQuery} alt="" width={14} height={11} className="mt-[3px] shrink-0" />
+    <span className="shrink-0 text-xs font-medium leading-4 text-[#121c26]">Chuẩn hóa câu hỏi:</span>
+    <span className="min-w-0 text-xs leading-[18px] text-[#424750] [overflow-wrap:anywhere]">{text}</span>
   </p>
 );
 

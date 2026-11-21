@@ -261,7 +261,16 @@ export function App() {
           onRewrite: (data) => {
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === tempBotId ? { ...m, rewritten_query: data.rewritten } : m
+                m.id === tempBotId
+                  ? {
+                      ...m,
+                      // Chỉ hiện "Mình hiểu câu hỏi của bạn là…" khi câu tìm kiếm khác câu người dùng gõ
+                      rewritten_query:
+                        data.rewritten && data.rewritten.trim().toLowerCase() !== (data.original || '').trim().toLowerCase()
+                          ? data.rewritten
+                          : null,
+                    }
+                  : m
               )
             );
           },

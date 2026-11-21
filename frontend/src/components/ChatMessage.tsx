@@ -6,7 +6,7 @@ import type { CitationSource, Message } from '../types';
 import { CitationCard } from './CitationCard';
 import { CitationChip } from './CitationChip';
 import { FeedbackReportForm } from './FeedbackReportForm';
-import { LocalScopeNotice, OutOfScopeNotice, SystemErrorNotice, UnresolvedCitationNotice } from './MessageNotices';
+import { LocalScopeNotice, OutOfScopeNotice, SystemErrorNotice, UnderstoodQueryNotice, UnresolvedCitationNotice } from './MessageNotices';
 import { submitMessageFeedback } from '../services/api';
 import { cleanLegalContent, parseServerDate } from '../utils/formatters';
 import { buildMarkerResolver } from '../utils/citations';
@@ -393,6 +393,10 @@ const BotMessage: React.FC<ChatMessageProps> = ({ message, onSelectChunk, sessio
             </>
           )}
         </header>
+      )}
+
+      {!isSmalltalk && message.rewritten_query && message.rewritten_query.trim().length > 3 && (
+        <UnderstoodQueryNotice text={message.rewritten_query.trim()} />
       )}
 
       {waiting ? (
