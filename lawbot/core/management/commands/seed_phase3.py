@@ -7,6 +7,7 @@ Nhiệm vụ:
 4. Ghi chú thẩm quyền sau khi bỏ cấp huyện theo toàn văn NĐ 151/2025 và NĐ 120/2025 (core/district_authority.py).
 """
 
+import os
 import re
 import json
 import logging
@@ -259,9 +260,13 @@ class Command(BaseCommand):
         current_proc_count = Procedure.objects.count()
         self.stdout.write(f'  Số TTHC hiện có: {current_proc_count}')
 
+        from core.management.commands.sync_dvc_procedures import MANUAL_MATCHES, REMOVED, SNAPSHOT
         for p_data in NEW_PROCEDURES_DATA:
             code = p_data['procedure_code']
-            proc = Procedure.objects.filter(procedure_code=code).first()
+            if code in REMOVED:            # không phải TTHC trên Cổng DVC
+                continue
+            # Đã đồng bộ sang mã chính thức trên Cổng DVC thì không tạo lại bản soạn sẵn
+            proc = Procedure.objects.filter(procedure_code__in=[code, MANUAL_MATCHES.get(code, code)]).first()
             if not proc:
                 proc = Procedure.objects.create(
                     procedure_code=code,
@@ -289,6 +294,10 @@ class Command(BaseCommand):
                         description=s['description'],
                     )
                 self.stdout.write(f"  + Đã tạo mới TTHC: [{code}] {proc.name}")
+
+        # Thay nội dung soạn sẵn bằng dữ liệu chính thức của Cổng DVC (data/raw/procedures/dvc_sync.json)
+        if os.path.exists(SNAPSHOT):
+            call_command('sync_dvc_procedures', no_embed=True, stdout=self.stdout)
 
         new_total_procs = Procedure.objects.count()
         self.stdout.write(self.style.SUCCESS(f'  Tổng số TTHC hiện tại: {new_total_procs} (Đạt chỉ tiêu >= 50)'))

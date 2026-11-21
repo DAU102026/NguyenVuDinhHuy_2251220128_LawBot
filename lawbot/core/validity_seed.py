@@ -30,204 +30,56 @@ from core.models import LegalDocument, DocumentChunk
 
 CURATED_VALIDITY_RULES = [
     # =========================================================================
-    # 1. LĨNH VỰC HỘ TỊCH & CƯ TRÚ (Bãi bỏ sổ hộ khẩu giấy theo Luật Cư trú & NĐ 104/2022)
+    # 1. LĨNH VỰC HỘ TỊCH & CƯ TRÚ
+    # Đối chiếu toàn văn Nghị định 104/2022/NĐ-CP (vbpl.vn, 15/11/2026): với Nghị định 123/2015/NĐ-CP, nghị định
+    # này chỉ bãi bỏ một cụm từ tại khoản 1 Điều 2 (khoản 2 Điều 13). Các nhãn soạn tay trước đây ghi "Khoản 1..7
+    # Điều 11 Nghị định 104/2022" cho Điều 3, 9, 10, 12, 14, 21, 22 không có trong văn bản (Điều 11 sửa Nghị định
+    # 43/2014/NĐ-CP về đất đai) và nhãn Điều 69 Luật Hộ tịch (thực tế là trách nhiệm UBND cấp tỉnh) đã được gỡ.
+    # Các sửa đổi khác của Nghị định 123/2015 (Nghị định 07/2025/NĐ-CP) sinh tự động từ toàn văn (core/amendments.py).
     # =========================================================================
     {
         "doc_number": "123/2015/NĐ-CP",
-        "article_pattern": r"^Điều 2\b",
+        "article_pattern": r"^Điều 2(, Khoản 1)?$",
         "validity_status": "amended",
-        "amended_by": "Khoản 1 Điều 11 Nghị định 104/2022/NĐ-CP (bãi bỏ việc xuất trình giấy tờ chứng minh nơi cư trú; cơ quan giải quyết TTHC khai thác thông tin từ CSDL Quốc gia về dân cư)",
-        "description": "Bãi bỏ xuất trình sổ hộ khẩu/chứng minh nơi cư trú khi đăng ký hộ tịch",
-    },
-    {
-        "doc_number": "123/2015/NĐ-CP",
-        "article_pattern": r"^Điều 3\b",
-        "validity_status": "amended",
-        "amended_by": "Nghị định 104/2022/NĐ-CP và Nghị định 87/2020/NĐ-CP (bổ sung phương thức nộp hồ sơ đăng ký hộ tịch trực tuyến qua Cổng Dịch vụ công)",
-        "description": "Bổ sung hình thức đăng ký hộ tịch trực tuyến",
-    },
-    {
-        "doc_number": "123/2015/NĐ-CP",
-        "article_pattern": r"^Điều 9\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 11 Nghị định 104/2022/NĐ-CP (bãi bỏ quy định nộp văn bản xác nhận nơi cư trú khi đăng ký khai sinh)",
-        "description": "Bãi bỏ xác nhận nơi cư trú trong hồ sơ đăng ký khai sinh",
-    },
-    {
-        "doc_number": "123/2015/NĐ-CP",
-        "article_pattern": r"^Điều 10\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 3 Điều 11 Nghị định 104/2022/NĐ-CP (bãi bỏ xuất trình sổ hộ khẩu giấy khi đăng ký kết hôn)",
-        "description": "Bãi bỏ sổ hộ khẩu khi đăng ký kết hôn",
-    },
-    {
-        "doc_number": "123/2015/NĐ-CP",
-        "article_pattern": r"^Điều 12\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 4 Điều 11 Nghị định 104/2022/NĐ-CP (bãi bỏ xuất trình sổ hộ khẩu của người chết khi đăng ký khai tử)",
-        "description": "Bãi bỏ sổ hộ khẩu khi đăng ký khai tử",
-    },
-    {
-        "doc_number": "123/2015/NĐ-CP",
-        "article_pattern": r"^Điều 14\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 5 Điều 11 Nghị định 104/2022/NĐ-CP (bãi bỏ giấy tờ chứng minh nơi cư trú khi đăng ký nhận cha, mẹ, con)",
-        "description": "Bãi bỏ giấy tờ cư trú khi đăng ký nhận cha, mẹ, con",
-    },
-    {
-        "doc_number": "123/2015/NĐ-CP",
-        "article_pattern": r"^Điều 21\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 6 Điều 11 Nghị định 104/2022/NĐ-CP (bãi bỏ nộp sổ hộ khẩu/sổ tạm trú khi xin cấp Giấy xác nhận tình trạng hôn nhân)",
-        "description": "Bãi bỏ sổ hộ khẩu khi xin cấp giấy xác nhận tình trạng hôn nhân",
-    },
-    {
-        "doc_number": "123/2015/NĐ-CP",
-        "article_pattern": r"^Điều 22\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 7 Điều 11 Nghị định 104/2022/NĐ-CP (xác minh tình trạng hôn nhân qua Hệ thống thông tin giải quyết TTHC và CSDL Quốc gia về dân cư)",
-        "description": "Xác minh tình trạng hôn nhân điện tử",
-    },
-    {
-        "doc_number": "60/2014/QH13",
-        "article_pattern": r"^Điều 69\b",
-        "validity_status": "amended",
-        "amended_by": "Điều 38 Luật Cư trú số 68/2020/QH14 (chính thức chấm dứt sử dụng Sổ hộ khẩu giấy từ ngày 01/01/2023)",
-        "description": "Chấm dứt hiệu lực giai đoạn chuyển tiếp sổ hộ khẩu giấy",
+        "amended_by": "khoản 2 Điều 13 Nghị định 104/2022/NĐ-CP (hiệu lực 01/01/2023)",
+        "note": "Bãi bỏ cụm từ \"trong giai đoạn chuyển tiếp, người yêu cầu đăng ký hộ tịch phải xuất trình giấy tờ "
+                "chứng minh nơi cư trú\" tại khoản 1 Điều 2 Nghị định 123/2015/NĐ-CP.",
+        "description": "Bỏ yêu cầu xuất trình giấy tờ chứng minh nơi cư trú khi đăng ký hộ tịch",
     },
 
     # =========================================================================
     # 2. LĨNH VỰC LAO ĐỘNG & BẢO HIỂM
+    # Nhãn soạn tay trước đây ghi Điều 169, 91 Bộ luật Lao động "sửa đổi bởi" Nghị định 135/2020, 74/2024 (thực tế
+    # là nghị định hướng dẫn, không sửa luật), Điều 152 "sửa đổi bởi" Nghị định 70/2023 (thực tế sửa Nghị định
+    # 152/2020), Điều 2 Nghị định 70/2023 "bị bãi bỏ" (thực tế là điều bãi bỏ quy định của Nghị định 35/2022) và
+    # Điều 52 Luật Việc làm 2013 (cả luật đã hết hiệu lực): đã gỡ.
     # =========================================================================
     {
         "doc_number": "45/2019/QH14",
-        "article_pattern": r"^Điều 219\b",
+        "article_pattern": r"^Điều 219(, Khoản 1)?$",
         "validity_status": "amended",
-        "amended_by": "Luật Bảo hiểm xã hội số 41/2024/QH15 (cập nhật điều kiện hưởng lương hưu và chế độ bảo hiểm xã hội mới từ 01/07/2025)",
-        "description": "Sửa đổi điều kiện nghỉ hưu và BHXH",
-    },
-    {
-        "doc_number": "45/2019/QH14",
-        "article_pattern": r"^Điều 169\b",
-        "validity_status": "amended",
-        "amended_by": "Nghị định 135/2020/NĐ-CP (quy định chi tiết lộ trình tăng tuổi nghỉ hưu từng năm và các trường hợp nghỉ hưu trước tuổi)",
-        "description": "Lộ trình tuổi nghỉ hưu theo Nghị định 135/2020/NĐ-CP",
-    },
-    {
-        "doc_number": "45/2019/QH14",
-        "article_pattern": r"^Điều 91\b",
-        "validity_status": "amended",
-        "amended_by": "Nghị định 74/2024/NĐ-CP (quy định mức lương tối thiểu vùng mới nhất áp dụng từ ngày 01/07/2024)",
-        "description": "Mức lương tối thiểu vùng cập nhật mới nhất",
-    },
-    {
-        "doc_number": "45/2019/QH14",
-        "article_pattern": r"^Điều 152\b",
-        "validity_status": "amended",
-        "amended_by": "Nghị định 70/2023/NĐ-CP (sửa đổi, bổ sung quy định về quản lý lao động người nước ngoài làm việc tại Việt Nam)",
-        "description": "Quy định quản lý lao động nước ngoài",
-    },
-    {
-        "doc_number": "70/2023/NĐ-CP",
-        "article_pattern": r"^Điều 2\b",
-        "validity_status": "repealed",
-        "amended_by": None,
-        "description": "Điều khoản bãi bỏ các mẫu biểu và quy định cũ của Nghị định 152/2020/NĐ-CP",
-    },
-    {
-        "doc_number": "38/2013/QH13",
-        "article_pattern": r"^Điều 52\b",
-        "validity_status": "repealed",
-        "amended_by": None,
-        "description": "Quy định cũ về nộp sổ hộ khẩu khi thông báo tìm việc làm (đã bãi bỏ)",
+        "amended_by": "khoản 2 Điều 140 Luật Bảo hiểm xã hội số 41/2024/QH15 (hiệu lực 01/7/2025)",
+        "note": "Khoản 1 Điều 219 sửa đổi, bổ sung Luật Bảo hiểm xã hội số 58/2014/QH13; luật này đã hết hiệu lực từ "
+                "01/7/2025 (khoản 2 Điều 140 Luật Bảo hiểm xã hội số 41/2024/QH15), nên nội dung khoản 1 không còn áp "
+                "dụng, phải tra cứu theo Luật Bảo hiểm xã hội số 41/2024/QH15. Khoản 2 (sửa Điều 32 Bộ luật Tố tụng "
+                "dân sự) giữ nguyên.",
+        "description": "Khoản 1 Điều 219 BLLĐ sửa luật BHXH đã hết hiệu lực",
     },
 
     # =========================================================================
-    # 3. LĨNH VỰC ĐẤT ĐAI & NHÀ Ở (Hiệu lực sớm từ 01/08/2024 theo Luật số 43/2024/QH15)
+    # 3. LĨNH VỰC ĐẤT ĐAI & NHÀ Ở
+    # Nhãn theo Luật 43/2024/QH15, NĐ 07/2025/NĐ-CP, NĐ 226/2025/NĐ-CP sinh tự động từ toàn văn (core/amendments.py),
+    # thay cho các nhãn soạn tay trước đây (ghi sai: Điều 256-259 Luật Đất đai, Điều 198 Luật Nhà ở, Điều 83 Luật KDBĐS
+    # không bị Luật 43/2024 sửa; Điều 104 NĐ 102/2024 là điều bãi bỏ nghị định khác, không bị bãi bỏ).
     # =========================================================================
     {
         "doc_number": "31/2024/QH15",
-        "article_pattern": r"^Điều 252\b",
+        "article_pattern": r"^Điều 182(, Khoản 4)?$",
         "validity_status": "amended",
-        "amended_by": "Khoản 1 Điều 1 Luật số 43/2024/QH15 (cho phép Luật Đất đai 2024 có hiệu lực sớm từ ngày 01/08/2024 thay vì 01/01/2025)",
-        "description": "Hiệu lực thi hành sớm của Luật Đất đai 2024",
-    },
-    {
-        "doc_number": "31/2024/QH15",
-        "article_pattern": r"^Điều 255\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 1 Luật số 43/2024/QH15 (hiệu lực quy định chuyển tiếp thu hồi đất áp dụng từ 01/08/2024)",
-        "description": "Chuyển tiếp thu hồi đất",
-    },
-    {
-        "doc_number": "31/2024/QH15",
-        "article_pattern": r"^Điều 256\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 1 Luật số 43/2024/QH15 (hiệu lực quy định chuyển tiếp cấp Giấy chứng nhận từ 01/08/2024)",
-        "description": "Chuyển tiếp cấp GCN quyền sử dụng đất",
-    },
-    {
-        "doc_number": "31/2024/QH15",
-        "article_pattern": r"^Điều 257\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 1 Luật số 43/2024/QH15 (cho phép bảng giá đất hiện hành tiếp tục áp dụng đến hết 31/12/2025)",
-        "description": "Chuyển tiếp bảng giá đất",
-    },
-    {
-        "doc_number": "31/2024/QH15",
-        "article_pattern": r"^Điều 258\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 1 Luật số 43/2024/QH15 (chuyển tiếp thời hạn sử dụng đất từ 01/08/2024)",
-        "description": "Chuyển tiếp thời hạn sử dụng đất",
-    },
-    {
-        "doc_number": "31/2024/QH15",
-        "article_pattern": r"^Điều 259\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 1 Luật số 43/2024/QH15 (chuyển tiếp xử lý tài sản công gắn liền với đất từ 01/08/2024)",
-        "description": "Chuyển tiếp xử lý tài sản công",
-    },
-    {
-        "doc_number": "31/2024/QH15",
-        "article_pattern": r"^Điều 260\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 1 Luật số 43/2024/QH15 (hiệu lực các văn bản quy định chi tiết từ 01/08/2024)",
-        "description": "Hiệu lực các nghị định quy định chi tiết",
-    },
-    {
-        "doc_number": "27/2023/QH15",
-        "article_pattern": r"^Điều 197\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 1 Điều 2 Luật số 43/2024/QH15 (Luật Nhà ở 2023 có hiệu lực thi hành từ ngày 01/08/2024 thay vì 01/01/2025)",
-        "description": "Hiệu lực thi hành sớm Luật Nhà ở 2023",
-    },
-    {
-        "doc_number": "27/2023/QH15",
-        "article_pattern": r"^Điều 198\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 2 Luật số 43/2024/QH15 (quy định chuyển tiếp Luật Nhà ở áp dụng từ 01/08/2024)",
-        "description": "Quy định chuyển tiếp Luật Nhà ở 2023",
-    },
-    {
-        "doc_number": "29/2023/QH15",
-        "article_pattern": r"^Điều 82\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 1 Điều 3 Luật số 43/2024/QH15 (Luật Kinh doanh bất động sản 2023 có hiệu lực thi hành từ ngày 01/08/2024)",
-        "description": "Hiệu lực thi hành sớm Luật Kinh doanh BĐS 2023",
-    },
-    {
-        "doc_number": "29/2023/QH15",
-        "article_pattern": r"^Điều 83\b",
-        "validity_status": "amended",
-        "amended_by": "Khoản 2 Điều 3 Luật số 43/2024/QH15 (quy định chuyển tiếp Luật Kinh doanh BĐS áp dụng từ 01/08/2024)",
-        "description": "Quy định chuyển tiếp Luật Kinh doanh BĐS 2023",
-    },
-    {
-        "doc_number": "102/2024/NĐ-CP",
-        "article_pattern": r"^Điều 104\b",
-        "validity_status": "repealed",
-        "amended_by": None,
-        "description": "Bãi bỏ các Nghị định đất đai cũ (NĐ 43/2014, NĐ 01/2017, NĐ 148/2020)",
+        "amended_by": "khoản 4 Điều 16 Luật 146/2025/QH15 (hiệu lực 01/01/2026)",
+        "note": "Điểm a khoản 4 Điều 182 Luật Đất đai đã bị bãi bỏ (khoản 4 Điều 16 Luật 146/2025/QH15); "
+                "các điểm còn lại của khoản 4 giữ nguyên.",
+        "description": "Bãi bỏ điểm a khoản 4 Điều 182 Luật Đất đai",
     },
 
     # =========================================================================
@@ -304,10 +156,19 @@ DOCUMENT_STATUS_RULES = [
 ]
 
 
-def apply_validity_tags(verbose: bool = True) -> dict:
+def apply_validity_tags(verbose: bool = True, reset: bool = True) -> dict:
     """
-    Gán metadata validity_status và amended_by cho các chunk phù hợp.
+    Gán metadata validity_status / amended_by / note cho chunk theo:
+    - CURATED_VALIDITY_RULES (soạn tay, có nguồn ghi trong từng quy tắc);
+    - quy tắc sinh từ toàn văn văn bản sửa đổi đã nạp (core.amendments.amendment_rules).
+    Chạy lại từ đầu mỗi lần (reset=True) để nhãn đã gỡ khỏi quy tắc không còn sót lại. Một chunk bị nhiều văn bản sửa
+    thì gộp nguồn và nội dung hiện hành. Ghi chú thẩm quyền cấp huyện (district_note) không bị đụng tới; sau hàm này
+    cần chạy core.district_authority.apply_district_labels() (seed_phase3 đã làm).
     """
+    from core.amendments import amendment_rules, chunk_matches
+
+    if reset:
+        reset_validity_tags(verbose=False)
     stats = {
         "rules_total": len(CURATED_VALIDITY_RULES),
         "rules_matched": 0,
@@ -315,50 +176,62 @@ def apply_validity_tags(verbose: bool = True) -> dict:
         "repealed_chunks": 0,
         "amended_chunks": 0,
     }
+    labels = {}          # chunk_id -> {"status", "by": [...], "notes": [...]}
+
+    def collect(chunk, status, amended_by, note):
+        lab = labels.setdefault(chunk.id, {"status": "amended", "by": [], "notes": [], "chunk": chunk})
+        if status == "repealed":
+            lab["status"] = "repealed"
+        if amended_by and amended_by not in lab["by"]:
+            lab["by"].append(amended_by)
+        if note and note not in lab["notes"]:
+            lab["notes"].append(note)
 
     for rule in CURATED_VALIDITY_RULES:
-        doc_num = rule["doc_number"]
         art_regex = re.compile(rule["article_pattern"], re.IGNORECASE)
-        status = rule["validity_status"]
-        amended_by = rule["amended_by"]
-        note = rule.get("note")
-
-        # Tìm các chunk của văn bản này
-        chunks = DocumentChunk.objects.filter(
-            legal_document__document_number__icontains=doc_num
-        )
-
-        matched_chunks = []
-        for c in chunks:
-            if art_regex.search(c.reference):
-                matched_chunks.append(c)
-
-        if matched_chunks:
+        matched = [c for c in DocumentChunk.objects.filter(legal_document__document_number__icontains=rule["doc_number"])
+                   if art_regex.search(c.reference)]
+        if matched:
             stats["rules_matched"] += 1
-
-        for c in matched_chunks:
-            meta = c.metadata or {}
-            meta["validity_status"] = status
-            if amended_by:
-                meta["amended_by"] = amended_by
-            elif "amended_by" in meta:
-                del meta["amended_by"]
-            # note: nội dung hiện hành của phần bị sửa đổi, được đưa vào prompt (core.retriever.format_context_for_llm)
-            if note:
-                meta["note"] = note
-
-            c.metadata = meta
-            c.save(update_fields=["metadata"])
-
-            stats["chunks_updated"] += 1
-            if status == "repealed":
-                stats["repealed_chunks"] += 1
-            else:
-                stats["amended_chunks"] += 1
-
+        for c in matched:
+            collect(c, rule["validity_status"], rule["amended_by"], rule.get("note"))
         if verbose:
-            tag_name = "BÃI BỎ [repealed]" if status == "repealed" else "SỬA ĐỔI [amended]"
-            print(f"- [{tag_name}] [{doc_num}] {rule['article_pattern']} -> Cập nhật {len(matched_chunks)} chunks ({rule['description']})")
+            tag_name = "BÃI BỎ [repealed]" if rule["validity_status"] == "repealed" else "SỬA ĐỔI [amended]"
+            print(f"- [{tag_name}] [{rule['doc_number']}] {rule['article_pattern']} -> {len(matched)} chunks ({rule['description']})")
+
+    generated = amendment_rules()
+    stats["generated_rules"] = len(generated)
+    stats["generated_matched"] = 0
+    by_doc = {}
+    for rule in generated:
+        by_doc.setdefault(rule["doc_number"], []).append(rule)
+    for doc_num, rules in by_doc.items():
+        chunks = list(DocumentChunk.objects.filter(legal_document__document_number=doc_num))
+        for rule in rules:
+            hit = False
+            for c in chunks:
+                level = chunk_matches(c.reference, rule["article"], rule["khoan"])
+                if not level:
+                    continue
+                hit = True
+                if rule["status"] == "repealed" and level == "exact":
+                    collect(c, "repealed", rule["amended_by"], "")
+                else:   # chunk chứa cả phần còn hiệu lực: giữ lại, ghi rõ phần bị sửa / bãi bỏ
+                    collect(c, "amended", rule["amended_by"], rule["note"] or rule["description"])
+            stats["generated_matched"] += hit
+
+    for lab in labels.values():
+        c = lab["chunk"]
+        meta = c.metadata or {}
+        meta["validity_status"] = lab["status"]
+        if lab["by"]:
+            meta["amended_by"] = "; ".join(lab["by"])
+        if lab["notes"] and lab["status"] != "repealed":
+            meta["note"] = " | ".join(lab["notes"])
+        c.metadata = meta
+        c.save(update_fields=["metadata"])
+        stats["chunks_updated"] += 1
+        stats["repealed_chunks" if lab["status"] == "repealed" else "amended_chunks"] += 1
 
     from django.utils import timezone
     stats["documents_updated"] = 0
@@ -368,7 +241,9 @@ def apply_validity_tags(verbose: bool = True) -> dict:
         stats["documents_updated"] += n
         if verbose:
             print(f"- [VĂN BẢN {rule['status']}] [{rule['doc_number']}] -> {n} văn bản ({rule['description']})")
-
+    if verbose:
+        print(f"Quy tắc sinh từ văn bản sửa đổi: {stats['generated_rules']} (khớp chunk: {stats['generated_matched']}) | "
+              f"chunk gắn nhãn: {stats['chunks_updated']} (bãi bỏ {stats['repealed_chunks']})")
     return stats
 
 

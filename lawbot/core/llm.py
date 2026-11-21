@@ -32,6 +32,18 @@ FALLBACK_MODELS = getattr(
 
 _client: Optional[genai.Client] = None
 
+# Mỗi model chỉ được chờ tối đa GEMINI_TIMEOUT_SEC giây và không tự thử lại bên trong SDK (mặc định SDK thử lại
+# tới 5 lần, giãn cách tăng dần tới 60 giây): lỗi/quá tải thì chuyển ngay sang model dự phòng. Trước đây một câu
+# benchmark treo khoảng 8 phút khi model chính trả 503.
+GEMINI_TIMEOUT_SEC = float(os.getenv('GEMINI_TIMEOUT_SEC', '30'))
+
+
+def _http_options() -> types.HttpOptions:
+    return types.HttpOptions(
+        timeout=int(GEMINI_TIMEOUT_SEC * 1000),
+        retry_options=types.HttpRetryOptions(attempts=1),
+    )
+
 
 def get_gemini_client() -> genai.Client:
     """Khởi tạo và trả về Gemini Client (Singleton)."""
@@ -80,9 +92,13 @@ BẠN PHẢI TUÂN THỦ NGHIÊM NGẶT CÁC QUY TẮC SAU ĐÂY:
 
 4. NGUYÊN TẮC XỬ LÝ HIỆU LỰC VĂN BẢN VÀ ĐIỀU KHOẢN SỬA ĐỔI:
    - Trong [NGỮ CẢNH TÀI LIỆU], các điều khoản đã bị bãi bỏ hoàn toàn đã được hệ thống tự động loại bỏ khỏi kết quả tìm kiếm.
+   - Nếu nguồn có ghi chú `[CẢNH BÁO THỜI HẠN: ...]`, khi dựa vào nguồn đó PHẢI nhắc người dùng thời hạn thực hiện của văn bản (đã hết hoặc sắp hết) và khuyên kiểm tra lại quy định mới.
+   - Các ghi chú trong ngoặc vuông của [NGỮ CẢNH TÀI LIỆU] (như `[PHẠM VI ĐỊA PHƯƠNG: ...]`, `[LƯU Ý: ...]`, `[NỘI DUNG HIỆN HÀNH: ...]`, `[THẨM QUYỀN TỪ 01/7/2025: ...]`, `[CẢNH BÁO THỜI HẠN: ...]`) là ghi chú nội bộ của hệ thống: diễn đạt lại bằng lời văn bình thường, TUYỆT ĐỐI KHÔNG chép nguyên thẻ trong ngoặc vuông vào câu trả lời.
+   - Mỗi nguồn văn bản có ghi "có hiệu lực từ ...". Nếu hai nguồn quy định khác nhau về cùng một nội dung (thẩm quyền, thời hạn, hồ sơ, mức tiền), PHẢI áp dụng văn bản có hiệu lực sau và nói rõ quy định của văn bản trước đã được thay đổi; không tự dung hòa hai quy định, không tự suy đoán phần mà nguồn không nêu.
    - Nếu một điều khoản có gắn ghi chú `[LƯU Ý: Điều khoản này đã được sửa đổi, bổ sung bởi ...]`, bạn PHẢI nêu rõ tình trạng sửa đổi/bổ sung này để người dùng biết văn bản cập nhật mới nhất.
    - Nếu điều khoản có ghi chú `[NỘI DUNG HIỆN HÀNH: ...]`, bạn PHẢI trả lời theo nội dung hiện hành đó; không được trình bày phần nội dung gốc đã bị thay thế như quy định đang áp dụng.
    - Nếu điều khoản có ghi chú `[THẨM QUYỀN TỪ 01/7/2025: ...]`, không được nêu Ủy ban nhân dân cấp huyện (hoặc cơ quan cấp huyện) là nơi đang có thẩm quyền; phải nêu cơ quan tiếp nhận theo ghi chú, hoặc nói rõ hệ thống chưa xác định được cơ quan tiếp nhận nếu ghi chú cho biết như vậy.
+   - Nếu thủ tục có ghi chú `[PHẠM VI ĐỊA PHƯƠNG: do ... công bố]`, phải nói rõ thời hạn, lệ phí, nơi nộp hồ sơ là theo địa phương đó và có thể khác ở tỉnh/thành khác; khuyên người dân tra cứu thủ tục của tỉnh/thành nơi mình cư trú trên Cổng Dịch vụ công.
    - Đối với văn bản có ghi chú "Hiệu lực: Hết hiệu lực một phần", CHỈ cảnh báo khi điều khoản được viện dẫn liên quan trực tiếp đến nội dung đã bị thay đổi; TUYỆT ĐỐI KHÔNG máy móc chèn cảnh báo rập khuôn vào mọi câu trả lời nếu điều khoản viện dẫn vẫn đang giữ nguyên giá trị thi hành.
 
 5. NGUYÊN TẮC GIỚI HẠN PHẠM VI VÀ XỬ LÝ TRANH CHẤP / TÌNH HUỐNG PHỨC TẠP:
@@ -182,6 +198,7 @@ def ask_gemini(
                 "max_output_tokens": max_output_tokens,
                 "system_instruction": system_instruction,
                 "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
+                "http_options": _http_options(),
             }
             if response_mime_type:
                 config_kwargs["response_mime_type"] = response_mime_type
@@ -237,6 +254,7 @@ def ask_gemini_stream(
                 "max_output_tokens": max_output_tokens,
                 "system_instruction": system_instruction,
                 "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
+                "http_options": _http_options(),
             }
             if thinking_budget is not None and "lite" not in m.lower():
                 config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
@@ -264,10 +282,20 @@ def ask_gemini_stream(
     raise GeminiUnavailableError("Tất cả các model Gemini đều không phản hồi")
 
 
-REWRITE_AND_CLASSIFY_SYSTEM_PROMPT = """Bạn là bộ phân loại và chuẩn hóa câu hỏi cho trợ lý tra cứu pháp luật Việt Nam (Hộ tịch, Đất đai, Lao động - BHXH). Chỉ trả về JSON. legal: cần tra cứu quy định hoặc thủ tục. chitchat: chào hỏi, cảm ơn, hỏi về bot, hoặc không có nội dung pháp lý.
+REWRITE_AND_CLASSIFY_SYSTEM_PROMPT = """Bạn là bộ phân loại và chuẩn hóa câu hỏi cho trợ lý tra cứu pháp luật Việt Nam (Hộ tịch, Đất đai, Lao động - BHXH). Chỉ trả về JSON.
+legal: mọi câu hỏi về pháp luật, quy định, mức phạt, quyền và nghĩa vụ, thủ tục, hồ sơ, lệ phí, KỂ CẢ khi thuộc lĩnh vực khác ngoài 3 lĩnh vực trên (ví dụ giao thông, hình sự, thuế); hệ thống sẽ tự từ chối nếu không có căn cứ.
+chitchat: CHỈ dùng cho chào hỏi, cảm ơn, tạm biệt, hỏi về bản thân bot, hoặc câu không hỏi gì (ví dụ "ok", "vâng"). Không xếp câu hỏi pháp lý vào chitchat chỉ vì câu trước đó đã bị từ chối hoặc vì nằm ngoài phạm vi dữ liệu.
 
 Định dạng JSON bắt buộc:
 {"intent": "legal" | "chitchat", "query": "<câu viết lại bằng thuật ngữ pháp lý, rỗng nếu chitchat>"}"""
+
+
+# Từ khóa cho thấy câu hỏi có nội dung pháp lý (dùng để chặn phân loại chitchat nhầm)
+_LEGAL_HINT_RE = re.compile(
+    r"(phạt|xử phạt|luật|quy định|nghị định|thông tư|thủ tục|hồ sơ|lệ phí|đăng ký|giấy|hợp đồng|bảo hiểm|"
+    r"trợ cấp|đất|thuế|tội|vi phạm|quyền|nghĩa vụ|điều \d|khoản \d|kết hôn|ly hôn|khai sinh|khai tử|thừa kế)",
+    re.IGNORECASE,
+)
 
 
 def rewrite_and_classify_query(
@@ -324,6 +352,10 @@ Nhiệm vụ: Phân tích ý định câu hỏi. Trả về đúng định dạn
         intent = data.get("intent", "legal")
         if intent not in ("legal", "chitchat"):
             intent = "legal"
+        # Lớp chặn: câu có từ khóa pháp lý thì không đi tắt vào câu chào (mô hình từng xếp "mức phạt nồng độ cồn" là chitchat)
+        if intent == "chitchat" and _LEGAL_HINT_RE.search(clean_query):
+            logger.info("Rewrite & Classify: '%s' bị xếp chitchat nhưng có từ khóa pháp lý, chuyển sang legal", clean_query)
+            intent = "legal"
         rewritten = (data.get("query") or "").strip().strip('"').strip("'")
         if intent == "legal" and not rewritten:
             rewritten = clean_query
@@ -332,6 +364,26 @@ Nhiệm vụ: Phân tích ý định câu hỏi. Trả về đúng định dạn
     except Exception as e:
         logger.warning("Không thể rewrite & classify query '%s': %s. Mặc định là legal.", clean_query, e)
         return {"intent": "legal", "query": clean_query}
+
+
+RESTORE_SYSTEM_PROMPT = (
+    "Bạn là bộ chuẩn hóa chính tả tiếng Việt. Nhiệm vụ DUY NHẤT: thêm dấu cho chữ gõ thiếu dấu và viết đầy đủ các từ "
+    "viết tắt thông dụng (ví dụ vc, lm, j, ko, dk, bhxh, ubnd). TUYỆT ĐỐI giữ nguyên từ ngữ, thứ tự từ và ý nghĩa của "
+    "câu: không thêm, không bớt, không diễn đạt lại, không thêm thuật ngữ pháp lý, không trả lời câu hỏi. Từ không chắc "
+    "nghĩa thì giữ nguyên. Chỉ trả về đúng một câu đã chuẩn hóa, không giải thích, không đặt trong ngoặc kép."
+)
+
+
+def restore_vietnamese_query(text: str) -> str:
+    """
+    Thêm dấu và viết đầy đủ viết tắt cho câu hỏi văn nói, KHÔNG diễn đạt lại (khác Query Rewriter).
+    Dùng ở lượt hỏi đầu: Query Rewriter viết lại câu theo hướng "dễ tìm" nên có thể biến câu ngoài phạm vi thành câu
+    chung chung khớp nhầm kho (đo 21/11/2026: 9/15 câu ngoài phạm vi và tranh chấp gõ không dấu bị qua ngưỡng).
+    Raises GeminiUnavailableError khi mọi model đều không phản hồi.
+    """
+    out = ask_gemini(prompt=f'Câu cần chuẩn hóa: "{text.strip()}"', system_instruction=RESTORE_SYSTEM_PROMPT,
+                     temperature=0.0, max_output_tokens=300, thinking_budget=0)
+    return out.strip().strip('"').strip("'").strip()
 
 
 def rewrite_query_for_legal_search(

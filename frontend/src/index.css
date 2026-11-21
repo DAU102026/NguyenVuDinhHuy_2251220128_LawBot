@@ -12,14 +12,11 @@
   --color-gold: #D4AF37;
 }
 
+/* Nền sáng theo Figma (law.bg / law.ink) */
 body {
-  background-color: #11161F;
-  color: #F0EDE6;
+  background-color: #f7f9ff;
+  color: #121c26;
   font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
-  background-image: 
-    radial-gradient(circle at 100% 0%, rgba(32, 92, 165, 0.08) 0%, transparent 50%),
-    radial-gradient(circle at 0% 100%, rgba(212, 175, 55, 0.05) 0%, transparent 45%);
-  background-attachment: fixed;
 }
 
 /* High-Visibility Text Selection */
@@ -100,6 +97,13 @@ body {
   margin-bottom: 0.85rem;
   color: #E2E8F0;
 }
+/* Căn đều hai bên cho đoạn văn và gạch đầu dòng (tiêu đề giữ căn trái); dòng cuối vẫn căn trái */
+.markdown-body p,
+.markdown-body li,
+.text-legal {
+  text-align: justify;
+  text-justify: inter-word;
+}
 .markdown-body p:last-child {
   margin-bottom: 0;
 }
@@ -163,4 +167,25 @@ body {
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.82em;
   color: #F0EDE6;
+}
+
+/* Ngăn kéo căn cứ trượt vào từ phải */
+@keyframes drawer-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+/* Ngăn góp ý trượt vào từ trái */
+@keyframes panel-in-left {
+  from { transform: translateX(-24px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+/* Ẩn nút xem mật khẩu / xóa nhanh có sẵn của Edge (trang đã có nút hiện/ẩn mật khẩu riêng) */
+/* Mỗi bộ chọn một quy tắc: trình duyệt không hiểu một bộ chọn thì bỏ cả quy tắc gộp */
+input::-ms-reveal {
+  display: none;
+}
+input::-ms-clear {
+  display: none;
 }

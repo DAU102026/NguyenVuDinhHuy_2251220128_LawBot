@@ -199,6 +199,14 @@ class ChatbotStreamIntegrationTests(TestCase):
         done_data = next(d for t, d in events if t == 'done')
         self.assertEqual(done_data.get('used_sources'), [1, 3])
 
+        # Sự kiện progress (giao diện bước "Xếp hạng lại") nằm giữa lúc tìm kiếm xong và lúc có căn cứ
+        event_types = [t for t, _ in events]
+        self.assertIn('progress', event_types)
+        self.assertLess(event_types.index('progress'), event_types.index('sources'))
+        progress_data = next(d for t, d in events if t == 'progress')
+        self.assertEqual(progress_data.get('stage'), 'rerank')
+        self.assertIn('retriever_ms', progress_data)
+
         session = ChatSession.objects.get(session_id=done_data.get('session_id'))
         bot_msg = session.messages.filter(role='assistant').first()
         self.assertIsNotNone(bot_msg)
@@ -208,6 +216,32 @@ class ChatbotStreamIntegrationTests(TestCase):
         self.assertIn('Điều 10', source_refs)
         self.assertIn('Điều 12', source_refs)
         self.assertNotIn('Điều 11', source_refs)
+        # Nguồn đã lưu giữ số [n] gốc để giao diện ghép ký hiệu [1], [3] khi nạp lại lịch sử
+        self.assertEqual({s['reference']: s.get('marker') for s in bot_msg.sources}, {'Điều 10': 1, 'Điều 12': 3})
+
+    @patch('chatbot.views.ask_gemini_stream')
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_local_procedure_source_carries_scope_label(self, mock_retrieve, mock_rerank, mock_gemini):
+        # Mục 6.1.2: nguồn là thủ tục bản địa phương mang theo nhãn phạm vi (cả lúc stream và khi nạp lại lịch sử)
+        local = Procedure.objects.create(name='Đăng ký đất đai lần đầu', procedure_code='1.116609', category='Đất đai',
+                                         is_local=True, issuing_authority='UBND tỉnh Quảng Ngãi')
+        national = Procedure.objects.create(name='Đăng ký khai sinh', procedure_code='1.001193', category='Hộ tịch',
+                                            issuing_authority='Bộ Tư pháp')
+        c1 = DocumentChunk.objects.create(procedure=local, chunk_type='procedure', reference='Trình tự thực hiện', content='Nộp tại cấp xã')
+        c2 = DocumentChunk.objects.create(procedure=national, chunk_type='procedure', reference='Trình tự thực hiện', content='Nộp tờ khai')
+        mock_retrieve.return_value = [(c1, 0.8), (c2, 0.7)]
+        mock_rerank.return_value = [(c1, 0.9), (c2, 0.85)]
+        mock_gemini.return_value = iter(['Nộp hồ sơ tại cấp xã [1], còn khai sinh xem [2].'])
+        resp = self.client.post('/api/chat/stream/', data=json.dumps({'q': 'Thủ tục đăng ký đất đai lần đầu'}),
+                                content_type='application/json')
+        events = parse_sse_events(b''.join(resp.streaming_content).decode('utf-8'))
+        srcs = {s['id']: s for s in next(d for t, d in events if t == 'sources')['sources']}
+        self.assertEqual((srcs[c1.id]['is_local'], srcs[c1.id]['issuing_authority']), (True, 'UBND tỉnh Quảng Ngãi'))
+        self.assertEqual((srcs[c2.id]['is_local'], srcs[c2.id]['issuing_authority']), (False, ''))
+        done = next(d for t, d in events if t == 'done')
+        saved = ChatSession.objects.get(session_id=done['session_id']).messages.get(role='assistant').sources
+        self.assertTrue(next(s for s in saved if s['id'] == c1.id)['is_local'])
 
     @patch('chatbot.views.ask_gemini_stream')
     @patch('chatbot.views.rerank')
@@ -583,6 +617,28 @@ class SessionTokenTests(TestCase):
         fb = Feedback.objects.get(message=msg)
         self.assertEqual(fb.session_token, str(self.mine.session_id))  # chỉ lưu mã công khai
 
+    def test_feedback_only_once_per_message(self):
+        msg = ChatMessage.objects.create(session=self.mine, role='assistant', sender='bot', content='Trả lời')
+        url = f'/api/chat/messages/{msg.id}/feedback/'
+        self.assertEqual(self._post(url, {'rating': None}, self.mine.session_token).status_code, 400)
+        self.assertEqual(self._post(url, {'rating': -1, 'comment': '[Thiếu thông tin]'}, self.mine.session_token).status_code, 200)
+        again = self._post(url, {'rating': 1}, self.mine.session_token)
+        self.assertEqual(again.status_code, 409)
+        self.assertEqual(again.json()['code'], 'ALREADY_RATED')
+        msg.refresh_from_db()
+        self.assertEqual(msg.rating, -1)
+        self.assertEqual(Feedback.objects.filter(message=msg).count(), 1)
+
+    def test_session_messages_use_local_time(self):
+        from datetime import datetime, timezone as dt_tz
+        msg = ChatMessage.objects.create(session=self.mine, role='user', sender='user', content='Hỏi')
+        # 17:30 UTC ngày 17/11 = 00:30 ngày 18/11 giờ Việt Nam
+        ChatMessage.objects.filter(pk=msg.pk).update(created_at=datetime(2026, 11, 17, 17, 30, tzinfo=dt_tz.utc))
+        r = self.client.get(f'/api/chat/sessions/{self.mine.session_id}/', HTTP_X_SESSION_TOKEN=self.mine.session_token)
+        self.assertEqual(r.status_code, 200)
+        times = [m['created_at'] for m in r.json()['messages']]
+        self.assertIn('00:30 18/11/2026', times)
+
     # API 13
     def test_general_feedback_never_stores_secret_token(self):
         self._post('/api/feedback/', {'content': 'Góp ý thử nghiệm'}, self.mine.session_token)
@@ -739,7 +795,7 @@ class AdminProcedureApiTests(TestCase):
         self.assertEqual(self.client.put(f'/api/admin/procedures/{self.proc.id}/', data='{bad', content_type='application/json').status_code, 400)
         self.assertEqual(self._put({'required_docs': 'không phải danh sách'}).status_code, 400)
         self.assertEqual(self._put({'category': 'Hình sự'}).status_code, 400)
-        self.assertEqual(self._put({'fee': 'x' * 501}).status_code, 400)
+        self.assertEqual(self._put({'fee': 'x' * 20001}).status_code, 400)   # bảng phí thật trên Cổng DVC tới ~15.000 ký tự
         self.assertEqual(self._put({'fee': '1'}, pid=999999).status_code, 404)
         self.proc.refresh_from_db()
         self.assertEqual(self.proc.fee, 'Miễn phí')
@@ -806,8 +862,24 @@ class AdminQuestionsAndStatsApiTests(TestCase):
         first = body['items'][0]
         self.assertEqual(first['query'], 'thủ tục kết hôn')
         self.assertEqual(first['reason'], 'llm_error')
-        second = self.client.get('/api/admin/unanswered-questions/?page=2&limit=1').json()['items'][0]
+        second = self.client.get('/api/admin/unanswered-questions/?page=2&limit=1&is_resolved=false').json()['items'][0]
         self.assertEqual((second['query'], second['confidence_score'], second['reason']), ('mức phạt nồng độ cồn', 0.12, 'low_confidence'))
+
+    def test_api20_includes_disliked_answers_with_comment(self):
+        # FR-11: câu bị đánh giá Dislike cũng vào hàng đợi, kèm ý kiến người dùng; Like thì không
+        ChatMessage.objects.filter(pk=self.ok2.pk).update(is_resolved=False, feedback_comment='Sai thời hạn')
+        items = {i['id']: i for i in self.client.get('/api/admin/unanswered-questions/?is_resolved=false').json()['items']}
+        self.assertEqual(set(items), {self.refused.id, self.llm_err.id, self.ok2.id})
+        self.assertEqual((items[self.ok2.id]['reason'], items[self.ok2.id]['is_disliked'], items[self.ok2.id]['feedback_comment']),
+                         ('disliked', True, 'Sai thời hạn'))
+        self.assertEqual((items[self.refused.id]['is_disliked'], items[self.refused.id]['feedback_comment']), (False, ''))
+        self.assertNotIn(self.ok1.id, items)
+        # Huy hiệu sidebar (API 21) đếm cùng hàng đợi
+        self.assertEqual(self.client.get('/api/admin/system-stats/').json()['details']['unanswered_unresolved'], 3)
+        # Đánh dấu xử lý câu bị Dislike được
+        resp = self.client.patch(f'/api/admin/unanswered-questions/{self.ok2.id}/', data=json.dumps({'is_resolved': True}),
+                                 content_type='application/json')
+        self.assertEqual(resp.status_code, 200)
 
     def test_api20_patch_marks_resolved(self):
         url = f'/api/admin/unanswered-questions/{self.refused.id}/'
@@ -834,6 +906,26 @@ class AdminQuestionsAndStatsApiTests(TestCase):
         d = body['details']
         self.assertEqual((d['latency_sample_size'], d['unanswered_questions'], d['unanswered_unresolved']), (2, 2, 2))
         self.assertEqual((d['feedback_summary']['likes'], d['feedback_summary']['dislikes']), (1, 1))
+
+    def test_api21_analytics_period_counts_rates_and_domains(self):
+        # Gắn căn cứ cho 2 câu đã trả lời: một thủ tục Hộ tịch, một luật Đất đai
+        ChatMessage.objects.filter(pk=self.ok1.pk).update(sources=[{'rank': 1, 'source_type': 'procedure', 'category': 'Hộ tịch'}], confidence_score=0.9)
+        ChatMessage.objects.filter(pk=self.ok2.pk).update(sources=[{'rank': 1, 'source_type': 'law', 'source_title': 'Luật Đất đai số 31/2024/QH15'}], confidence_score=0.7)
+        a = self.client.get('/api/admin/system-stats/?days=7').json()['analytics']
+        self.assertEqual(a['period']['days'], 7)
+        self.assertEqual(a['questions']['total'], 5)  # 5 câu người dùng trong setUp, đều hôm nay
+        self.assertEqual(len(a['questions']['per_day']), 7)
+        self.assertEqual(a['questions']['per_day'][-1]['count'], 5)
+        ans = a['answers']
+        self.assertEqual((ans['legal_total'], ans['grounded'], ans['refused'], ans['llm_errors']), (4, 2, 1, 1))
+        self.assertEqual(ans['grounded_rate'], 66.7)  # 2/3, không tính lượt Gemini lỗi
+        self.assertEqual(a['latency']['median_total_ms'], 2000.0)
+        self.assertEqual(a['confidence']['mean'], 0.8)
+        doms = {d['name']: d['count'] for d in a['domains']}
+        self.assertEqual((doms['Hộ tịch'], doms['Đất đai'], doms['Lao động']), (1, 1, 0))
+        self.assertEqual((a['ratings']['likes'], a['ratings']['dislikes']), (1, 1))
+        # Kỳ không hợp lệ quay về 30 ngày
+        self.assertEqual(self.client.get('/api/admin/system-stats/?days=5').json()['analytics']['period']['days'], 30)
 
     def test_api21_empty_database_has_no_fake_numbers(self):
         ChatMessage.objects.all().delete()
@@ -886,11 +978,43 @@ class AdminDocumentApiTests(TestCase):
         self.doc.refresh_from_db()
         self.assertEqual((self.doc.status, self.doc.title), ('expired', 'Luật Hộ tịch'))
 
+    def test_api15_accepts_bo_luat_type(self, _emb):
+        resp = self._upload(title='Bộ luật Thử', doc_type='Bộ luật', number='98/2026/QH15', content=_LAW_TEXT)
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(LegalDocument.objects.get(document_number='98/2026/QH15').document_type, 'Bộ luật')
+
     def test_api15_rejects_bad_type_and_unsupported_file(self, _emb):
         self.assertEqual(self._upload(title='X', doc_type='Hiến pháp', number='1/X', content=_LAW_TEXT).status_code, 400)
         resp = self._upload(title='X', doc_type='Luật', number='2/X', file=SimpleUploadedFile('a.docx', b'xx'))
         self.assertEqual(resp.status_code, 400)
         self.assertFalse(LegalDocument.objects.filter(document_number__in=['1/X', '2/X']).exists())
+
+    def test_api15_22_23_dates_source_and_domain(self, _emb):
+        resp = self._upload(title='Luật Đất đai', doc_type='Luật', number='31/2024/QH15', content=_LAW_TEXT,
+                            issued_date='2024-01-18', effective_date='2024-08-01', source_url='https://vbpl.vn/dd')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(self._upload(title='Z', doc_type='Luật', number='4/Z', content=_LAW_TEXT,
+                                      issued_date='18/01/2024').status_code, 400)
+        rows = {d['document_number']: d for d in self.client.get('/api/admin/documents/?page_size=100').json()['documents']}
+        dd = rows['31/2024/QH15']
+        self.assertEqual((dd['domain'], dd['issued_date'], dd['effective_date'], dd['source_url']),
+                         ('Đất đai', '18/01/2024', '01/08/2024', 'https://vbpl.vn/dd'))
+        self.assertEqual(rows['60/2014/QH13']['domain'], 'Hộ tịch')
+        doc_id = dd['id']
+        put = self.client.put(f'/api/admin/documents/{doc_id}/', data=json.dumps({'effective_date': '', 'source_url': 'https://vbpl.vn/x'}),
+                              content_type='application/json')
+        self.assertEqual(put.status_code, 200, put.content)
+        doc = LegalDocument.objects.get(id=doc_id)
+        self.assertEqual((doc.effective_date, doc.source_url), (None, 'https://vbpl.vn/x'))
+
+    def test_api22_lists_review_date_and_replacement(self, _emb):
+        new = LegalDocument.objects.create(document_number='74/2025/QH15', title='Luật Việc làm mới', document_type='Luật')
+        self.assertEqual(self._patch({'status': 'expired', 'replaced_by_id': new.id, 'last_checked_at': '2026-01-05'}).status_code, 200)
+        rows = {d['document_number']: d for d in self.client.get('/api/admin/documents/?page_size=100').json()['documents']}
+        old = rows['60/2014/QH13']
+        self.assertEqual((old['status'], old['replaced_by_id'], old['replaced_by_number'], old['last_checked_iso']),
+                         ('expired', new.id, '74/2025/QH15', '2026-01-05'))
+        self.assertIsNone(rows['74/2025/QH15']['replaced_by_number'])
 
     def test_api15_embedding_failure_leaves_no_half_saved_document(self, emb):
         emb.side_effect = RuntimeError('model lỗi')
@@ -1025,6 +1149,42 @@ class InspectorQueryApiTests(TestCase):
         with patch('chatbot.views.ask_gemini_stream', side_effect=GeminiUnavailableError('503')):
             body = self._q().json()
         self.assertEqual((body['llm_answer'], body['llm_status']), (None, 'llm_error'))
+
+    @patch('chatbot.views.ask_gemini_stream')
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_api3_returns_doc_status_threshold_and_prompt_payload(self, mock_ret, mock_rr, mock_llm):
+        new_doc = LegalDocument.objects.create(document_number='99/2025/QH15', title='Luật mới', document_type='Luật')
+        old = self.c1.legal_document
+        old.status, old.replaced_by = 'partially_expired', new_doc
+        old.save()
+        mock_ret.return_value = [(self.c1, 0.8)]
+        mock_rr.return_value = [(self.c1, 0.05)]   # dưới ngưỡng: không gọi Gemini nhưng vẫn trả payload
+        body = self._q().json()
+        mock_llm.assert_not_called()
+        self.assertEqual(body['confidence_threshold'], 0.20)
+        self.assertEqual(body['context_chunk_ids'], [self.c1.id])
+        self.assertIn('Thủ tục đăng ký khai sinh', body['prompt_payload'])
+        self.assertIn('đăng ký khai sinh', body['prompt_payload'].split('[CÂU HỎI CỦA NGƯỜI DÙNG]')[1])
+        self.assertTrue(body['system_instruction'])
+        for item in (body['initial_chunks'][0], body['reranked_chunks'][0]):
+            self.assertEqual(item['doc_status'], 'partially_expired')
+            self.assertEqual(item['doc_status_label'], 'Hết hiệu lực một phần')
+            self.assertEqual(item['replaced_by_number'], '99/2025/QH15')
+            self.assertEqual(item['char_count'], len('Thủ tục đăng ký khai sinh'))
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_api3_accepts_jwt_post_from_frontend_without_csrf_token(self, _ret, _rr):
+        # Frontend (Vite/nginx) gọi bằng JWT ở header, không có CSRF token: không được trả 403
+        from django.test import Client
+        from rest_framework_simplejwt.tokens import RefreshToken
+        token = RefreshToken.for_user(_User.objects.get(username='admin')).access_token
+        client = Client(enforce_csrf_checks=True)
+        resp = client.post('/api/query/', data=json.dumps({'q': 'đăng ký khai sinh', 'use_rewrite': False, 'use_llm': False}),
+                           content_type='application/json', HTTP_AUTHORIZATION=f'Bearer {token}',
+                           HTTP_ORIGIN='http://localhost:5173')
+        self.assertEqual(resp.status_code, 200, resp.content)
 
     def test_api3_requires_post_and_valid_json(self):
         self.assertEqual(self.client.get('/api/query/?q=x').status_code, 405)
@@ -1188,3 +1348,35 @@ class HealthCheckTests(TestCase):
             resp = self.client.get('/')
         self.assertEqual(resp.status_code, 503)
         self.assertEqual((resp.json()['status'], resp.json()['total_chunks']), ('degraded', None))
+
+
+class PublicProcedureListApiTests(TestCase):
+    """API 11: thẻ danh sách cần mô tả, nhãn bản địa phương và ngày cập nhật (Figma 58:2)."""
+
+    def test_list_includes_card_fields(self):
+        Procedure.objects.create(
+            name='Ninh Bình_Đính chính Giấy chứng nhận', procedure_code='LOCAL-01', category='Đất đai',
+            description='Đối tượng thực hiện: Công dân Việt Nam', is_local=True, issuing_authority='UBND tỉnh Ninh Bình',
+        )
+        r = self.client.get('/api/procedures/?page_size=100')
+        self.assertEqual(r.status_code, 200)
+        item = next(p for p in r.json()['procedures'] if p['procedure_code'] == 'LOCAL-01')
+        self.assertTrue(item['is_local'])
+        self.assertEqual(item['issuing_authority'], 'UBND tỉnh Ninh Bình')
+        self.assertTrue(item['description'].startswith('Đối tượng thực hiện'))
+        self.assertRegex(item['updated_at'], r'^\d{2}:\d{2} \d{2}/\d{2}/\d{4}$')
+
+    def test_detail_legal_documents_include_type_dates_and_source(self):
+        from datetime import date
+        from core.models import ProcedureDocument
+        proc = Procedure.objects.create(name='Đăng ký kết hôn', procedure_code='HT-KH', category='Hộ tịch')
+        doc = LegalDocument.objects.create(
+            title='Luật Hộ tịch', document_number='60/2014/QH13', document_type='Luật', content='...',
+            effective_date=date(2016, 1, 1), source_url='https://vbpl.vn/x', status='active',
+        )
+        ProcedureDocument.objects.create(procedure=proc, document=doc, note='Căn cứ pháp lý theo Cổng DVC')
+        r = self.client.get(f'/api/procedures/{proc.id}/')
+        self.assertEqual(r.status_code, 200)
+        ld = r.json()['procedure']['legal_documents'][0]
+        self.assertEqual((ld['document_type'], ld['effective_date'], ld['issued_date'], ld['source_url']),
+                         ('Luật', '01/01/2016', None, 'https://vbpl.vn/x'))

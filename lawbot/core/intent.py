@@ -26,10 +26,21 @@ _REPLIES = {
     'about':    "Mình là LawBot AI, trợ lý tra cứu quy định pháp luật và thủ tục hành chính về Hộ tịch, Đất đai và Lao động - BHXH, mọi câu trả lời đều kèm căn cứ Điều/Khoản chính xác.",
 }
 
+def _fold(text: str) -> str:
+    """Bỏ dấu tiếng Việt (kể cả đ → d) để so câu gõ không dấu."""
+    t = unicodedata.normalize('NFD', text).replace('đ', 'd').replace('Đ', 'D')
+    return unicodedata.normalize('NFC', ''.join(ch for ch in t if unicodedata.category(ch) != 'Mn'))
+
+
+# Bản không dấu của cùng các mẫu (vẫn neo ^…$): "xin chao", "cam on", "tam biet" khớp như câu có dấu
+_FOLDED_PATTERNS = [(name, _fold(pat)) for name, pat in _PATTERNS]
+
+
 def detect_smalltalk(text: str) -> Optional[Tuple[str, str]]:
     """
     Nhận diện tin nhắn xã giao (smalltalk/chitchat) để đi tắt với 0 lượt gọi LLM.
     Mẫu phải khớp TOÀN CÂU. Câu có nội dung pháp lý đi kèm sẽ trả về None để đi vào RAG.
+    Câu gõ hoàn toàn không dấu được so với bản không dấu của mẫu.
     """
     t = _norm(text)
     if not t or len(t.split()) > 12:
@@ -37,5 +48,9 @@ def detect_smalltalk(text: str) -> Optional[Tuple[str, str]]:
     for name, pat in _PATTERNS:
         if re.match(pat, t):
             return name, _REPLIES[name]
+    if _fold(t) == t:
+        for name, pat in _FOLDED_PATTERNS:
+            if re.match(pat, t):
+                return name, _REPLIES[name]
     return None
 

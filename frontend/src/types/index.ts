@@ -23,11 +23,18 @@ export interface CitationSource {
   source_number: string;
   category: string;
   validity_status?: string;
+  validity_status_label?: string;
   document_status?: string;
+  document_status_raw?: string;
   has_validity_warning?: boolean;
   amended_by?: string;
   snippet: string;
   is_cross_reference: boolean;
+  // Thủ tục bản địa phương (do UBND một tỉnh/thành công bố): giao diện gắn nhãn phạm vi
+  is_local?: boolean;
+  issuing_authority?: string;
+  // Số [n] gốc trong câu trả lời (server lưu kèm nguồn đã dùng, để ghép lại khi nạp lịch sử)
+  marker?: number;
 }
 
 export interface TimingBreakdown {
@@ -58,47 +65,21 @@ export interface Message {
   feedback_comment?: string;
   created_at?: string;
   isStreaming?: boolean;
-}
-
-export interface InspectorChunk {
-  id?: number;
-  rank?: number;
-  new_rank?: number;
-  old_rank?: number;
-  rank_diff?: number;
-  score?: number;
-  rerank_score?: number;
-  old_score?: number;
-  reference: string;
-  content: string;
-  source_type: 'law' | 'procedure';
-  source_type_label: string;
-  source_title: string;
-  source_number: string;
-  category: string;
-  cross_references?: string[];
-  referenced_chunks?: Array<{
-    id: number;
-    reference: string;
-    source_title: string;
-    source_number: string;
-    content: string;
-  }>;
-}
-
-export interface InspectorResponse {
-  success: boolean;
-  query: string;
-  rewritten_query: string | null;
-  use_rerank: boolean;
-  use_llm: boolean;
-  use_rewrite: boolean;
-  ai_answer: string | null;
-  timing: TimingBreakdown;
-  initial_count: number;
-  initial_results: InspectorChunk[];
-  reranked_results: InspectorChunk[];
-  error?: string;
+  // Tiến trình xử lý khi đang stream (Figma Screen 2): tìm kiếm -> xếp hạng lại -> soạn câu trả lời
+  stage?: 'retrieve' | 'rerank' | 'answer';
+  stageStartedAt?: number;
+  retrieverMs?: number;
+  rerankerMs?: number;
+  // Toàn bộ nguồn đã gửi cho mô hình, đúng thứ tự [n] trong câu trả lời (chỉ có ở phiên đang mở)
+  all_sources?: CitationSource[];
+  // Người dùng bấm "Dừng" khi đang trả lời
+  stopped?: boolean;
+  // Đo ở trình duyệt (đầu-cuối như người dùng thấy): lúc gửi, tới token đầu, tới khi hoàn tất
+  sentAt?: number;
+  firstTokenMs?: number;
+  doneMs?: number;
+  // Mã lỗi khi server từ chối trước khi mở luồng (vd. SESSION_LIMIT_EXCEEDED, QUESTION_TOO_LONG)
+  errorCode?: string;
 }
 
 export interface ChunkDetail {
@@ -112,6 +93,7 @@ export interface ChunkDetail {
     document_type: string;
     effective_date: string | null;
     status: string;
+    status_raw?: string;
     source_url?: string;
   };
   procedure_info?: {
@@ -149,6 +131,7 @@ export interface ProcedureDetailItem {
     original_qty?: number;
     copy_qty?: number;
     is_mandatory?: boolean;
+    type?: string;
   }>;
   required_documents: string;
   submission_place: string;
@@ -162,9 +145,16 @@ export interface ProcedureDetailItem {
     document_number: string;
     title: string;
     status: string;
+    status_raw?: string;
     note: string;
+    document_type?: string;
+    issued_date?: string | null;
+    effective_date?: string | null;
+    source_url?: string;
   }>;
   source_url: string;
+  issuing_authority?: string;
+  is_local?: boolean;
   updated_at: string;
 }
 

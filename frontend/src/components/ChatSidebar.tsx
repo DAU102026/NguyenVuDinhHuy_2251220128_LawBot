@@ -1,7 +1,12 @@
-import React from 'react';
-import { Plus, MessageSquare, Trash2, PanelLeftClose, Scale } from 'lucide-react';
+import React, { useState } from 'react';
 import type { ChatSession } from '../types';
+import iconPlus from '../assets/figma/icon-plus.svg';
+import iconPanelToggle from '../assets/figma/icon-panel-toggle.svg';
+import iconHistory from '../assets/figma/icon-history.svg';
+import iconHelp from '../assets/figma/icon-help.svg';
+import iconFeedback from '../assets/figma/icon-feedback.svg';
 
+// Sidebar trái theo Figma (Screen 1, node 1:7): tạo phiên mới, lịch sử tra cứu, chủ đề thường gặp, nút gửi góp ý
 interface ChatSidebarProps {
   isOpen: boolean;
   onToggle: () => void;
@@ -12,13 +17,14 @@ interface ChatSidebarProps {
   onDeleteSession: (sessionId: string, e: React.MouseEvent) => void;
   onClearAllSessions?: () => void;
   onSelectSuggestion: (question: string) => void;
+  onOpenFeedback?: () => void;
+  onRenameSession?: (sessionId: string, title: string) => void;
 }
 
-const QUICK_SUGGESTIONS = [
-  'Nghỉ việc cần làm gì để chốt sổ BHXH?',
-  'Mức phạt nồng độ cồn xe máy theo luật mới?',
-  'Thủ tục đăng ký kết hôn có yếu tố nước ngoài?',
-  'Điều kiện cấp sổ đỏ lần đầu Luật Đất đai 2024?',
+const COMMON_TOPICS = [
+  'Nghỉ việc chốt sổ BHXH thế nào?',
+  'Quy trình chuyển nhượng quyền sử dụng đất cho con cái năm 2025?',
+  'Trách nhiệm chốt sổ BHXH khi nghỉ việc?',
 ];
 
 export const ChatSidebar: React.FC<ChatSidebarProps> = ({
@@ -31,118 +37,170 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
   onDeleteSession,
   onClearAllSessions,
   onSelectSuggestion,
+  onOpenFeedback,
+  onRenameSession,
 }) => {
+  // Đổi tên phiên: nhấp đúp vào tên, Enter để lưu, Esc để hủy
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const finishEdit = (save: boolean) => {
+    if (save && editingId && onRenameSession && editTitle.trim()) onRenameSession(editingId, editTitle);
+    setEditingId(null);
+  };
+
   return (
     <aside
-      className={`transition-all duration-300 ease-in-out flex-shrink-0 bg-paper-subtle border-r border-paper-border flex flex-col h-screen select-none z-30 ${
-        isOpen ? 'w-72 sm:w-80 opacity-100' : 'w-0 opacity-0 overflow-hidden border-r-0 pointer-events-none'
+      aria-label="Lịch sử và chủ đề tra cứu"
+      // min-w-0 + overflow-hidden ở mọi trạng thái: nếu chỉ thêm khi thu gọn thì lúc mở lại min-width quay về
+      // độ rộng nội dung (280px) ngay lập tức và sidebar nhảy thẳng ra, không trượt
+      // Điện thoại (< md): ngăn kéo cố định đè lên cả header, có nền mờ phía sau (App.tsx)
+      className={`fixed inset-y-0 left-0 z-50 flex min-w-0 shrink-0 flex-col overflow-hidden bg-law-surface shadow-[inset_-1px_0_0_rgba(18,28,38,0.06)] md:relative md:z-20 md:h-full ${isOpen ? 'max-md:shadow-law-aside' : ''} transition-[width] duration-300 ease-in-out motion-reduce:transition-none ${
+        isOpen ? 'w-[280px]' : 'w-0'
       }`}
     >
-      <div className="w-72 sm:w-80 h-full flex flex-col">
-        {/* Sidebar Brand Header with Collapse Toggle */}
-        <div className="h-14 min-h-[56px] px-4 border-b border-[#205CA5]/20 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 truncate">
-            <div className="w-6 h-6 rounded-md bg-navy/80 flex items-center justify-center flex-shrink-0">
-              <Scale className="w-3.5 h-3.5 text-gold" />
-            </div>
-            <div className="flex items-center gap-1.5 truncate">
-              <span className="font-sans font-bold text-sm text-ink tracking-tight">LawBot</span>
-              <span className="text-[10px] font-normal tracking-wide px-1.5 py-0.2 rounded-full bg-white/[0.03] text-ink-subtle border border-white/[0.07]">
-                Pháp luật VN
-              </span>
-            </div>
-          </div>
-
+      {/* inert khi thu gọn: các nút bên trong không nhận chuột và không nhận Tab */}
+      <div
+        className={`flex h-full w-[280px] shrink-0 flex-col px-4 pb-4 pt-4 transition-opacity duration-200 ease-out motion-reduce:transition-none ${
+          isOpen ? 'opacity-100 delay-100' : 'opacity-0'
+        }`}
+        inert={!isOpen}
+      >
+        {/* Tạo phiên mới + thu gọn */}
+        <div className="flex h-[42px] items-center gap-1">
+          <button
+            type="button"
+            onClick={onNewSession}
+            className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-white px-3.5 py-2.5 text-sm font-medium leading-[22px] text-law-ink drop-shadow-[0_1px_1px_rgba(0,0,0,0.03)] hover:bg-law-bg transition-colors"
+          >
+            <img src={iconPlus} alt="" width={10.5} height={10.5} />
+            Cuộc trò chuyện mới
+          </button>
           <button
             type="button"
             onClick={onToggle}
-            className="p-1.5 rounded-md text-ink-subtle hover:text-white hover:bg-white/[0.06] transition-colors"
+            className="rounded p-2 hover:bg-law-hover transition-colors"
+            aria-label="Thu gọn thanh bên"
             title="Thu gọn thanh bên"
           >
-            <PanelLeftClose className="w-4.5 h-4.5" strokeWidth={1.75} />
+            <img src={iconPanelToggle} alt="" width={15} height={15} />
           </button>
         </div>
 
-        {/* Action: New Chat Button */}
-        <div className="p-3 border-b border-paper-border/70">
-          <button
-            onClick={onNewSession}
-            className="w-full flex items-center justify-center gap-2 py-2 px-3.5 rounded-lg bg-navy hover:bg-navy-hover text-white font-medium text-xs transition shadow-subtle"
-          >
-            <Plus className="w-4 h-4 text-white" />
-            <span>Hội thoại mới</span>
-          </button>
-        </div>
-
-      {/* Middle: Sessions History */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-1">
-        <div className="flex items-center justify-between px-2 py-1 text-xs font-semibold text-ink-muted">
-          <span>Lịch sử trò chuyện ({sessions.length})</span>
-          {onClearAllSessions && sessions.length > 0 && (
-            <button
-              type="button"
-              onClick={onClearAllSessions}
-              className="text-[11px] font-normal text-ink-subtle hover:text-rose-400 transition cursor-pointer"
-              title="Xóa toàn bộ lịch sử trò chuyện"
-            >
-              Xóa tất cả
-            </button>
-          )}
-        </div>
-
-        {sessions.length === 0 ? (
-          <div className="text-left py-6 text-xs text-ink-muted px-3 leading-relaxed">
-            Chưa có lịch sử. Bạn có thể đặt câu hỏi về luật lao động, đất đai, hôn nhân hoặc mức xử phạt.
-          </div>
-        ) : (
-          sessions.map((sess) => {
-            const isActive = sess.session_id === activeSessionId;
-            return (
-              <div
-                key={sess.session_id}
-                onClick={() => onSelectSession(sess.session_id)}
-                className={`group flex items-center justify-between gap-2 px-3 py-2 rounded-lg cursor-pointer text-xs transition-all ${
-                  isActive
-                    ? 'bg-paper-pure text-ink font-semibold shadow-subtle border border-navy/50'
-                    : 'text-ink-muted hover:text-ink hover:bg-paper-pure/60'
-                }`}
-              >
-                <div className="flex items-center gap-2 truncate">
-                  <MessageSquare className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? 'text-gold' : 'text-ink-subtle'}`} />
-                  <span className="truncate">{sess.title || 'Cuộc trò chuyện mới'}</span>
-                </div>
-
+        <div className="mt-4 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
+          {/* Lịch sử tra cứu */}
+          <section aria-label="Lịch sử tra cứu" className="pt-1">
+            <div className="flex items-center justify-between px-1 pb-1">
+              <h2 className="text-xs font-medium leading-4 tracking-[0.3px] text-law-muted">Lịch sử tra cứu</h2>
+              {onClearAllSessions && sessions.length > 0 ? (
                 <button
-                  onClick={(e) => onDeleteSession(sess.session_id, e)}
-                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-rose-950/40 text-ink-subtle hover:text-rose-400 transition"
-                  title="Xóa phiên này"
+                  type="button"
+                  onClick={onClearAllSessions}
+                  className="text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-subtle hover:text-red-700"
+                  title="Xóa toàn bộ lịch sử tra cứu"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  Xóa tất cả
                 </button>
-              </div>
-            );
-          })
-        )}
-      </div>
+              ) : (
+                <span className="text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-subtle">Gần đây</span>
+              )}
+            </div>
+            {sessions.length === 0 ? (
+              <p className="px-2.5 py-2 text-xs leading-[18px] text-law-subtle">Chưa có lịch sử tra cứu.</p>
+            ) : (
+              <ul className="mt-1 flex flex-col gap-0.5">
+                {sessions.map((sess) => {
+                  const isActive = sess.session_id === activeSessionId;
+                  if (editingId === sess.session_id) {
+                    return (
+                      <li key={sess.session_id}>
+                        <input
+                          autoFocus
+                          value={editTitle}
+                          maxLength={200}
+                          onChange={(e) => setEditTitle(e.target.value)}
+                          onBlur={() => finishEdit(true)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') finishEdit(true);
+                            if (e.key === 'Escape') finishEdit(false);
+                          }}
+                          aria-label="Tên phiên mới"
+                          className="w-full rounded border border-law-border bg-white px-2.5 py-1.5 text-xs leading-[18px] text-law-ink focus:outline-none focus:ring-1 focus:ring-law-blue/40"
+                        />
+                      </li>
+                    );
+                  }
+                  return (
+                    <li key={sess.session_id} className="group relative">
+                      <button
+                        onDoubleClick={() => {
+                          if (!onRenameSession) return;
+                          setEditingId(sess.session_id);
+                          setEditTitle(sess.title || '');
+                        }}
+                        type="button"
+                        onClick={() => onSelectSession(sess.session_id)}
+                        aria-current={isActive ? 'true' : undefined}
+                        className={`flex w-full items-center gap-2 overflow-hidden rounded px-2.5 py-2 pr-7 text-left transition-colors ${
+                          isActive ? 'bg-law-hover' : 'hover:bg-law-hover/60'
+                        }`}
+                        title={`${sess.title || 'Cuộc trò chuyện mới'}${onRenameSession ? ' (nhấp đúp để đổi tên)' : ''}`}
+                      >
+                        <img src={iconHistory} alt="" width={13.3333} height={13.3333} className="shrink-0" />
+                        <span className={`truncate text-xs leading-[18px] text-law-ink ${isActive ? 'font-medium' : ''}`}>
+                          {sess.title || 'Cuộc trò chuyện mới'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => onDeleteSession(sess.session_id, e)}
+                        className="absolute right-1 top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-xs text-law-subtle opacity-0 hover:bg-white hover:text-red-700 focus:opacity-100 group-hover:opacity-100"
+                        aria-label={`Xóa phiên ${sess.title || 'Cuộc trò chuyện mới'}`}
+                        title="Xóa phiên này"
+                      >
+                        ✕
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
 
-      {/* Quick Suggestions Box */}
-      <div className="p-3.5 border-t border-paper-border bg-paper-subtle/80">
-        <div className="text-xs font-semibold text-ink-muted mb-2 px-1">
-          Chủ đề thường gặp
+          {/* Chủ đề thường gặp */}
+          <section aria-label="Chủ đề thường gặp" className="pt-2">
+            <div className="flex items-center gap-1.5 px-1 pb-1">
+              <span className="size-1.5 rounded-xl bg-law-amber" aria-hidden="true" />
+              <h2 className="text-xs font-medium leading-4 tracking-[0.3px] text-law-muted">Chủ đề thường gặp</h2>
+            </div>
+            <ul className="flex flex-col gap-1">
+              {COMMON_TOPICS.map((q) => (
+                <li key={q}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectSuggestion(q)}
+                    className="flex w-full items-start gap-2 rounded p-2 text-left hover:bg-law-hover/60 transition-colors"
+                  >
+                    <img src={iconHelp} alt="" width={12.5} height={14.5} className="shrink-0" />
+                    <span className="text-xs leading-[16.5px] text-law-muted">{q}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
         </div>
-        <div className="space-y-1">
-          {QUICK_SUGGESTIONS.map((q, idx) => (
-            <button
-              key={idx}
-              onClick={() => onSelectSuggestion(q)}
-              className="w-full text-left px-2.5 py-1.5 rounded-lg bg-paper-pure/40 hover:bg-paper-pure text-ink-muted hover:text-ink text-xs truncate transition border border-paper-border/60"
-              title={q}
-            >
-              {q}
-            </button>
-          ))}
-        </div>
-      </div>
+
+        {/* Gửi góp ý */}
+        <button
+          type="button"
+          onClick={onOpenFeedback}
+          className="mt-4 flex w-full items-center justify-between rounded-sm bg-law-hover p-2 hover:bg-law-active/60 transition-colors"
+        >
+          <span className="flex items-center gap-2">
+            <img src={iconFeedback} alt="" width={15} height={15} />
+            <span className="text-base font-semibold leading-6 text-law-navy">Gửi góp ý</span>
+          </span>
+          <span className="size-1.5 rounded-xl bg-law-navy" aria-hidden="true" />
+        </button>
       </div>
     </aside>
   );

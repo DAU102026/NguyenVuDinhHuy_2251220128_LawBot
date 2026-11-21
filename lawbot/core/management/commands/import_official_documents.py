@@ -3,7 +3,8 @@ Nạp hoặc thay thế văn bản pháp luật bằng toàn văn chính thức 
 
 Dữ liệu: data/raw/laws/vbpl_bo_sung_2025.json (tải bằng data/crawler_vbpl.py), mỗi phần tử có dạng của
 crawler: document_number, title, document_type, issue_date, effective_date, status, source_url, content;
-có thể kèm "replaces": [số hiệu văn bản bị thay thế] và "renames": [số hiệu bản ghi nạp nhầm cần thay bằng văn bản này].
+có thể kèm "replaces": [số hiệu văn bản bị thay thế], "renames": [số hiệu bản ghi nạp nhầm cần thay bằng văn bản này]
+và "amending": true (văn bản sửa đổi, bổ sung: nhãn hiệu lực sinh từ toàn văn, xem core/amendments.py).
 
 - Chỉ nạp phần thân văn bản: bỏ từ dòng "PHỤ LỤC" đầu tiên trở đi (biểu mẫu chứa "Điều 1., Điều 2." của
   mẫu quyết định sẽ làm bộ cắt chunk tạo Điều giả).
@@ -85,6 +86,10 @@ class Command(BaseCommand):
         for rec in records:
             number = rec['document_number'].strip()
             content = body_only(rec.get('content', ''), number)
+            if rec.get('amending'):
+                # Văn bản sửa đổi: Điều trích nguyên văn của văn bản bị sửa không được cắt thành Điều riêng
+                from core.amendments import mark_quoted_headings
+                content = mark_quoted_headings(content)
             status = STATUS_MAP.get(rec.get('status'), 'active')
             doc_type = rec.get('document_type') if rec.get('document_type') in doc_types else 'Nghị định'
             existing = LegalDocument.objects.filter(document_number=number).first()

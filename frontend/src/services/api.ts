@@ -5,7 +5,6 @@
 import type {
   ChatSession,
   Message,
-  InspectorResponse,
   ChunkDetail,
   CitationSource,
   TimingBreakdown,
@@ -13,19 +12,10 @@ import type {
   SystemStats,
 } from '../types';
 
+
 export type { SystemStats };
 
 const API_BASE = ''; // Đã cấu hình Vite Proxy chuyển hướng /api -> http://127.0.0.1:8000
-
-// Helper lấy JWT token lưu trong localStorage (cho Admin)
-function getAdminAuthHeaders(): Record<string, string> {
-  const token = localStorage.getItem('lawbot_admin_access_token');
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-  return headers;
-}
 
 // API 4: chỉ trả về các phiên mà trình duyệt này giữ token (nhiều token ngăn cách bằng dấu phẩy)
 export async function fetchSessions(sessionTokens: string[]): Promise<ChatSession[]> {
@@ -143,59 +133,11 @@ export async function fetchChunkDetail(chunkId: number): Promise<ChunkDetail | n
   };
 }
 
-export async function runRAGAnalysis(params: {
-  q: string;
-  rerank?: boolean;
-  use_rerank?: boolean;
-  use_llm?: boolean;
-  use_rewrite?: boolean;
-  top_k?: number;
-  initial_k?: number;
-  chunk_type?: string;
-}): Promise<InspectorResponse> {
-  const headers = getAdminAuthHeaders();
-  const res = await fetch(`${API_BASE}/api/query/`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      q: params.q,
-      rerank: params.use_rerank ?? params.rerank ?? true,
-      use_llm: params.use_llm ?? true,
-      use_rewrite: params.use_rewrite ?? true,
-      top_k: params.top_k ?? 5,
-      ...(params.initial_k ? { initial_k: params.initial_k } : {}),
-      chunk_type: params.chunk_type || 'all',
-    }),
-  });
-
-  if (!res.ok) {
-    if (res.status === 401 || res.status === 403) {
-      throw new Error('Tính năng Soi luồng RAG yêu cầu quyền Quản trị viên (IsAdminUser)');
-    }
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP error ${res.status}`);
-  }
-
-  const data = await res.json();
-  return {
-    success: data.success,
-    // Khóa theo Bảng 3.3: rewritten_q, initial_chunks, reranked_chunks, llm_answer
-    query: data.query || params.q,
-    rewritten_query: data.rewritten_q || null,
-    use_rerank: params.use_rerank ?? true,
-    use_llm: params.use_llm ?? true,
-    use_rewrite: params.use_rewrite ?? true,
-    ai_answer: data.llm_answer || null,
-    timing: data.timing || {},
-    initial_count: data.initial_chunks?.length || 0,
-    initial_results: data.initial_chunks || [],
-    reranked_results: data.reranked_chunks || [],
-  };
-}
-
 export interface StreamChatCallbacks {
   onSession?: (data: { session_id: string; session_token?: string; title: string; is_new: boolean }) => void;
   onRewrite?: (data: { original: string; rewritten: string | null; duration_ms: number }) => void;
+  // Đã tìm kiếm xong, đang xếp hạng lại (sự kiện SSE "progress")
+  onProgress?: (data: { stage: string; retriever_ms?: number }) => void;
   onSources?: (data: { sources: CitationSource[]; timing?: any }) => void;
   onToken?: (token: string) => void;
   onDone?: (data: {
@@ -234,6 +176,8 @@ export async function streamChat(
     top_k?: number;
     initial_k?: number;
     sessionToken?: string;
+    // Nút "Dừng": hủy request, server dừng ở lần ghi sự kiện kế tiếp
+    signal?: AbortSignal;
   },
   callbacks: StreamChatCallbacks
 ): Promise<void> {
@@ -253,6 +197,7 @@ export async function streamChat(
       top_k: params.top_k ?? 5,
       ...(params.initial_k ? { initial_k: params.initial_k } : {}),
     }),
+    signal: params.signal,
   });
 
   if (!res.ok) {
@@ -305,6 +250,9 @@ export async function streamChat(
             case 'rewrite':
               callbacks.onRewrite?.(parsed);
               break;
+            case 'progress':
+              callbacks.onProgress?.(parsed);
+              break;
             case 'sources':
               callbacks.onSources?.(parsed);
               break;
@@ -353,7 +301,11 @@ export async function submitMessageFeedback(
   }
 }
 
-export async function submitGeneralFeedback(content: string, sessionToken?: string): Promise<boolean> {
+// API 13: góp ý hệ thống. Trả thông báo lỗi của server (vd. vượt 5 lượt/giờ) để hiển thị cho người dùng.
+export async function submitGeneralFeedback(
+  content: string,
+  sessionToken?: string,
+): Promise<{ ok: boolean; error?: string }> {
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (sessionToken) headers['X-Session-Token'] = sessionToken;
@@ -363,10 +315,12 @@ export async function submitGeneralFeedback(content: string, sessionToken?: stri
       headers,
       body: JSON.stringify({ content }),
     });
-    return res.ok;
+    if (res.ok) return { ok: true };
+    const body = await res.json().catch(() => null);
+    return { ok: false, error: (body && typeof body.error === 'string' && body.error) || `Không gửi được góp ý (mã ${res.status}).` };
   } catch (err) {
     console.error('Lỗi gửi góp ý hệ thống:', err);
-    return false;
+    return { ok: false, error: 'Không kết nối được máy chủ. Vui lòng thử lại sau.' };
   }
 }
 
@@ -398,4 +352,25 @@ export async function fetchProcedureDetail(id: number): Promise<ProcedureDetailI
   if (!res.ok) return null;
   const data = await res.json();
   return data.procedure || null;
+}
+
+// API 14: đăng nhập quản trị. Trả nguyên thông báo lỗi của server (sai mật khẩu, không có quyền, bị khóa 15 phút).
+export async function adminLogin(
+  username: string,
+  password: string,
+): Promise<{ ok: true; access: string; username: string; expires_in: number } | { ok: false; error: string; status: number }> {
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/login/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    const body = await res.json().catch(() => null);
+    if (res.ok && body?.access) return { ok: true, access: body.access, username: body.user?.username || username, expires_in: body.expires_in || 3600 };
+    // Lỗi 429 của server đã kèm thời gian cần chờ trong câu báo
+    const error = (body && typeof body.error === 'string' && body.error) || `Đăng nhập không thành công (mã ${res.status}).`;
+    return { ok: false, error, status: res.status };
+  } catch {
+    return { ok: false, error: 'Không kết nối được máy chủ. Vui lòng thử lại sau.', status: 0 };
+  }
 }

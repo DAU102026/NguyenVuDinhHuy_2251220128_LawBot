@@ -94,7 +94,7 @@ def required_docs_to_text(docs: list[dict]) -> str:
 
 
 # Trường văn bản ngắn và độ dài tối đa theo model Procedure
-TEXT_LIMITS = {'name': 500, 'fee': 500, 'processing_time': 500, 'level': 200, 'category': 100, 'procedure_code': 100}
+TEXT_LIMITS = {'name': 500, 'fee': 20000, 'processing_time': 20000, 'level': 200, 'category': 100, 'procedure_code': 100}
 
 
 def clean_text(data: dict, key: str, default: Optional[str] = None) -> Optional[str]:

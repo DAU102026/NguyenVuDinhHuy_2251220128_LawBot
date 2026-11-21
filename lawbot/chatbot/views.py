@@ -11,7 +11,8 @@ import secrets
 import time
 import json
 import logging
-from datetime import timedelta
+from collections import Counter
+from datetime import datetime, timedelta
 from typing import Optional
 
 import re
@@ -41,6 +42,7 @@ from core.procedure_content import (
     ProcedureInputError, clean_text, parse_required_docs, parse_steps, required_docs_to_text, steps_to_text,
 )
 from core.intent import detect_smalltalk, _REPLIES
+from core.query_prep import prepare_first_turn_query
 from chatbot.models import ChatSession, ChatMessage, Citation, Feedback
 
 logger = logging.getLogger(__name__)
@@ -470,6 +472,16 @@ def chat_stream_api(request):
         rw_duration = 0.0
         rw_intent = 'legal'
 
+        # Chuẩn hóa viết tắt / văn nói không dùng LLM (core/query_prep.py). Câu viết chuẩn giữ nguyên.
+        # Lượt đầu: câu vẫn "bẩn" (không dấu, viết tắt nhập nhằng) thì gọi Query Rewriter ngay, không đợi lượt 2.
+        prep = prepare_first_turn_query(user_query, use_rewrite=use_rewrite and not history_exists)
+        if prep['rewritten']:
+            search_query = prep['search_query']
+            rewritten_query = prep['rewritten']
+        if prep['rewrite_called']:
+            rw_intent = prep['intent']
+            rw_duration = round((time.time() - rw_start) * 1000, 1)
+
         if use_rewrite and history_exists:
             try:
                 classify_res = rewrite_and_classify_query(user_query, chat_history=chat_history)
@@ -548,6 +560,8 @@ def chat_stream_api(request):
             top_k=initial_k if use_rerank else top_k,
         )
         t1_duration = round((time.time() - t1_start) * 1000, 1)
+        # Báo giao diện đã xong bước tìm kiếm và đang xếp hạng lại (bước chiếm phần lớn thời gian chờ)
+        yield sse_event('progress', {'stage': 'rerank', 'retriever_ms': t1_duration})
 
         # 5. Tầng 2: Reranker (Cross-Encoder) + Chốt chặn tin cậy Gatekeeper (BR-02)
         t2_start = time.time()
@@ -663,6 +677,9 @@ def chat_stream_api(request):
                 'amended_by': (chunk.metadata or {}).get('amended_by', ''),
                 'snippet': clean_legal_markdown(chunk.content[:220] + ('...' if len(chunk.content) > 220 else '')),
                 'is_cross_reference': False,
+                # Thủ tục bản địa phương (mục 6.1.2): giao diện gắn nhãn phạm vi dưới câu trả lời
+                'is_local': bool(not is_law and chunk.procedure.is_local),
+                'issuing_authority': (chunk.procedure.issuing_authority or '') if not is_law and chunk.procedure.is_local else '',
             }
             sources_payload.append(source_item)
 
@@ -752,7 +769,10 @@ def chat_stream_api(request):
         used_indices = sorted(used_matches)
 
         # C4: Lưu vào ChatMessage.sources chỉ các nguồn đã dùng
-        used_sources_payload = [src for idx, src in enumerate(sources_payload, 1) if idx in used_matches]
+        # Mỗi nguồn giữ số [n] gốc (marker) để khi nạp lại lịch sử, giao diện vẫn ghép được ký hiệu [n] trong câu trả lời
+        used_sources_payload = [
+            {**src, 'marker': idx} for idx, src in enumerate(sources_payload, 1) if idx in used_matches
+        ]
 
         # 8. Lưu Message và tạo bản ghi CITATION đúng Sơ đồ ERD Hình 3.3
         try:
@@ -853,7 +873,7 @@ def sessions_list_api(request):
         'session_token': s.session_token,
         'title': s.title,
         'message_count': s.msg_count,
-        'created_at': s.created_at.strftime('%H:%M %d/%m/%Y'),
+        'created_at': timezone.localtime(s.created_at).strftime('%H:%M %d/%m/%Y'),
         'updated_at': s.updated_at.strftime('%H:%M %d/%m/%Y'),
     } for s in queryset]
     return JsonResponse({'success': True, 'sessions': data}, status=200)
@@ -882,7 +902,7 @@ def create_session_api(request):
         'session_id': str(session.session_id),
         'session_token': session.session_token,
         'title': session.title,
-        'created_at': session.created_at.strftime('%H:%M %d/%m/%Y'),
+        'created_at': timezone.localtime(session.created_at).strftime('%H:%M %d/%m/%Y'),
     }, status=201)
 
 
@@ -913,7 +933,7 @@ def session_detail_api(request, session_id):
                     'session': {
                         'session_id': str(session.session_id),
                         'title': session.title,
-                        'created_at': session.created_at.strftime('%H:%M %d/%m/%Y'),
+                        'created_at': timezone.localtime(session.created_at).strftime('%H:%M %d/%m/%Y'),
                     }
                 }, status=200)
         except Exception as e:
@@ -935,7 +955,7 @@ def session_detail_api(request, session_id):
         'timing': m.timing or {},
         'rating': m.rating,
         'feedback_comment': m.feedback_comment,
-        'created_at': m.created_at.strftime('%H:%M %d/%m/%Y'),
+        'created_at': timezone.localtime(m.created_at).strftime('%H:%M %d/%m/%Y'),
     } for m in messages]
 
     return JsonResponse({
@@ -943,7 +963,7 @@ def session_detail_api(request, session_id):
         'session': {
             'session_id': str(session.session_id),
             'title': session.title,
-            'created_at': session.created_at.strftime('%H:%M %d/%m/%Y'),
+            'created_at': timezone.localtime(session.created_at).strftime('%H:%M %d/%m/%Y'),
         },
         'messages': msg_data,
     }, status=200)
@@ -1056,14 +1076,16 @@ def message_feedback_api(request, message_id):
     rating = data.get('rating')
     comment = data.get('comment', '')
 
-    int_rating = None
-    if rating is not None:
-        try:
-            int_rating = int(rating)
-            if int_rating not in (1, -1):
-                int_rating = None
-        except (ValueError, TypeError):
-            int_rating = None
+    try:
+        int_rating = int(rating)
+    except (ValueError, TypeError):
+        int_rating = None
+    if int_rating not in (1, -1):
+        return JsonResponse({'success': False, 'code': 'INVALID_RATING', 'error': 'Đánh giá chỉ nhận giá trị 1 (hữu ích) hoặc -1 (chưa chính xác).'}, status=400)
+
+    # Mỗi câu trả lời chỉ được đánh giá một lần, không hủy hay đổi lại
+    if msg.rating is not None:
+        return JsonResponse({'success': False, 'code': 'ALREADY_RATED', 'error': 'Câu trả lời này đã được đánh giá.', 'rating': msg.rating}, status=409)
 
     msg.rating = int_rating
     if comment is not None:
@@ -1128,6 +1150,11 @@ def procedures_list_api(request):
         'fee': p.fee,
         'processing_time': p.processing_time,
         'steps_count': p.step_items.count(),
+        # Dùng cho thẻ danh sách (Figma 58:2): mô tả ngắn, nhãn bản địa phương, ngày cập nhật
+        'description': (p.description or '')[:400],
+        'is_local': p.is_local,
+        'issuing_authority': p.issuing_authority,
+        'updated_at': timezone.localtime(p.updated_at).strftime('%H:%M %d/%m/%Y'),
     } for p in items]
 
     return JsonResponse({
@@ -1162,6 +1189,11 @@ def procedure_detail_api(request, procedure_id):
         'status': STATUS_DISPLAY_MAP.get(pd.document.status, pd.document.status),
         'status_raw': pd.document.status,
         'note': pd.note,
+        # Thẻ căn cứ pháp lý ở trang chi tiết (Figma 58:357)
+        'document_type': pd.document.document_type,
+        'issued_date': pd.document.issued_date.strftime('%d/%m/%Y') if pd.document.issued_date else None,
+        'effective_date': pd.document.effective_date.strftime('%d/%m/%Y') if pd.document.effective_date else None,
+        'source_url': pd.document.source_url,
     } for pd in proc.procedure_documents.select_related('document').all()]
 
     return JsonResponse({
@@ -1184,6 +1216,8 @@ def procedure_detail_api(request, procedure_id):
             'steps': steps,
             'legal_documents': legal_bases,
             'source_url': proc.source_url,
+            'issuing_authority': proc.issuing_authority,
+            'is_local': proc.is_local,
             'updated_at': proc.updated_at.strftime('%d/%m/%Y'),
         }
     }, status=200)
@@ -1229,6 +1263,20 @@ def feedback_create_api(request):
 # =====================================================================
 # NHÓM API QUẢN TRỊ VIÊN & THỰC NGHIỆM (ADMIN APIS: 3, 14 - 24)
 # =====================================================================
+
+@csrf_exempt
+def _inspector_doc_fields(chunk) -> dict:
+    """Thông tin hiệu lực của văn bản gốc để Inspector gắn nhãn từng chunk (thủ tục thì để trống)."""
+    doc = chunk.legal_document
+    if doc is None:
+        return {'doc_status': None, 'doc_status_label': '', 'replaced_by_number': '', 'char_count': len(chunk.content or '')}
+    return {
+        'doc_status': doc.status,
+        'doc_status_label': doc.get_status_display(),
+        'replaced_by_number': doc.replaced_by.document_number if doc.replaced_by_id else '',
+        'char_count': len(chunk.content or ''),
+    }
+
 
 @csrf_exempt
 def query_api(request):
@@ -1318,6 +1366,7 @@ def query_api(request):
             'content': clean_legal_markdown(chunk.content),
             'cross_references': format_cross_references(filter_valid_references(refs, chunk.legal_document)),
             'metadata': chunk.metadata or {},
+            **_inspector_doc_fields(chunk),
         })
 
     # Bước 3: Tầng 2 - Cross-Encoder Reranker
@@ -1367,6 +1416,7 @@ def query_api(request):
                 'content': clean_legal_markdown(chunk.content),
                 'cross_references': format_cross_references(filter_valid_references(refs, chunk.legal_document)),
                 'metadata': chunk.metadata or {},
+                **_inspector_doc_fields(chunk),
             }
             final_list.append(chunk_info)
 
@@ -1397,19 +1447,24 @@ def query_api(request):
     used_sources = []
     llm_duration = 0.0
     threshold = getattr(settings, 'RAG_CONFIDENCE_THRESHOLD', 0.20)
+    # Gói ngữ cảnh đúng như sẽ gửi Gemini, trả về để Inspector hiển thị (kể cả khi bị chặn dưới ngưỡng)
+    context_chunks = []
+    prompt_payload = ''
+    if final_list:
+        context_chunks = [c for c, _ in rerank_output] if rerank_output else [
+            c for c, _ in initial_results[:top_k]
+        ]
+        context_chunks = context_chunks + cross_ref_objs
+        prompt_payload = build_legal_prompt(context_chunks, query)
     if use_llm and final_list:
         if confidence_score < threshold:
             llm_status = 'refused_low_confidence'
         else:
-            context_chunks = [c for c, _ in rerank_output] if rerank_output else [
-                c for c, _ in initial_results[:top_k]
-            ]
-            context_chunks = context_chunks + cross_ref_objs
             t3_start = time.time()
             try:
                 llm_answer = clean_legal_markdown(''.join(
                     part for part in ask_gemini_stream(
-                        prompt=build_legal_prompt(context_chunks, query),
+                        prompt=prompt_payload,
                         system_instruction=LEGAL_SYSTEM_PROMPT,
                         temperature=0.2,
                     ) if part
@@ -1439,6 +1494,10 @@ def query_api(request):
         'llm_answer': llm_answer,
         'llm_status': llm_status,
         'used_sources': used_sources,
+        'confidence_threshold': threshold,
+        'context_chunk_ids': [c.id for c in context_chunks],
+        'prompt_payload': prompt_payload,
+        'system_instruction': LEGAL_SYSTEM_PROMPT,
         'timing': {
             'total_ms': total_duration,
             'rewrite_ms': rewrite_duration,
@@ -1514,6 +1573,11 @@ def admin_document_upload_api(request):
     doc_number = (request.POST.get('number') or request.POST.get('document_number') or '').strip()
     doc_type = (request.POST.get('doc_type') or request.POST.get('document_type') or 'Luật').strip()
     content = request.POST.get('content', '').strip()
+    issued_date, err1 = parse_optional_date(request.POST.get('issued_date'), 'issued_date')
+    effective_date, err2 = parse_optional_date(request.POST.get('effective_date'), 'effective_date')
+    if err1 or err2:
+        return JsonResponse({'success': False, 'error': err1 or err2}, status=400)
+    source_url = (request.POST.get('source_url') or '').strip()
 
     if doc_type not in DOCUMENT_TYPES:
         return JsonResponse({'success': False, 'error': f'"doc_type" phải là một trong: {", ".join(DOCUMENT_TYPES)}.'}, status=400)
@@ -1540,7 +1604,7 @@ def admin_document_upload_api(request):
     if existing:
         return JsonResponse({
             'success': False,
-            'error': f'Văn bản số {doc_number} đã có trong hệ thống (id={existing.id}). Dùng API 23 để sửa nội dung.',
+            'error': f'Văn bản số {doc_number} đã có trong kho. Hãy sửa văn bản đó thay vì tải lên lại.',
             'document_id': existing.id,
         }, status=409)
 
@@ -1555,6 +1619,9 @@ def admin_document_upload_api(request):
                 document_type=doc_type,
                 content=content,
                 status='active',
+                issued_date=issued_date,
+                effective_date=effective_date,
+                source_url=source_url,
                 uploaded_by=user,
                 last_checked_at=timezone.now(),
             )
@@ -1687,6 +1754,17 @@ def admin_chunk_validity_api(request, chunk_id):
 
 PROCEDURE_CATEGORIES = [value for value, _ in Procedure.CATEGORY_CHOICES]
 DOCUMENT_TYPES = [value for value, _ in LegalDocument.DOCUMENT_TYPE_CHOICES]
+
+
+def parse_optional_date(value, field: str):
+    """Ngày tùy chọn dạng YYYY-MM-DD (ô <input type="date">). Trả (date|None, lỗi|None); chuỗi rỗng = xóa ngày."""
+    from datetime import date
+    if value in (None, ''):
+        return None, None
+    try:
+        return date.fromisoformat(str(value).strip()), None
+    except ValueError:
+        return None, f'"{field}" phải có dạng YYYY-MM-DD.'
 DOCUMENT_STATUSES = ('active', 'partially_expired', 'expired')
 
 
@@ -1891,6 +1969,20 @@ def _question_for(bot_msg) -> str:
     return user_msg or ''
 
 
+def review_queue():
+    """
+    Hàng đợi "Câu hỏi chưa trả lời được" (FR-11, UC-11): câu trả lời bị Gatekeeper từ chối / Gemini lỗi
+    (is_unanswered) hoặc bị người dùng đánh giá Dislike, để quản trị viên bổ sung kho dữ liệu.
+    """
+    return ChatMessage.objects.filter(role='assistant').filter(models.Q(is_unanswered=True) | models.Q(rating=-1))
+
+
+def _review_reason(m) -> str:
+    if m.is_unanswered:
+        return 'llm_error' if (m.timing or {}).get('llm_error') else 'low_confidence'
+    return 'disliked'
+
+
 @csrf_exempt
 def admin_unanswered_questions_api(request, message_id: Optional[int] = None):
     """
@@ -1898,14 +1990,14 @@ def admin_unanswered_questions_api(request, message_id: Optional[int] = None):
     - GET  /api/admin/unanswered-questions/?page=1&limit=20&is_resolved=false
       -> {"total", "page", "limit", "items": [{"id", "query", "confidence_score", ...}]}
     - PATCH /api/admin/unanswered-questions/<id>/  Body: {"is_resolved": true}
-    "Câu hỏi chưa trả lời được" là câu trả lời có is_unanswered = True: bị Gatekeeper từ chối
-    (confidence_score < 0.20) hoặc Gemini không phản hồi được.
+    "Câu hỏi chưa trả lời được" (FR-11): câu trả lời bị Gatekeeper từ chối (confidence_score < 0.20),
+    Gemini không phản hồi được, hoặc bị người dùng đánh giá Dislike (reason = "disliked", kèm ý kiến).
     """
     is_admin, status_code, err_msg, _ = authenticate_admin_request(request)
     if not is_admin:
         return JsonResponse({'success': False, 'error': err_msg}, status=status_code)
 
-    base = ChatMessage.objects.filter(role='assistant', is_unanswered=True)
+    base = review_queue()
 
     if message_id is not None:
         if request.method != 'PATCH':
@@ -1945,13 +2037,121 @@ def admin_unanswered_questions_api(request, message_id: Optional[int] = None):
         'query': _question_for(m),
         'rewritten_query': m.rewritten_query or '',
         'confidence_score': m.confidence_score,
-        'reason': 'llm_error' if (m.timing or {}).get('llm_error') else 'low_confidence',
+        'reason': _review_reason(m),
+        'is_disliked': m.rating == -1,
+        'feedback_comment': m.feedback_comment or '' if m.rating == -1 else '',
         'is_resolved': m.is_resolved,
         'session_id': str(m.session.session_id),
         'created_at': timezone.localtime(m.created_at).strftime('%d/%m/%Y %H:%M'),
     } for m in page_items]
 
     return JsonResponse({'success': True, 'total': total, 'page': page, 'limit': limit, 'items': items}, status=200)
+
+
+# ---------- Thống kê theo kỳ cho màn Thống kê quản trị (Figma 58:1521) ----------
+# Câu hỏi không lưu lĩnh vực: suy ra từ căn cứ xếp hạng 1 của câu trả lời
+# (thủ tục: theo lĩnh vực của thủ tục; văn bản: theo từ khóa trong tên văn bản).
+_DOMAIN_KEYWORDS = [
+    ('Đất đai', ('đất', 'nhà ở', 'bất động sản', 'quy hoạch', 'tái định cư')),
+    ('Lao động', ('lao động', 'bảo hiểm', 'việc làm', 'bhxh', 'tiền lương')),
+    ('Hộ tịch', ('hộ tịch', 'hôn nhân', 'cư trú', 'nuôi con', 'căn cước', 'quốc tịch', 'chứng thực', 'bộ tư pháp')),
+]
+ANALYTICS_PERIODS = (7, 30, 90)
+
+
+def _domain_of_source(src: dict) -> str:
+    if src.get('source_type') == 'procedure':
+        cat = src.get('category') or ''
+        return 'Lao động' if cat in ('Lao động', 'Bảo hiểm') else (cat if cat in ('Đất đai', 'Hộ tịch') else 'Khác')
+    title = (src.get('source_title') or '').lower()
+    for name, keys in _DOMAIN_KEYWORDS:
+        if any(k in title for k in keys):
+            return name
+    return 'Khác'
+
+
+def _median(values):
+    vals = sorted(values)
+    if not vals:
+        return None
+    mid = len(vals) // 2
+    return round(vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2, 1)
+
+
+def build_admin_analytics(days: int) -> dict:
+    tz_now = timezone.localtime()
+    end_date = tz_now.date()
+    start_date = end_date - timedelta(days=days - 1)
+    start_dt = timezone.make_aware(datetime.combine(start_date, datetime.min.time()), timezone.get_current_timezone())
+
+    user_msgs = ChatMessage.objects.filter(models.Q(role='user') | models.Q(sender='user'), created_at__gte=start_dt)
+    bot_msgs = ChatMessage.objects.filter(models.Q(role='assistant') | models.Q(sender='bot'), created_at__gte=start_dt)
+
+    # Số câu hỏi theo ngày (giờ Việt Nam), đủ mọi ngày trong kỳ kể cả ngày không có câu nào
+    per_day = {start_date + timedelta(days=i): 0 for i in range(days)}
+    questions = Counter()
+    for created, content, intent in user_msgs.values_list('created_at', 'content', 'intent'):
+        d = timezone.localtime(created).date()
+        if d in per_day:
+            per_day[d] += 1
+        # "Câu hỏi hay gặp" chỉ tính câu pháp lý, bỏ câu chào hỏi / cảm ơn
+        key = ' '.join(str(content or '').lower().split()).rstrip('?.! ')
+        if key and intent == 'legal':
+            questions[key] += 1
+    series = [{'date': d.isoformat(), 'count': c} for d, c in sorted(per_day.items())]
+    total_q = sum(per_day.values())
+    active = [x for x in series if x['count'] > 0]
+    peak = max(active, key=lambda x: x['count']) if active else None
+    low = min(active, key=lambda x: x['count']) if active else None
+
+    legal = list(bot_msgs.filter(intent='legal').values('is_unanswered', 'timing', 'confidence_score', 'sources', 'rating'))
+    llm_errors = [m for m in legal if isinstance(m['timing'], dict) and m['timing'].get('llm_error')]
+    refused = [m for m in legal if m['is_unanswered'] and m not in llm_errors]
+    answered = [m for m in legal if not m['is_unanswered'] and m not in llm_errors]
+    totals = [float(m['timing']['total_ms']) for m in answered
+              if isinstance(m['timing'], dict) and isinstance(m['timing'].get('total_ms'), (int, float))]
+    confs = [float(m['confidence_score']) for m in answered if isinstance(m['confidence_score'], (int, float))]
+
+    domains = Counter()
+    for m in answered:
+        srcs = [x for x in (m['sources'] or []) if isinstance(x, dict)]
+        if srcs:
+            domains[_domain_of_source(sorted(srcs, key=lambda x: x.get('rank') or 99)[0])] += 1
+    dom_total = sum(domains.values())
+    order = ['Đất đai', 'Lao động', 'Hộ tịch', 'Khác']
+    domain_rows = [{'name': n, 'count': domains[n], 'pct': round(domains[n] / dom_total * 100, 1) if dom_total else 0.0}
+                   for n in order if domains[n] or n != 'Khác']
+
+    likes = sum(1 for m in legal if m['rating'] == 1)
+    dislikes = sum(1 for m in legal if m['rating'] == -1)
+    judged = len(answered) + len(refused)
+    return {
+        'period': {'days': days, 'from': start_date.strftime('%d/%m/%Y'), 'to': end_date.strftime('%d/%m/%Y')},
+        'questions': {
+            'total': total_q,
+            'avg_per_day': round(total_q / days, 1),
+            'per_day': series,
+            'peak': peak,
+            'low': low,
+            'top': [{'text': t, 'count': c} for t, c in questions.most_common(3)],
+        },
+        'answers': {
+            'legal_total': len(legal),
+            'grounded': len(answered),
+            'refused': len(refused),
+            'llm_errors': len(llm_errors),
+            # Tỷ lệ có căn cứ: trong các câu pháp lý hệ thống xét được (bỏ lượt Gemini lỗi)
+            'grounded_rate': round(len(answered) / judged * 100, 1) if judged else None,
+            'refused_rate': round(len(refused) / judged * 100, 1) if judged else None,
+        },
+        'latency': {'median_total_ms': _median(totals), 'sample_size': len(totals)},
+        'confidence': {'mean': round(sum(confs) / len(confs), 3) if confs else None,
+                       'threshold': getattr(settings, 'RAG_CONFIDENCE_THRESHOLD', 0.20)},
+        'domains': domain_rows,
+        'domains_basis': dom_total,
+        'ratings': {'likes': likes, 'dislikes': dislikes,
+                    'approval_rate': round(likes / (likes + dislikes) * 100, 1) if (likes + dislikes) else None},
+    }
 
 
 @csrf_exempt
@@ -1983,8 +2183,16 @@ def admin_system_stats_api(request):
     dislikes = rated.filter(rating=-1).count()
     unanswered = ChatMessage.objects.filter(role='assistant', is_unanswered=True)
 
+    try:
+        days = int(request.GET.get('days', 30))
+    except (TypeError, ValueError):
+        days = 30
+    if days not in ANALYTICS_PERIODS:
+        days = 30
+
     return JsonResponse({
         'success': True,
+        'analytics': build_admin_analytics(days),
         'total_docs': LegalDocument.objects.count(),
         'total_procedures': Procedure.objects.count(),
         'total_chunks': DocumentChunk.objects.count(),
@@ -1993,7 +2201,8 @@ def admin_system_stats_api(request):
             'latency_sample_size': len(latencies),
             'overdue_review_documents': LegalDocument.objects.filter(last_checked_at__lt=cutoff_date).count(),
             'unanswered_questions': unanswered.count(),
-            'unanswered_unresolved': unanswered.filter(is_resolved=False).count(),
+            # Số câu đang chờ ở hàng đợi API 20 (cả câu bị Dislike): khớp huy hiệu sidebar và trang Câu hỏi
+            'unanswered_unresolved': review_queue().filter(is_resolved=False).count(),
             'feedback_summary': {
                 'likes': likes,
                 'dislikes': dislikes,
@@ -2019,7 +2228,7 @@ def admin_documents_list_api(request):
     q = request.GET.get('q', '').strip()
     status_filter = request.GET.get('status', '').strip()
 
-    queryset = LegalDocument.objects.annotate(chunk_count=models.Count('chunks')).order_by('-created_at')
+    queryset = LegalDocument.objects.select_related('replaced_by').annotate(chunk_count=models.Count('chunks')).order_by('-created_at')
     if q:
         queryset = queryset.filter(models.Q(title__icontains=q) | models.Q(document_number__icontains=q))
     if status_filter:
@@ -2048,6 +2257,17 @@ def admin_documents_list_api(request):
         'last_checked_at': d.last_checked_at.strftime('%d/%m/%Y') if d.last_checked_at else None,
         'needs_review': bool(d.last_checked_at and d.last_checked_at < cutoff_date),
         'chunk_count': d.chunk_count,
+        # Màn Quản lý văn bản (Figma 58:948): lĩnh vực suy từ tên văn bản như ở màn Thống kê
+        'domain': _domain_of_source({'source_type': 'law', 'source_title': d.title}),
+        'issued_date': d.issued_date.strftime('%d/%m/%Y') if d.issued_date else None,
+        'issued_date_iso': d.issued_date.isoformat() if d.issued_date else None,
+        'effective_date_iso': d.effective_date.isoformat() if d.effective_date else None,
+        'source_url': d.source_url,
+        'updated_at': timezone.localtime(d.updated_at).strftime('%H:%M %d/%m/%Y'),
+        # Màn Cập nhật hiệu lực (Figma 58:3052): ngày rà soát để tính số ngày, văn bản thay thế
+        'last_checked_iso': timezone.localtime(d.last_checked_at).date().isoformat() if d.last_checked_at else None,
+        'replaced_by_id': d.replaced_by_id,
+        'replaced_by_number': d.replaced_by.document_number if d.replaced_by else None,
     } for d in items]
 
     return JsonResponse({
@@ -2118,6 +2338,16 @@ def admin_document_detail_api(request, document_id):
         if data['status'] not in DOCUMENT_STATUSES:
             return bad(f'"status" phải là một trong: {", ".join(DOCUMENT_STATUSES)}.')
         doc.status = data['status']
+    for key in ('issued_date', 'effective_date'):
+        if key in data:
+            day, err = parse_optional_date(data[key], key)
+            if err:
+                return bad(err)
+            setattr(doc, key, day)
+    if 'source_url' in data:
+        if not isinstance(data['source_url'], str):
+            return bad('"source_url" phải là chuỗi văn bản.')
+        doc.source_url = data['source_url'].strip()
     content_changed = 'content' in data and data['content'].strip() != (doc.content or '').strip()
     if 'content' in data:
         if not data['content'].strip():

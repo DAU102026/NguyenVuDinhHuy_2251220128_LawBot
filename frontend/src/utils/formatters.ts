@@ -103,3 +103,21 @@ export function formatValidityStatus(status?: string): {
   };
 }
 
+
+/**
+ * Đọc thời điểm từ API ("HH:MM dd/mm/YYYY", giờ Việt Nam) hoặc chuỗi ISO.
+ * Không dùng Date.parse trực tiếp cho định dạng của API: trình duyệt hiểu "11/12/2026" là tháng/ngày.
+ */
+export function parseServerDate(value?: string | null): Date | null {
+  if (!value) return null;
+  const m = value.match(/^(\d{1,2}):(\d{2})\s+(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) {
+    const [, hh, mm, dd, mo, yyyy] = m.map(Number);
+    return new Date(yyyy, mo - 1, dd, hh, mm);
+  }
+  if (/^\d{4}-\d{2}-\d{2}T/.test(value)) {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}

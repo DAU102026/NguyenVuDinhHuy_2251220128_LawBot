@@ -180,6 +180,14 @@ class QueryRewriterClassificationTests(TestCase):
         self.assertEqual(res['intent'], 'chitchat')
 
     @patch('core.llm.ask_gemini')
+    def test_rewriter_legal_keyword_overrides_chitchat(self, mock_ask):
+        # Gemini từng xếp câu hỏi ngoài lĩnh vực là chitchat -> trả câu chào thay vì thông báo từ chối
+        mock_ask.return_value = '{"intent": "chitchat", "query": ""}'
+        res = rewrite_and_classify_query("mức phạt nồng độ cồn", chat_history=[{'sender': 'user', 'content': 'kết hôn có mất lệ phí không'}])
+        self.assertEqual(res['intent'], 'legal')
+        self.assertEqual(res['query'], 'mức phạt nồng độ cồn')
+
+    @patch('core.llm.ask_gemini')
     def test_rewriter_broken_json_fallback(self, mock_ask):
         # Khi Gemini trả về chuỗi text không phải JSON hợp lệ
         mock_ask.return_value = 'Xin lỗi tôi không thể trả lời bằng JSON: lỗi hệ thống'
@@ -661,3 +669,495 @@ class OfficialImportFixesTests(TestCase):
         self.assertEqual(doc.source_url, 'https://vbpl.vn/van-ban/trung-uong/178757')
         contents = list(DocumentChunk.objects.filter(legal_document=doc).values_list('content', flat=True))
         self.assertTrue(contents and all('bưu chính' not in c for c in contents))
+
+
+
+# =====================================================================
+# Đồng bộ TTHC với Cổng Dịch vụ công (cấu trúc API 2026, thủ tục riêng của địa phương)
+# =====================================================================
+from core.models import Procedure
+
+DVC_RAW = {
+    'code': '2.000806', 'codeNotation': '2.000806', 'name': 'HƯỞNG BẢO HIỂM XÃ HỘI MỘT LẦN.',
+    'type': 'STANDARD', 'isProvince': True, 'isWard': False, 'isMinistry': False,
+    'departmentPromulgateName': 'Bộ Nội vụ',
+    'unitGroupsExecuting': [{'name': 'Bảo hiểm xã hội tỉnh'}],
+    'executionSteps': [{'name': '', 'description': 'Bước 1:\nNộp hồ sơ.\nBước 2:\nCơ quan giải quyết.'}],
+    'executionCases': [{'name': '* Giấy tờ phải nộp:', 'profileComponents': [
+        {'name': 'Sổ bảo hiểm xã hội', 'originalQty': 1, 'copyQty': 0}]}],
+    'cases': [{'name': 'x', 'processingDay': {'qty': 7, 'type': 'WORKING_DAY'}}],
+    'executionMethods': [
+        {'submissionMethod': 'DIRECT', 'processingTime': 5, 'processingTimeUnit': 'OTHER', 'fees': [{'value': 0, 'description': ''}]},
+        {'submissionMethod': 'ONLINE', 'processingTime': 5, 'processingTimeUnit': 'OTHER', 'fees': [{'value': 0, 'description': ''}]}],
+    'legalBasisesDetails': [{'code': 'Luật số 41/2024/QH15', 'name': 'Luật Bảo hiểm xã hội'}],
+    'resultsDetails': [{'name': 'Quyết định hưởng BHXH một lần'}],
+    'subjectTypesDetails': [{'name': 'Công dân Việt Nam'}],
+    'requirementsAndConditions': '<p>Đủ tuổi nghỉ hưu</p>',
+}
+
+
+def _parse_dvc(raw, fid='abc'):
+    import os, sys
+    from django.conf import settings
+    sys.path.insert(0, os.path.join(settings.BASE_DIR, 'data'))
+    from crawler_dvc import DichVuCongCrawler
+    crawler = DichVuCongCrawler.__new__(DichVuCongCrawler)   # không mở kết nối mạng
+    return crawler._parse_detail(raw, fid)
+
+
+class DvcProcedureSyncTests(TestCase):
+    def test_parser_reads_new_api_structure(self):
+        d = _parse_dvc(DVC_RAW)
+        self.assertEqual(d['time_limit'], '7 ngày làm việc')            # cases[].processingDay, không phải "Theo quy định"
+        self.assertEqual(d['agency'], 'Bảo hiểm xã hội tỉnh')            # nơi thực hiện, không phải cơ quan công bố
+        self.assertEqual(d['promulgated_by'], 'Bộ Nội vụ')
+        self.assertEqual(d['fee'], 'Không thu phí, lệ phí')
+        self.assertEqual(d['required_docs'], [{'name': 'Sổ bảo hiểm xã hội', 'type': '1 bản chính'}])
+        self.assertIn('* Giấy tờ phải nộp:', d['required_documents'])
+        self.assertEqual(d['requirements'], 'Đủ tuổi nghỉ hưu')          # bỏ thẻ HTML
+        self.assertEqual(d['level'], 'Cấp Tỉnh')
+        self.assertFalse(d['is_local'])
+
+    def test_unknown_time_unit_is_left_empty(self):
+        raw = dict(DVC_RAW, cases=[])
+        self.assertEqual(_parse_dvc(raw)['time_limit'], '')               # đơn vị "OTHER" không đoán
+
+    def test_build_fields_cleans_name_steps_and_numbers(self):
+        from core.management.commands.sync_dvc_procedures import build_fields, doc_numbers
+        fields, steps = build_fields(_parse_dvc(DVC_RAW))
+        self.assertEqual(fields['name'], 'Hưởng bảo hiểm xã hội một lần')
+        self.assertEqual([s['description'] for s in steps], ['Nộp hồ sơ.', 'Cơ quan giải quyết.'])
+        self.assertNotIn('Bước 1: Bước 1', fields['steps'])
+        self.assertIn('Kết quả thực hiện: Quyết định hưởng BHXH một lần', fields['description'])
+        self.assertEqual(doc_numbers(['Luật số 41/2024/QH15', 'Nghị định số 151/2025/ND-CP', '57/2026/ QĐ-UBND']),
+                         ['41/2024/QH15', '151/2025/NĐ-CP', '57/2026/QĐ-UBND'])
+
+    def test_local_procedure_scope_reaches_chunks_and_llm_context(self):
+        from core.chunking import chunk_procedure
+        from core.management.commands.sync_dvc_procedures import build_fields
+        from core.retriever import format_context_for_llm
+        raw = dict(DVC_RAW, type='SPECIFIC', departmentPromulgateName='UBND tỉnh Nghệ An', name='Cấp đổi Giấy chứng nhận')
+        fields, _ = build_fields(_parse_dvc(raw))
+        proc = Procedure.objects.create(category='Đất đai', **{k: v for k, v in fields.items()})
+        self.assertTrue(proc.is_local)
+        chunks = chunk_procedure(proc)
+        self.assertTrue(all('Phạm vi: thủ tục do UBND tỉnh Nghệ An công bố' in c['content'] for c in chunks))
+        c = DocumentChunk.objects.create(procedure=proc, chunk_type='procedure', content=chunks[0]['content'],
+                                         reference=chunks[0]['reference'])
+        self.assertIn('[PHẠM VI ĐỊA PHƯƠNG: do UBND tỉnh Nghệ An công bố]', format_context_for_llm([c]))
+
+    def test_level_follows_commune_agency_when_portal_says_province(self):
+        # 1.116609: Cổng ghi "Cấp Tỉnh" (cấp ban hành) nhưng thẩm quyền và nơi nộp đều ở cấp xã
+        from core.management.commands.sync_dvc_procedures import build_fields, resolve_level
+        d = {'name': 'Đăng ký đất đai lần đầu', 'procedure_code': '1.116609', 'level': 'Cấp Tỉnh',
+             'agency': 'Ủy ban nhân dân cấp xã', 'is_local': True, 'promulgated_by': 'UBND tỉnh Quảng Ngãi',
+             'receiving_address': '- Nộp trực tiếp tại Trung tâm Phục vụ hành chính công cấp xã.'}
+        fields, _ = build_fields(d)
+        self.assertEqual(fields['level'], 'Cấp Xã')
+        self.assertIn('Cổng DVC ghi "Cấp tỉnh"', fields['description'])
+        # Thủ tục cấp tỉnh thật (nộp tại Sở / Văn phòng đăng ký đất đai) giữ nguyên
+        self.assertEqual(resolve_level(dict(d, agency='Sở Tư pháp', receiving_address='Nộp tại Sở Tư pháp'))[0], 'Cấp Tỉnh')
+        self.assertEqual(resolve_level(dict(d, receiving_address='Văn phòng đăng ký đất đai cấp xã'))[0], 'Cấp Tỉnh')
+        self.assertEqual(resolve_level(dict(d, level='Cấp Tỉnh, Cấp Xã'))[0], 'Cấp Tỉnh, Cấp Xã')
+
+    def test_long_procedure_section_is_split(self):
+        from core.chunking import chunk_procedure, PROCEDURE_SECTION_MAX
+        proc = Procedure.objects.create(name='Thủ tục thử', procedure_code='9.999999', category='Đất đai',
+                                        fee='\n'.join(f'Dòng phí số {i}: ' + 'x' * 200 for i in range(60)))
+        fee_chunks = [c for c in chunk_procedure(proc) if c['reference'].startswith('Lệ phí')]
+        self.assertGreater(len(fee_chunks), 1)
+        self.assertTrue(all(len(c['content']) <= PROCEDURE_SECTION_MAX + 200 for c in fee_chunks))
+        self.assertEqual(len({c['reference'] for c in fee_chunks}), len(fee_chunks))   # reference không trùng
+        self.assertIn('Dòng phí số 59', fee_chunks[-1]['content'])
+
+    def test_apply_replaces_fake_code_and_links_documents(self):
+        import json, os, tempfile
+        from django.core.management import call_command
+        law = LegalDocument.objects.create(title='Luật BHXH', document_number='41/2024/QH15', document_type='Luật')
+        proc = Procedure.objects.create(name='Thủ tục giải quyết bảo hiểm xã hội một lần', procedure_code='TTHC-LD-002',
+                                        category='Bảo hiểm', processing_time='Theo quy định')
+        rec = [{'match_key': 'TTHC-LD-002', 'match': 'manual', 'detail': _parse_dvc(dict(DVC_RAW, code='1.014173', codeNotation='1.014173'))}]
+        fd, path = tempfile.mkstemp(suffix='.json')
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(rec, f, ensure_ascii=False)
+        try:
+            for _ in range(2):                                          # chạy lại không tạo bản trùng
+                call_command('sync_dvc_procedures', file=path, no_embed=True, stdout=open(os.devnull, 'w', encoding='utf-8'))
+        finally:
+            os.remove(path)
+        proc.refresh_from_db()
+        self.assertEqual(proc.procedure_code, '1.014173')
+        self.assertEqual(proc.processing_time, '7 ngày làm việc')
+        self.assertEqual(proc.submission_place, 'Bảo hiểm xã hội tỉnh')
+        self.assertEqual(proc.step_items.count(), 2)
+        self.assertEqual(list(proc.procedure_documents.values_list('document_id', flat=True)), [law.id])
+        self.assertEqual(Procedure.objects.count(), 1)
+
+    def test_removed_procedure_is_deleted_and_not_reseeded(self):
+        import json, os, tempfile
+        from django.core.management import call_command
+        from core.management.commands.sync_dvc_procedures import REMOVED
+        Procedure.objects.create(name='Hòa giải tranh chấp lao động', procedure_code='TTHC-LD-006', category='Lao động')
+        fd, path = tempfile.mkstemp(suffix='.json')
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump([], f)
+        try:
+            call_command('sync_dvc_procedures', file=path, no_embed=True, stdout=open(os.devnull, 'w', encoding='utf-8'))
+        finally:
+            os.remove(path)
+        self.assertIn('TTHC-LD-006', REMOVED)
+        self.assertFalse(Procedure.objects.filter(procedure_code='TTHC-LD-006').exists())
+
+
+
+# =====================================================================
+# Nhãn hiệu lực sinh từ toàn văn văn bản sửa đổi (Luật 43/2024, NĐ 07/2025, NĐ 226/2025)
+# =====================================================================
+AMEND_TEXT = (
+    'NGHỊ ĐỊNH\n'
+    'Điều 1. Sửa đổi, bổ sung một số điều của Nghị định số\n123/2015/NĐ-CP\nngày 15 tháng 11 năm 2015\n'
+    '1. Sửa đổi, bổ sung khoản 1, khoản 2 Điều 2 như sau:\n'
+    '“1. Người yêu cầu đăng ký hộ tịch xuất trình Căn cước điện tử.\n'
+    '2. Giấy tờ nộp là bản chính.”.\n'
+    '2. Sửa đổi, bổ sung Điều 3 như sau:\n'
+    'a) Sửa đổi, bổ sung khoản 1 Điều 3 như sau:\n“1. Nộp hồ sơ trực tuyến.”.\n'
+    '3. Bổ sung Mục 5 Chương 3 như sau:\n“Mục 5\nĐiều 28a. Thẩm quyền đăng ký giám sát việc giám hộ\nNội dung mới.”.\n'
+    '4. Bãi bỏ khoản 1 Điều 10 Nghị định số 123/2015/NĐ-CP ngày 15 tháng 11 năm 2015.\n'
+    'Điều 2. Sửa đổi, bổ sung khoản 1 Điều 197 của Luật Nhà ở số\n27/2023/QH15\n'
+    'Sửa đổi, bổ sung khoản 1 Điều 197 như sau:\n"1. Luật này có hiệu lực từ ngày 01 tháng 8 năm 2024.".\n'
+    'Điều 3. Thay thế, bãi bỏ một số cụm từ\n'
+    '1. Thay thế, bãi bỏ các cụm từ tại Nghị định số\n101/2024/NĐ-CP\n'
+    'a) Thay thế các cụm từ như sau:\n'
+    '- Cụm từ “cấp huyện” bằng cụm từ “cấp xã” tại khoản 4 Điều 13, khoản 3 Điều 38;\n'
+    'b) Bãi bỏ cụm từ “và công chức địa chính” tại khoản 1 Điều 2.\n'
+    'Điều 4. Hiệu lực thi hành\n1. Nghị định này có hiệu lực từ ngày 09 tháng 01 năm 2025.\n'
+    '2. Bãi bỏ Nghị định số 96/2019/NĐ-CP.\n'
+)
+
+
+class AmendmentParsingTests(TestCase):
+    def setUp(self):
+        import datetime
+        self.amend = LegalDocument.objects.create(
+            document_number='07/2025/NĐ-CP', title='NĐ sửa đổi', document_type='Nghị định', content=AMEND_TEXT,
+            effective_date=datetime.date(2025, 1, 9))
+
+    def _rules(self):
+        from core.amendments import parse_amendments
+        return {(r['doc_number'], r['article'], tuple(sorted(r['khoan'])), r['status']): r for r in parse_amendments(self.amend)}
+
+    def test_parser_targets_and_statuses(self):
+        rules = self._rules()
+        self.assertIn(('123/2015/NĐ-CP', '2', ('1', '2'), 'amended'), rules)
+        self.assertIn(('123/2015/NĐ-CP', '3', ('1',), 'amended'), rules)                 # mục con a) thuộc Điều 3
+        self.assertIn(('123/2015/NĐ-CP', '10', ('1',), 'repealed'), rules)
+        self.assertIn(('27/2023/QH15', '197', ('1',), 'amended'), rules)                  # Điều chỉ sửa một chỗ
+        self.assertIn(('101/2024/NĐ-CP', '13', ('4',), 'amended'), rules)                 # dòng thay cụm từ
+        self.assertIn(('101/2024/NĐ-CP', '38', ('3',), 'amended'), rules)
+        self.assertIn(('101/2024/NĐ-CP', '2', ('1',), 'amended'), rules)                  # bỏ cụm từ: không bãi bỏ khoản
+        self.assertFalse([k for k in rules if k[1] in ('28', '28a')])                     # Mục/Điều mới: không gắn chunk cũ
+        self.assertFalse([k for k in rules if k[0] == '27/2023/QH15' and k[1] == '2'])   # không lấy "Điều 2" của VB sửa đổi
+        self.assertFalse([k for k in rules if k[0] == '96/2019/NĐ-CP'])                  # bỏ qua Điều hiệu lực thi hành
+        r = rules[('123/2015/NĐ-CP', '2', ('1', '2'), 'amended')]
+        self.assertIn('Căn cước điện tử', r['note'])
+        self.assertEqual(r['amended_by'], 'khoản 1 Điều 1 Nghị định 07/2025/NĐ-CP (hiệu lực 09/01/2025)')
+
+    def test_quoted_headings_are_not_cut_as_articles(self):
+        from core.amendments import mark_quoted_headings
+        from core.chunking import chunk_legal_document
+        refs = {c['reference'].split(',')[0] for c in chunk_legal_document(mark_quoted_headings(AMEND_TEXT), 1)}
+        self.assertNotIn('Điều 28a', refs)
+        self.assertTrue({'Điều 1', 'Điều 2', 'Điều 3', 'Điều 4'} <= refs)
+
+    def test_apply_merges_generated_labels_and_resets_stale_ones(self):
+        from core.validity_seed import apply_validity_tags
+        ht = LegalDocument.objects.create(document_number='123/2015/NĐ-CP', title='NĐ hộ tịch', document_type='Nghị định')
+        mk = lambda ref, meta=None: DocumentChunk.objects.create(legal_document=ht, reference=ref, content='x', metadata=meta or {})
+        k1, k3 = mk('Điều 2, Khoản 1'), mk('Điều 2, Khoản 3')
+        art10 = mk('Điều 10')                                        # Điều chưa tách khoản: chỉ khoản 1 bị bãi bỏ
+        stale = mk('Điều 50', {'validity_status': 'amended', 'amended_by': 'nhãn soạn tay cũ'})
+        apply_validity_tags(verbose=False)
+        for c in (k1, k3, art10, stale):
+            c.refresh_from_db()
+        self.assertEqual(k1.metadata['validity_status'], 'amended')
+        self.assertIn('07/2025/NĐ-CP', k1.metadata['amended_by'])
+        self.assertIn('Căn cước điện tử', k1.metadata['note'])
+        self.assertNotIn('07/2025', k3.metadata.get('amended_by', ''))   # khoản 3 không bị NĐ 07/2025 sửa
+        self.assertEqual(art10.metadata['validity_status'], 'amended')   # không loại cả Điều khỏi tìm kiếm
+        self.assertIn('Bãi bỏ khoản 1 Điều 10', art10.metadata['note'])
+        self.assertNotIn('validity_status', stale.metadata)              # nhãn cũ không còn trong quy tắc bị gỡ
+
+    def test_repeal_with_annex_mention_is_still_a_repeal(self):
+        from core.amendments import parse_amendments
+        self.amend.content = ('Điều 1. Sửa đổi, bổ sung một số điều của Nghị định số 151/2025/NĐ-CP\n'
+                              '1. Thay thế, bổ sung, bãi bỏ các điểm, khoản tại Nghị định số 151/2025/NĐ-CP như sau:\n'
+                              'a) Bãi bỏ khoản 3 Điều 5, điểm o khoản 4 Điều 9; Mẫu số 11 Phụ lục II.\n')
+        st = {(r['article'], r['status']) for r in parse_amendments(self.amend)}
+        self.assertIn(('5', 'repealed'), st)
+        self.assertIn(('9', 'amended'), st)          # bãi bỏ một điểm: khoản 4 vẫn còn
+
+    def test_curated_182_rule_only_hits_clause_4(self):
+        import re
+        from core.validity_seed import CURATED_VALIDITY_RULES
+        rule = next(r for r in CURATED_VALIDITY_RULES if '146/2025' in (r['amended_by'] or ''))
+        rx = re.compile(rule['article_pattern'])
+        self.assertTrue(rx.search('Điều 182, Khoản 4') and rx.search('Điều 182'))
+        self.assertFalse(rx.search('Điều 182, Khoản 1'))
+
+
+ND151_EFFECT = (
+    'Điều 20. Trách nhiệm thi hành\nCác Bộ trưởng chịu trách nhiệm thi hành Nghị định này.\n'
+    'Điều 21. Hiệu lực thi hành\n'
+    '1. Nghị định này có hiệu lực thi hành từ ngày 01 tháng 7 năm 2025.\n'
+    '4. Các quy định sau đây hết hiệu lực kể từ ngày Nghị định này có hiệu lực thi hành\n'
+    'a) Khoản 1 và khoản 2 Điều 22 Nghị định số 71/2024/NĐ-CP;\n'
+    'b) Khoản 5 và khoản 11 Điều 9; khoản 1 Điều 19; các Điều 21, 22, 28, 40, 60; các Mẫu số 01/ĐK, 14/ĐK '
+    'Nghị định số 101/2024/NĐ-CP;\n'
+    'c) Điểm c khoản 2 và điểm a khoản 3 Điều 94; các Điều 20, 21 Nghị định số 102/2024/NĐ-CP;\n'
+)
+
+
+class RepealClauseTests(TestCase):
+    """Cách 1 (20/11/2026): điều khoản hết hiệu lực theo điều "Hiệu lực thi hành" của văn bản khác."""
+
+    def setUp(self):
+        import datetime
+        self.nd151 = LegalDocument.objects.create(
+            document_number='151/2025/NĐ-CP', title='NĐ 151', document_type='Nghị định', content=ND151_EFFECT,
+            effective_date=datetime.date(2025, 7, 1))
+        self.nd101 = LegalDocument.objects.create(document_number='101/2024/NĐ-CP', title='NĐ 101',
+                                                  document_type='Nghị định', effective_date=datetime.date(2024, 8, 1))
+        self.nd102 = LegalDocument.objects.create(document_number='102/2024/NĐ-CP', title='NĐ 102', document_type='Nghị định')
+
+    def test_parse_list_of_repealed_articles_and_clauses(self):
+        from core.amendments import parse_repeals
+        rules = {(r['doc_number'], r['article'], tuple(sorted(r['khoan'])), r['status']): r
+                 for r in parse_repeals(self.nd151)}
+        self.assertIn(('101/2024/NĐ-CP', '40', (), 'repealed'), rules)
+        self.assertIn(('101/2024/NĐ-CP', '60', (), 'repealed'), rules)
+        self.assertIn(('101/2024/NĐ-CP', '9', ('11', '5'), 'repealed'), rules)
+        self.assertIn(('102/2024/NĐ-CP', '94', ('2', '3'), 'amended'), rules)     # bãi bỏ điểm: khoản vẫn còn
+        self.assertIn(('71/2024/NĐ-CP', '22', ('1', '2'), 'repealed'), rules)
+        self.assertIn('điểm b khoản 4 Điều 21 Nghị định 151/2025/NĐ-CP (hiệu lực 01/07/2025)',
+                      rules[('101/2024/NĐ-CP', '40', (), 'repealed')]['amended_by'])
+        self.assertFalse(any('Mẫu' in r['description'] for r in rules.values()))
+        self.assertFalse(any(r['doc_number'] == '151/2025/NĐ-CP' for r in rules.values()))
+
+    def test_single_repeal_line(self):
+        from core.amendments import parse_repeals
+        doc = LegalDocument.objects.create(
+            document_number='87/2020/NĐ-CP', title='NĐ 87', document_type='Nghị định',
+            content='Điều 25. Điều khoản thi hành\n1. Nghị định này có hiệu lực từ ngày 15/9/2020.\n'
+                    '2. Bãi bỏ quy định tại khoản 1, khoản 2 Điều 12 Nghị định số 123/2015/NĐ-CP ngày 15 tháng 11 năm 2015 của Chính phủ.\n')
+        (r,) = parse_repeals(doc)
+        self.assertEqual((r['doc_number'], r['article'], r['khoan'], r['status']),
+                         ('123/2015/NĐ-CP', '12', {'1', '2'}, 'repealed'))
+
+    def test_apply_excludes_repealed_and_keeps_district_note_off(self):
+        from core.validity_seed import apply_validity_tags
+        from core.district_authority import apply_district_labels
+        mk = lambda doc, ref, content='x': DocumentChunk.objects.create(legal_document=doc, reference=ref, content=content,
+                                                                       embedding=[0.1] * 1024)
+        d40 = mk(self.nd101, 'Điều 40, Khoản 2', 'Ủy ban nhân dân cấp xã chuyển hồ sơ đến cơ quan quản lý đất đai cấp huyện.')
+        k5, k4 = mk(self.nd101, 'Điều 9, Khoản 5'), mk(self.nd101, 'Điều 9, Khoản 4')
+        a94 = mk(self.nd102, 'Điều 94, Khoản 2')
+        apply_validity_tags(verbose=False)
+        apply_district_labels(verbose=False)
+        for c in (d40, k5, k4, a94):
+            c.refresh_from_db()
+        self.assertEqual(d40.metadata['validity_status'], 'repealed')
+        self.assertNotIn('district_note', d40.metadata)
+        self.assertEqual(k5.metadata['validity_status'], 'repealed')
+        self.assertNotIn('validity_status', k4.metadata or {})
+        self.assertEqual(a94.metadata['validity_status'], 'amended')
+        self.assertIn('Điểm c khoản 2', a94.metadata['note'])
+        from core.retriever import retrieve_with_scores
+        with patch('core.retriever.get_embedding', return_value=[0.1] * 1024):
+            ids = {c.id for c, _ in retrieve_with_scores('hiến đất', top_k=20)}
+        self.assertNotIn(d40.id, ids)
+        self.assertIn(k4.id, ids)
+
+    def test_context_shows_effective_date(self):
+        from core.retriever import format_context_for_llm
+        c = DocumentChunk.objects.create(legal_document=self.nd151, reference='Điều 5', content='x')
+        self.assertIn('có hiệu lực từ 01/07/2025', format_context_for_llm([c]))
+
+
+class EffectPeriodTests(TestCase):
+    """Văn bản có thời hạn thực hiện: ghi thời hạn vào ngữ cảnh, cảnh báo khi sắp hết / đã hết (không gỡ nhãn bãi bỏ)."""
+
+    TEXT = ('Điều 20. Trách nhiệm thi hành\nNghị định này được thực hiện đến trước ngày 01 tháng 01 năm 2000 (câu nhiễu ở điều khác).\n'
+            'Điều 21. Hiệu lực thi hành\n1. Nghị định này có hiệu lực thi hành từ ngày 01 tháng 7 năm 2025.\n'
+            '2. Nghị định này được thực hiện đến trước ngày 01 tháng 3 năm 2027. Trường hợp các văn bản quy phạm pháp luật có '
+            'liên quan đã được sửa đổi, bổ sung thì thực hiện theo văn bản mới.\n')
+
+    def test_reads_period_from_effect_article_only(self):
+        import datetime
+        from core.effect_period import end_of_period
+        self.assertEqual(end_of_period(self.TEXT), (datetime.date(2027, 3, 1), False))
+        self.assertIsNone(end_of_period('Điều 1. Phạm vi\nNghị định này được thực hiện đến trước ngày 01 tháng 3 năm 2027.\n'))
+        self.assertEqual(end_of_period('Điều 9. Hiệu lực thi hành\nQuyết định này có hiệu lực đến hết ngày 31 tháng 12 năm 2026.'),
+                         (datetime.date(2026, 12, 31), True))
+        self.assertEqual(end_of_period('Điều 23. Hiệu lực thi hành\n2. Nghị định này hết hiệu lực kể từ ngày 01 tháng 3 năm 2027 trừ các trường hợp sau:'),
+                         (datetime.date(2027, 3, 1), False))
+
+    def test_warning_window(self):
+        import datetime
+        from core.effect_period import period_notes
+        doc = LegalDocument.objects.create(document_number='151/2025/NĐ-CP', title='NĐ 151', document_type='Nghị định',
+                                           content=self.TEXT)
+        suffix, warn = period_notes(doc, today=datetime.date(2026, 1, 1))
+        self.assertEqual((suffix, warn), (' — thực hiện đến trước ngày 01/03/2027', ''))
+        _, warn = period_notes(doc, today=datetime.date(2026, 11, 20))
+        self.assertIn('còn 101 ngày', warn)                         # 20/11/2026 -> hết 28/02/2027, tính cả hôm nay
+        _, warn = period_notes(doc, today=datetime.date(2027, 3, 1))
+        self.assertIn('đã hết thời hạn', warn)
+
+    def test_context_carries_period_and_warning(self):
+        import datetime
+        from core.retriever import format_context_for_llm
+        doc = LegalDocument.objects.create(document_number='151/2025/NĐ-CP', title='NĐ 151', document_type='Nghị định',
+                                           content=self.TEXT, effective_date=datetime.date(2025, 7, 1))
+        c = DocumentChunk.objects.create(legal_document=doc, reference='Điều 5', content='x')
+        with patch('core.effect_period._today', return_value=datetime.date(2026, 11, 20)):
+            ctx = format_context_for_llm([c])
+        self.assertIn('thực hiện đến trước ngày 01/03/2027', ctx)
+        self.assertIn('[CẢNH BÁO THỜI HẠN', ctx)
+
+
+class QueryNormalizerTests(SimpleTestCase):
+    """Chuẩn hóa viết tắt / văn nói trước truy xuất (core/query_prep.py), không gọi LLM."""
+
+    def test_expands_abbreviations_in_context(self):
+        from core.query_prep import normalize_query
+        r = normalize_query('người lao động nghỉ vc thì cần lm j để chốt sổ bao hiểm xh')
+        self.assertEqual(r['text'], 'người lao động nghỉ việc thì cần làm gì để chốt sổ bảo hiểm xã hội')
+        self.assertEqual(normalize_query('nld bị cty nợ bhxh thì sao')['text'],
+                         'người lao động bị công ty nợ bảo hiểm xã hội thì sao')
+
+    def test_ambiguous_tokens_are_kept(self):
+        from core.query_prep import normalize_query
+        self.assertEqual(normalize_query('đk kết hôn cần giấy tờ gì')['text'], 'đăng ký kết hôn cần giấy tờ gì')
+        self.assertEqual(normalize_query('đk hưởng lương hưu là gì')['text'], 'điều kiện hưởng lương hưu là gì')
+        r = normalize_query('tài sản chung của vc khi ly hôn')
+        self.assertIn('vợ chồng', r['text'])
+        r = normalize_query('vc này giải quyết sao')            # không rõ nghĩa: giữ nguyên, báo nhập nhằng
+        self.assertIn('vc', r['text']); self.assertIn('vc', r['ambiguous'])
+
+    def test_no_legal_terms_are_added(self):
+        """Không thêm thuật ngữ pháp lý: câu nhiễu sau chuẩn hóa phải giống câu chuẩn của chính nó."""
+        from core.query_prep import normalize_query
+        self.assertEqual(normalize_query('lm the nao de huy so do')['text'], 'làm the nao de huy so do')
+        self.assertEqual(normalize_query('chốt sổ bao hiểm xh k')['text'], 'chốt sổ bảo hiểm xã hội không')
+
+    def test_clean_question_is_untouched(self):
+        from core.query_prep import normalize_query, prepare_first_turn_query
+        q = 'Người lao động nghỉ việc thì cần làm gì để chốt sổ bảo hiểm xã hội?'
+        self.assertEqual(normalize_query(q), {'text': q, 'changed': False, 'steps': [], 'unaccented': False, 'ambiguous': []})
+        self.assertIsNone(prepare_first_turn_query(q)['rewritten'])
+
+    def test_unaccented_flags_rewrite(self):
+        from core.query_prep import is_unaccented, prepare_first_turn_query
+        self.assertTrue(is_unaccented('nguoi lao dong nghi viec thi can lam gi'))
+        self.assertFalse(is_unaccented('Thủ tục đăng ký khai sinh'))
+        self.assertTrue(prepare_first_turn_query('dang ky ket hon can giay to gi')['needs_rewrite'])
+
+    def test_benchmark_questions_are_not_triggered(self):
+        """100 câu kiểm thử viết chuẩn: lớp chuẩn hóa không được đổi câu nào (số liệu mục 5.2.3 giữ nguyên)."""
+        import json, os
+        from core.query_prep import normalize_query
+        path = os.path.join(os.path.dirname(__file__), '..', '..', 'benchmark', 'test_suite_100.json')
+        if not os.path.exists(path):
+            path = '/tmp/test_suite_100.json'
+        if not os.path.exists(path):
+            self.skipTest('không có test_suite_100.json')
+        changed = [c['id'] for c in json.load(open(path, encoding='utf-8')) if normalize_query(c['question'])['changed']]
+        self.assertEqual(changed, [])
+
+
+class FirstTurnRewriteTests(SimpleTestCase):
+    """Bước 2: ở lượt đầu, câu vẫn bẩn được Gemini thêm dấu / viết đủ viết tắt (không diễn đạt lại)."""
+
+    def test_unaccented_question_is_restored_once(self):
+        from core.query_prep import prepare_first_turn_query
+        with patch('core.llm.restore_vietnamese_query', return_value='đăng ký kết hôn cần giấy tờ gì') as rs:
+            r = prepare_first_turn_query('dang ky ket hon can giay to gi', use_rewrite=True)
+        rs.assert_called_once()
+        self.assertEqual((r['search_query'], r['rewrite_called']), ('đăng ký kết hôn cần giấy tờ gì', True))
+
+    def test_paraphrase_is_rejected(self):
+        """Câu ngoài phạm vi không được biến thành câu chung chung khớp nhầm kho."""
+        from core.query_prep import prepare_first_turn_query
+        q = 'hanh vi nao bi nghiem cam theo luat chan nuoi nam 2018'
+        with patch('core.llm.restore_vietnamese_query',
+                   return_value='Các hành vi bị nghiêm cấm trong lĩnh vực đất đai và lao động theo quy định pháp luật'):
+            r = prepare_first_turn_query(q, use_rewrite=True)
+        self.assertEqual(r['search_query'], q)
+        self.assertIn('bỏ kết quả Gemini (khác câu gốc)', r['steps'])
+        with patch('core.llm.restore_vietnamese_query',
+                   return_value='Hành vi nào bị nghiêm cấm theo Luật Chăn nuôi năm 2018'):
+            r = prepare_first_turn_query(q, use_rewrite=True)
+        self.assertEqual(r['search_query'], 'Hành vi nào bị nghiêm cấm theo Luật Chăn nuôi năm 2018')
+
+    def test_clean_or_resolved_question_does_not_call_gemini(self):
+        from core.query_prep import prepare_first_turn_query
+        with patch('core.llm.restore_vietnamese_query') as rs:
+            prepare_first_turn_query('Thủ tục đăng ký khai sinh cần giấy tờ gì?', use_rewrite=True)
+            r = prepare_first_turn_query('người lao động nghỉ vc thì cần lm j để chốt sổ bao hiểm xh', use_rewrite=True)
+        rs.assert_not_called()
+        self.assertIn('nghỉ việc', r['search_query'])
+
+    def test_rewriter_error_falls_back_to_normalized_text(self):
+        from core.query_prep import prepare_first_turn_query
+        with patch('core.llm.restore_vietnamese_query', side_effect=RuntimeError('503')):
+            r = prepare_first_turn_query('vc nay giai quyet sao', use_rewrite=True)
+        self.assertEqual((r['search_query'], r['rewrite_called'], r['intent']), ('vc nay giai quyet sao', True, 'legal'))
+
+
+class UnaccentedSmalltalkTests(SimpleTestCase):
+    def test_unaccented_greetings_match(self):
+        for q in ('xin chao', 'cam on ban', 'tam biet nhe', 'chao buoi sang', 'ban la ai'):
+            self.assertIsNotNone(detect_smalltalk(q), q)
+
+    def test_unaccented_legal_questions_still_go_to_rag(self):
+        for q in ('xin chao, dang ky ket hon can giay to gi', 'cam on, cho hoi thu tuc khai sinh',
+                  'chao ban toi muon hoi ve so do', 'ok vay thu tuc tach thua the nao'):
+            self.assertIsNone(detect_smalltalk(q), q)
+
+
+class GeminiTimeoutConfigTests(SimpleTestCase):
+    """Mỗi lời gọi Gemini có timeout và không để SDK tự thử lại (lỗi thì chuyển model dự phòng ngay)."""
+    databases = []
+
+    def test_every_call_sets_timeout_and_disables_sdk_retries(self):
+        from unittest.mock import MagicMock
+        from core import llm
+        client = MagicMock()
+        client.models.generate_content.side_effect = [RuntimeError('503 UNAVAILABLE'), MagicMock(text='ok')]
+        client.models.generate_content_stream.return_value = iter([MagicMock(text='a')])
+        with patch.object(llm, 'get_gemini_client', return_value=client), \
+             patch.object(llm, 'DEFAULT_MODEL', 'm1'), patch.object(llm, 'FALLBACK_MODELS', ['m2']):
+            self.assertEqual(llm.ask_gemini('q'), 'ok')
+            self.assertEqual(list(llm.ask_gemini_stream('q')), ['a'])
+        configs = [c.kwargs['config'] for c in client.models.generate_content.call_args_list]
+        configs.append(client.models.generate_content_stream.call_args.kwargs['config'])
+        for cfg in configs:
+            self.assertEqual(cfg.http_options.timeout, int(llm.GEMINI_TIMEOUT_SEC * 1000))
+            self.assertEqual(cfg.http_options.retry_options.attempts, 1)
+        self.assertEqual([c.kwargs['model'] for c in client.models.generate_content.call_args_list], ['m1', 'm2'])
+
+class AmendmentPhraseLocationTests(TestCase):
+    def setUp(self):
+        import datetime
+        self.amend = LegalDocument.objects.create(
+            document_number='104/2022/NĐ-CP', title='NĐ sửa đổi', document_type='Nghị định', content='',
+            effective_date=datetime.date(2023, 1, 1))
+
+    def test_phrase_change_located_after_tai_is_labeled(self):
+        from core.amendments import parse_amendments
+        self.amend.content = ('Điều 1. Bãi bỏ, thay thế một số cụm từ quy định tại các nghị định\n'
+                              '1. Bãi bỏ cụm từ “phải xuất trình giấy tờ chứng minh nơi cư trú” tại khoản 1 Điều 2 '
+                              'Nghị định số 123/2015/NĐ-CP ngày 15 tháng 11 năm 2015.\n')
+        rules = parse_amendments(self.amend)
+        self.assertEqual([(r['doc_number'], r['article'], r['khoan'], r['status']) for r in rules],
+                         [('123/2015/NĐ-CP', '2', {'1'}, 'amended')])
