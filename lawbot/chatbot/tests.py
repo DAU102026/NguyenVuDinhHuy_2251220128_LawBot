@@ -1097,6 +1097,47 @@ class AdminLoginApiTests(TestCase):
             self.assertEqual(self._login('sai').status_code, 401)
 
 
+class DjangoAdminLoginGuardTests(TestCase):
+    """/admin/login/ của Django khóa IP sau 5 lần sai, dùng chung bộ đếm với /api/admin/login/."""
+
+    def setUp(self):
+        cache.clear()
+        _User.objects.create_superuser('admin', 'a@example.com', 'pw-dung-123')
+
+    def _admin_login(self, pw, ip='198.51.100.7'):
+        return self.client.post('/admin/login/', {'username': 'admin', 'password': pw, 'next': '/admin/'},
+                                HTTP_X_REAL_IP=ip)
+
+    def test_locked_after_5_failures_per_ip(self):
+        for _ in range(5):
+            self.assertEqual(self._admin_login('sai').status_code, 200)   # form báo sai mật khẩu
+        resp = self._admin_login('pw-dung-123')                          # đúng mật khẩu nhưng IP đang bị khóa
+        self.assertEqual(resp.status_code, 429)
+        self.assertTrue(resp['Retry-After'])
+        self.assertEqual(self._admin_login('pw-dung-123', ip='198.51.100.8').status_code, 302)
+
+    def test_success_resets_counter(self):
+        for _ in range(4):
+            self._admin_login('sai')
+        self.assertEqual(self._admin_login('pw-dung-123').status_code, 302)
+        self.client.logout()
+        for _ in range(4):
+            self.assertEqual(self._admin_login('sai').status_code, 200)
+
+    def test_counter_shared_with_api_login(self):
+        for _ in range(3):
+            self._admin_login('sai')
+        for _ in range(2):
+            self.client.post('/api/admin/login/', data=json.dumps({'username': 'admin', 'password': 'sai'}),
+                             content_type='application/json', HTTP_X_REAL_IP='198.51.100.7')
+        self.assertEqual(self._admin_login('pw-dung-123').status_code, 429)
+
+    def test_get_login_page_not_counted(self):
+        for _ in range(10):
+            self.assertEqual(self.client.get('/admin/login/', HTTP_X_REAL_IP='198.51.100.7').status_code, 200)
+        self.assertEqual(self._admin_login('pw-dung-123').status_code, 302)
+
+
 class InspectorQueryApiTests(TestCase):
     def setUp(self):
         cache.clear()

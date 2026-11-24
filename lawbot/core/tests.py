@@ -1180,6 +1180,19 @@ class CsrfTrustedOriginsTests(TestCase):
         finally:
             importlib.reload(s)
 
+    def test_secure_cookie_flags_from_env(self):
+        import importlib, os
+        import config.settings as s
+        try:
+            with patch.dict(os.environ, {'SESSION_COOKIE_SECURE': 'True', 'CSRF_COOKIE_SECURE': 'true'}):
+                importlib.reload(s)
+                self.assertEqual((s.SESSION_COOKIE_SECURE, s.CSRF_COOKIE_SECURE), (True, True))
+            with patch.dict(os.environ, {'SESSION_COOKIE_SECURE': '', 'CSRF_COOKIE_SECURE': 'False'}):
+                importlib.reload(s)
+                self.assertEqual((s.SESSION_COOKIE_SECURE, s.CSRF_COOKIE_SECURE), (False, False))
+        finally:
+            importlib.reload(s)
+
     def _post_login(self):
         from django.test import Client
         c = Client(enforce_csrf_checks=True)

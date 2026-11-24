@@ -96,6 +96,10 @@ CORS_ALLOW_CREDENTIALS = False   # xác thực bằng header (X-Session-Token, B
 # Django chỉ chấp nhận origin có trong danh sách này, thiếu thì đăng nhập admin báo lỗi CSRF 403.
 # Ví dụ: CSRF_TRUSTED_ORIGINS=https://ten-mien-cua-ban,https://*.trycloudflare.com
 CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()]
+# Chạy sau HTTPS: cookie phiên và CSRF của trang /admin chỉ gửi qua HTTPS (docker-compose.prod.yml đặt True).
+# Để False khi chạy http://localhost, nếu không trình duyệt sẽ không gửi cookie và không đăng nhập được.
+SESSION_COOKIE_SECURE = os.getenv('SESSION_COOKIE_SECURE', 'False').lower() in ('true', '1', 't')
+CSRF_COOKIE_SECURE = os.getenv('CSRF_COOKIE_SECURE', 'False').lower() in ('true', '1', 't')
 from corsheaders.defaults import default_headers  # noqa: E402
 CORS_ALLOW_HEADERS = (*default_headers, 'x-session-token')
 CORS_EXPOSE_HEADERS = ['Retry-After']
