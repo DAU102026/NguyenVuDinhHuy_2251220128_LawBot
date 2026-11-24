@@ -8,6 +8,8 @@ x-prod-env: &prod-env
   DJANGO_ALLOWED_HOSTS: ${DOMAIN},localhost,127.0.0.1,web,nginx
   CSRF_TRUSTED_ORIGINS: https://${DOMAIN}
   CORS_ALLOWED_ORIGINS: https://${DOMAIN}
+  SESSION_COOKIE_SECURE: "True"
+  CSRF_COOKIE_SECURE: "True"
 
 services:
   web:
@@ -18,6 +20,8 @@ services:
 
   nginx:
     ports: !reset []          # nginx chỉ nhận yêu cầu từ Caddy trong mạng Docker, không mở cổng ra ngoài
+    volumes:
+      - ./deploy/nginx-real-ip.conf:/etc/nginx/conf.d/00-real-ip.conf:ro   # lấy IP thật của người dùng từ Caddy
 
   caddy:
     image: caddy:2.10-alpine

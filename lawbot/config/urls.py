@@ -17,6 +17,10 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path, include
 
+from chatbot import admin_guard
+
+admin_guard.install(admin.site)   # khóa IP sau 5 lần đăng nhập sai, như API /api/admin/login/
+
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('', include('chatbot.urls')),
