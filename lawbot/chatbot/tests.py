@@ -1673,4 +1673,3 @@ class AskGeminiStreamRestartTests(TestCase):
         with patch.object(llm, 'get_gemini_client', return_value=self._client([['dở', 'BREAK']] * n)):
             with self.assertRaises(llm.GeminiUnavailableError):
                 list(llm.ask_gemini_stream('câu hỏi', restart_on_interrupt=True))
-
