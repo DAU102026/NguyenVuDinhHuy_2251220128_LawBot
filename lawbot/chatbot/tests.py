@@ -1610,3 +1610,67 @@ class AdminDocumentCategoryTests(TestCase):
         doc.refresh_from_db()
         self.assertEqual(doc.category, '')
         self.assertEqual(put({'category': 'Hình sự'}).status_code, 400)
+
+
+# =====================================================================
+# Gemini bị ngắt giữa chừng: sinh lại từ đầu bằng mô hình dự phòng thay vì báo quá tải ngay
+# =====================================================================
+class StreamRestartTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    @patch('chatbot.views.ask_gemini_stream')
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_reset_event_and_only_regenerated_answer_is_saved(self, mock_retrieve, mock_rerank, mock_gemini):
+        from core.llm import STREAM_RESET
+        doc = LegalDocument.objects.create(document_number='07/2024/QH15', title='Luật Z', document_type='Luật', status='active')
+        c1 = DocumentChunk.objects.create(legal_document=doc, reference='Điều 4', content='A')
+        mock_retrieve.return_value = [(c1, 0.8)]
+        mock_rerank.return_value = [(c1, 0.9)]
+        mock_gemini.return_value = iter(['Phần dở của mô hình chính', STREAM_RESET, 'Theo Điều 4 [1], câu trả lời đầy đủ.'])
+
+        resp = self.client.post('/api/chat/stream/', data=json.dumps({'q': 'hỏi luật Z'}), content_type='application/json')
+        events = parse_sse_events(b''.join(resp.streaming_content).decode('utf-8'))
+        types = [t for t, _ in events]
+        self.assertIn('reset', types)
+        self.assertLess(types.index('reset'), len(types) - 1 - types[::-1].index('token'))  # có token sau reset
+        done = next(d for t, d in events if t == 'done')
+        self.assertFalse(done.get('llm_error'))
+        self.assertTrue(mock_gemini.call_args.kwargs['restart_on_interrupt'])
+        bot = ChatMessage.objects.get(id=done['message_id'])
+        self.assertEqual(bot.content, 'Theo Điều 4 [1], câu trả lời đầy đủ.')
+        self.assertFalse(bot.is_unanswered)
+
+
+class AskGeminiStreamRestartTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def _client(self, behaviours):
+        """behaviours: danh sách theo thứ tự model; mỗi phần tử là list chunk, chuỗi 'BREAK' = ngắt tại đó."""
+        calls = iter(behaviours)
+
+        def stream(**_kwargs):
+            for part in next(calls):
+                if part == 'BREAK':
+                    raise RuntimeError('503 UNAVAILABLE')
+                yield MagicMock(text=part)
+
+        client = MagicMock()
+        client.models.generate_content_stream.side_effect = stream
+        return client
+
+    def test_interrupted_model_restarts_with_next_fallback(self):
+        from core import llm
+        with patch.object(llm, 'get_gemini_client', return_value=self._client([['phần dở', 'BREAK'], ['câu ', 'đầy đủ']])):
+            out = list(llm.ask_gemini_stream('câu hỏi', restart_on_interrupt=True))
+        self.assertEqual(out, ['phần dở', llm.STREAM_RESET, 'câu ', 'đầy đủ'])
+
+    def test_all_models_interrupted_still_raises(self):
+        from core import llm
+        n = 1 + len([m for m in llm.FALLBACK_MODELS if m != llm.DEFAULT_MODEL])
+        with patch.object(llm, 'get_gemini_client', return_value=self._client([['dở', 'BREAK']] * n)):
+            with self.assertRaises(llm.GeminiUnavailableError):
+                list(llm.ask_gemini_stream('câu hỏi', restart_on_interrupt=True))
+

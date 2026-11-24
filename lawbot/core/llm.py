@@ -267,6 +267,11 @@ class GeminiUnavailableError(RuntimeError):
     """Không model nào trong chuỗi dự phòng trả lời được, hoặc stream bị ngắt giữa chừng."""
 
 
+# Phần tử đặc biệt ask_gemini_stream(restart_on_interrupt=True) trả ra khi mô hình đang trả lời thì bị ngắt:
+# nơi gọi phải bỏ toàn bộ phần đã nhận, vì câu trả lời được sinh lại từ đầu bằng mô hình dự phòng kế tiếp.
+STREAM_RESET = object()
+
+
 def ask_gemini_stream(
     prompt: str,
     system_instruction: Optional[str] = None,
@@ -274,10 +279,15 @@ def ask_gemini_stream(
     temperature: float = 0.2,
     max_output_tokens: int = 2048,
     thinking_budget: Optional[int] = None,
-) -> Generator[str, None, None]:
+    restart_on_interrupt: bool = False,
+) -> Generator[Union[str, object], None, None]:
     """
     Gửi prompt đến Gemini và stream từng phần câu trả lời (generator).
     Dùng cho Server-Sent Events (SSE) để hiển thị chữ chạy thời gian thực.
+
+    restart_on_interrupt: mô hình bị ngắt giữa chừng (vd. 503 khi đang gửi) thì trả ra STREAM_RESET rồi sinh lại
+    từ đầu bằng mô hình kế tiếp trong chuỗi dự phòng, thay vì báo lỗi ngay. Phần đã sinh không bao giờ bị nối với
+    câu trả lời của mô hình khác. Mặc định False: giữ cách cũ (báo GeminiUnavailableError ngay khi bị ngắt).
     """
     client = get_gemini_client()
     target_model = model or DEFAULT_MODEL
@@ -311,6 +321,10 @@ def ask_gemini_stream(
         except Exception as e:
             if emitted:
                 # Đã gửi một phần câu trả lời: không nối câu trả lời của model khác vào phía sau
+                if restart_on_interrupt:
+                    logger.warning("Stream model %s bị ngắt giữa chừng: %s. Sinh lại từ đầu bằng model kế tiếp...", m, e)
+                    yield STREAM_RESET
+                    continue
                 _mark_llm(False)
                 logger.error("Stream model %s bị ngắt giữa chừng: %s", m, e)
                 raise GeminiUnavailableError(f"Stream bị ngắt giữa chừng ({m})") from e

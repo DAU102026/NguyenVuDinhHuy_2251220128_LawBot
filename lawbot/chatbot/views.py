@@ -35,7 +35,7 @@ from core.models import LegalDocument, Procedure, ProcedureStep, ProcedureDocume
 from core.retriever import retrieve_chunks, retrieve_with_scores, format_context_for_llm, RETRIEVAL_SCOPES, SCOPE_LABELS
 from core.reranker import rerank
 from core.cross_reference import extract_cross_references, resolve_cross_reference_chunks, filter_valid_references
-from core.llm import rewrite_query_for_legal_search, rewrite_and_classify_query, ask_gemini_stream, LEGAL_SYSTEM_PROMPT, LLM_UNAVAILABLE_MESSAGE, clean_legal_markdown, llm_status
+from core.llm import rewrite_query_for_legal_search, rewrite_and_classify_query, ask_gemini_stream, LEGAL_SYSTEM_PROMPT, LLM_UNAVAILABLE_MESSAGE, clean_legal_markdown, llm_status, STREAM_RESET
 from core.citation_matching import extract_used_sources
 from core.indexing import rebuild_procedure_chunks
 from core.procedure_content import (
@@ -784,8 +784,14 @@ def chat_stream_api(request):
                 prompt=llm_prompt,
                 system_instruction=LEGAL_SYSTEM_PROMPT,
                 temperature=0.2,
+                restart_on_interrupt=True,
             )
             for chunk_text in stream_gen:
+                if chunk_text is STREAM_RESET:
+                    # Mô hình bị ngắt giữa chừng: bỏ phần đã gửi, giao diện xóa nội dung và chờ câu trả lời sinh lại
+                    full_answer_parts.clear()
+                    yield sse_event('reset', {'reason': 'interrupted'})
+                    continue
                 if chunk_text:
                     full_answer_parts.append(chunk_text)
                     yield sse_event('token', {'text': chunk_text})
@@ -1509,13 +1515,18 @@ def query_api(request):
         else:
             t3_start = time.time()
             try:
-                llm_answer = clean_legal_markdown(''.join(
-                    part for part in ask_gemini_stream(
-                        prompt=prompt_payload,
-                        system_instruction=LEGAL_SYSTEM_PROMPT,
-                        temperature=0.2,
-                    ) if part
-                ))
+                parts = []
+                for part in ask_gemini_stream(
+                    prompt=prompt_payload,
+                    system_instruction=LEGAL_SYSTEM_PROMPT,
+                    temperature=0.2,
+                    restart_on_interrupt=True,
+                ):
+                    if part is STREAM_RESET:
+                        parts.clear()  # mô hình bị ngắt giữa chừng: chỉ giữ câu trả lời sinh lại
+                    elif part:
+                        parts.append(part)
+                llm_answer = clean_legal_markdown(''.join(parts))
                 llm_status = 'answered'
                 matches = extract_used_sources(llm_answer, [c.reference or '' for c in context_chunks])
                 used_sources = [{'index': i, 'chunk_id': context_chunks[i - 1].id, 'match_type': t}
