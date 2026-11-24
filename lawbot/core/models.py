@@ -55,6 +55,13 @@ class LegalDocument(models.Model):
         choices=STATUS_CHOICES
     )
     source_url = models.URLField('Nguồn', blank=True)
+    # Lĩnh vực chính của văn bản (theo Bảng PL.1), dùng cho bộ lọc phạm vi tra cứu trên giao diện.
+    # Văn bản "liên quan" (Luật Hôn nhân và gia đình, Luật Nhà ở...) xếp vào lĩnh vực chính tương ứng.
+    # Để trống: chưa phân loại, vẫn được tìm ở mọi phạm vi để không bị bỏ sót.
+    category = models.CharField(
+        'Lĩnh vực', max_length=100, blank=True, default='',
+        choices=[('Hộ tịch', 'Hộ tịch'), ('Đất đai', 'Đất đai'), ('Lao động', 'Lao động – BHXH')],
+    )
     replaced_by = models.ForeignKey(
         'self', on_delete=models.SET_NULL, null=True, blank=True,
         related_name='replaces', verbose_name='Văn bản thay thế'

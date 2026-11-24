@@ -11,12 +11,53 @@ Quy trình:
 
 import logging
 from typing import Optional
+from django.db import DatabaseError, connection, transaction
 from django.db.models import Q
 from pgvector.django import CosineDistance
 from core.models import DocumentChunk
 from core.embedding import get_embedding
 
 logger = logging.getLogger(__name__)
+
+# Phạm vi tra cứu người dùng chọn trên giao diện -> các lĩnh vực thủ tục (Procedure.category) tương ứng.
+# Văn bản luật lọc theo LegalDocument.category (cùng khóa). Lao động gồm cả thủ tục Bảo hiểm.
+RETRIEVAL_SCOPES = {
+    'Hộ tịch': ('Hộ tịch',),
+    'Đất đai': ('Đất đai',),
+    'Lao động': ('Lao động', 'Bảo hiểm'),
+}
+SCOPE_LABELS = {'Hộ tịch': 'Hộ tịch', 'Đất đai': 'Đất đai', 'Lao động': 'Lao động – BHXH'}
+
+
+def _run_vector_query(queryset) -> list:
+    """Chạy truy vấn tìm vector gần nhất với chỉ mục HNSW, quét tiếp tới khi đủ số đoạn sau khi lọc.
+
+    Mặc định HNSW chỉ lấy trước hnsw.ef_search (40) ứng viên gần nhất rồi mới áp điều kiện WHERE (bỏ điều khoản
+    đã bãi bỏ, lọc lĩnh vực). Lọc chặt thì còn ít hơn Top-K, thậm chí 0 đoạn, dù lĩnh vực đó vẫn có đoạn liên quan.
+    pgvector >= 0.8 có hnsw.iterative_scan: quét tiếp chỉ mục cho tới khi đủ kết quả; strict_order giữ đúng thứ tự
+    khoảng cách. SET LOCAL chỉ có hiệu lực trong transaction này. pgvector cũ không có tham số: bỏ qua, chạy như cũ.
+    """
+    with transaction.atomic():
+        try:
+            with transaction.atomic():
+                with connection.cursor() as cur:
+                    cur.execute("SET LOCAL hnsw.iterative_scan = strict_order")
+        except DatabaseError:
+            logger.debug("pgvector chưa hỗ trợ hnsw.iterative_scan, tìm kiếm như cũ")
+        return list(queryset)
+
+
+def scope_filter(scope: Optional[str]) -> Q:
+    """Điều kiện lọc chunk theo phạm vi: thủ tục cùng lĩnh vực, văn bản luật cùng lĩnh vực,
+    và văn bản luật chưa phân lĩnh vực (văn bản nạp sau chưa gắn nhãn vẫn được tìm, không bị bỏ sót).
+    Phạm vi không hợp lệ hoặc None: không lọc."""
+    if scope not in RETRIEVAL_SCOPES:
+        return Q()
+    return (
+        Q(procedure__category__in=RETRIEVAL_SCOPES[scope])
+        | Q(legal_document__category=scope)
+        | Q(legal_document__category='')
+    )
 
 
 def retrieve_chunks(
@@ -53,11 +94,9 @@ def retrieve_chunks(
     if chunk_type:
         queryset = queryset.filter(chunk_type=chunk_type)
 
-    # Lọc theo lĩnh vực (category) — chỉ áp dụng cho procedure
+    # Lọc theo lĩnh vực: thủ tục và văn bản luật cùng lĩnh vực (xem scope_filter)
     if category:
-        queryset = queryset.filter(
-            procedure__category=category
-        )
+        queryset = queryset.filter(scope_filter(category))
 
     # 3. Tìm kiếm cosine distance — khoảng cách nhỏ = giống nhất
     results = queryset.select_related(
@@ -66,16 +105,18 @@ def retrieve_chunks(
         CosineDistance('embedding', q_embedding)
     )[:top_k]
 
-    return list(results)
+    return _run_vector_query(results)
 
 
 def retrieve_with_scores(
     question: str,
     top_k: int = 10,
     chunk_type: Optional[str] = None,
+    category: Optional[str] = None,
 ) -> list[tuple[DocumentChunk, float]]:
     """
     Tìm Top-K chunks + kèm điểm tương đồng (similarity score).
+    category: phạm vi lĩnh vực người dùng chọn ('Hộ tịch' | 'Đất đai' | 'Lao động'), None = toàn bộ.
 
     Returns:
         List[Tuple[DocumentChunk, float]] — (chunk, similarity_score)
@@ -93,6 +134,8 @@ def retrieve_with_scores(
 
     if chunk_type:
         queryset = queryset.filter(chunk_type=chunk_type)
+    if category:
+        queryset = queryset.filter(scope_filter(category))
 
     # Annotate cosine distance
     results = queryset.select_related(
@@ -102,7 +145,7 @@ def retrieve_with_scores(
     ).order_by('distance')[:top_k]
 
     # Chuyển distance → similarity score (1 - distance)
-    return [(chunk, round(1 - chunk.distance, 4)) for chunk in results]
+    return [(chunk, round(1 - chunk.distance, 4)) for chunk in _run_vector_query(results)]
 
 
 def format_context_for_llm(chunks: list[DocumentChunk]) -> str:

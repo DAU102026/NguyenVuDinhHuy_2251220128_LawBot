@@ -1508,3 +1508,105 @@ class HealthApiTests(TestCase):
 
     def test_only_get_allowed(self):
         self.assertEqual(self.client.post('/api/health/').status_code, 405)
+
+
+# =====================================================================
+# Phạm vi tra cứu theo lĩnh vực (bộ chọn "Toàn bộ / Hộ tịch / Đất đai / Lao động – BHXH")
+# =====================================================================
+class ScopeFilterTests(TestCase):
+    """Lọc chunk theo lĩnh vực: văn bản luật theo LegalDocument.category, thủ tục theo Procedure.category;
+    văn bản chưa phân loại vẫn được tìm ở mọi phạm vi."""
+
+    def setUp(self):
+        cache.clear()
+        mk_doc = lambda num, cat: LegalDocument.objects.create(
+            title=f'Văn bản {num}', document_number=num, document_type='Luật', content='x', category=cat)
+        mk_chunk = lambda **kw: DocumentChunk.objects.create(reference='Điều 1', content='x', embedding=[0.1] * 1024, **kw)
+        self.c_hotich = mk_chunk(legal_document=mk_doc('1/HT', 'Hộ tịch'))
+        self.c_datdai = mk_chunk(legal_document=mk_doc('2/DD', 'Đất đai'))
+        self.c_chua_phan_loai = mk_chunk(legal_document=mk_doc('3/X', ''))
+        mk_proc = lambda code, cat: Procedure.objects.create(name=f'Thủ tục {code}', procedure_code=code, category=cat)
+        self.p_laodong = mk_chunk(procedure=mk_proc('LD', 'Lao động'), chunk_type='procedure')
+        self.p_baohiem = mk_chunk(procedure=mk_proc('BH', 'Bảo hiểm'), chunk_type='procedure')
+        self.p_datdai = mk_chunk(procedure=mk_proc('DD', 'Đất đai'), chunk_type='procedure')
+
+    def _ids(self, category):
+        from core.retriever import retrieve_with_scores
+        with patch('core.retriever.get_embedding', return_value=[0.1] * 1024):
+            return {c.id for c, _ in retrieve_with_scores('câu hỏi', top_k=50, category=category)}
+
+    def test_no_scope_returns_everything(self):
+        self.assertEqual(len(self._ids(None)), 6)
+
+    def test_dat_dai_keeps_land_laws_procedures_and_uncategorized(self):
+        self.assertEqual(self._ids('Đất đai'), {self.c_datdai.id, self.p_datdai.id, self.c_chua_phan_loai.id})
+
+    def test_lao_dong_includes_insurance_procedures(self):
+        self.assertEqual(self._ids('Lao động'), {self.p_laodong.id, self.p_baohiem.id, self.c_chua_phan_loai.id})
+
+    def test_unknown_scope_is_ignored(self):
+        self.assertEqual(len(self._ids('Hình sự')), 6)
+
+    def test_migration_maps_all_29_documents_to_valid_scopes(self):
+        import importlib
+        from core.retriever import RETRIEVAL_SCOPES
+        mig = importlib.import_module('core.migrations.0007_legaldocument_category')
+        self.assertEqual(len(mig.CATEGORY_BY_NUMBER), 29)
+        self.assertTrue(set(mig.CATEGORY_BY_NUMBER.values()) <= set(RETRIEVAL_SCOPES))
+
+
+class ChatStreamScopeTests(TestCase):
+    """API chat nhận category, chỉ truyền phạm vi hợp lệ xuống bộ truy xuất; từ chối trong một lĩnh vực thì nhắc chọn Toàn bộ."""
+
+    def setUp(self):
+        cache.clear()
+
+    def _ask(self, payload):
+        resp = self.client.post('/api/chat/stream/', data=json.dumps(payload), content_type='application/json')
+        return b''.join(resp.streaming_content).decode('utf-8')
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_valid_scope_passed_and_refusal_mentions_it(self, mock_retrieve, _rerank):
+        body = self._ask({'q': 'thủ tục đăng ký khai sinh', 'category': 'Đất đai', 'use_rewrite': False})
+        self.assertEqual(mock_retrieve.call_args.kwargs['category'], 'Đất đai')
+        self.assertIn('trong lĩnh vực Đất đai mà bạn đã chọn', body)
+        self.assertIn('"scope": "Đất đai"', body)
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_invalid_or_missing_scope_means_everything(self, mock_retrieve, _rerank):
+        body = self._ask({'q': 'thủ tục đăng ký khai sinh', 'category': 'Hình sự', 'use_rewrite': False})
+        self.assertIsNone(mock_retrieve.call_args.kwargs['category'])
+        self.assertIn('trong phạm vi cơ sở dữ liệu hiện tại', body)
+
+
+@patch('core.embedding.get_embeddings_batch', side_effect=_fake_embeddings)
+class AdminDocumentCategoryTests(TestCase):
+    def setUp(self):
+        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+
+    def _upload(self, **extra):
+        return self.client.post('/api/admin/documents/upload/', {
+            'title': 'Luật thử', 'doc_type': 'Luật', 'number': '88/2026/QH15', 'content': _LAW_TEXT, **extra})
+
+    def test_upload_saves_category(self, _emb):
+        resp = self._upload(category='Hộ tịch')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(LegalDocument.objects.get(document_number='88/2026/QH15').category, 'Hộ tịch')
+
+    def test_upload_rejects_unknown_category(self, _emb):
+        self.assertEqual(self._upload(category='Hình sự').status_code, 400)
+        self.assertFalse(LegalDocument.objects.filter(document_number='88/2026/QH15').exists())
+
+    def test_edit_changes_and_clears_category(self, _emb):
+        self._upload(category='Đất đai')
+        doc = LegalDocument.objects.get(document_number='88/2026/QH15')
+        put = lambda data: self.client.put(f'/api/admin/documents/{doc.id}/', data=json.dumps(data), content_type='application/json')
+        self.assertEqual(put({'category': 'Lao động'}).status_code, 200)
+        doc.refresh_from_db()
+        self.assertEqual(doc.category, 'Lao động')
+        self.assertEqual(put({'category': ''}).status_code, 200)
+        doc.refresh_from_db()
+        self.assertEqual(doc.category, '')
+        self.assertEqual(put({'category': 'Hình sự'}).status_code, 400)

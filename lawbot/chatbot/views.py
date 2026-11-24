@@ -32,7 +32,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import InvalidToken, AuthenticationFailed
 
 from core.models import LegalDocument, Procedure, ProcedureStep, ProcedureDocument, DocumentChunk
-from core.retriever import retrieve_chunks, retrieve_with_scores, format_context_for_llm
+from core.retriever import retrieve_chunks, retrieve_with_scores, format_context_for_llm, RETRIEVAL_SCOPES, SCOPE_LABELS
 from core.reranker import rerank
 from core.cross_reference import extract_cross_references, resolve_cross_reference_chunks, filter_valid_references
 from core.llm import rewrite_query_for_legal_search, rewrite_and_classify_query, ask_gemini_stream, LEGAL_SYSTEM_PROMPT, LLM_UNAVAILABLE_MESSAGE, clean_legal_markdown, llm_status
@@ -398,6 +398,10 @@ def chat_stream_api(request):
     top_k = min(max(top_k, 1), settings.RAG_TOP_K)
     initial_k = settings.RAG_INITIAL_TOP_K
 
+    # Phạm vi tra cứu theo lĩnh vực người dùng chọn ở khung soạn câu hỏi; giá trị lạ coi như toàn bộ
+    scope = str(data.get('category') or '').strip()
+    scope = scope if scope in RETRIEVAL_SCOPES else None
+
     # Phiên đã có: chỉ người giữ đúng X-Session-Token mới được gửi câu hỏi vào phiên
     existing_sess = None
     if session_id:
@@ -590,6 +594,7 @@ def chat_stream_api(request):
         initial_results = retrieve_with_scores(
             question=search_query,
             top_k=initial_k if use_rerank else top_k,
+            category=scope,
         )
         t1_duration = round((time.time() - t1_start) * 1000, 1)
         # Báo giao diện đã xong bước tìm kiếm và đang xếp hạng lại (bước chiếm phần lớn thời gian chờ)
@@ -628,11 +633,19 @@ def chat_stream_api(request):
                     'reranker_ms': t2_duration,
                 }
             })
-            refusal_text = (
-                "Hệ thống chưa tìm thấy căn cứ pháp luật phù hợp trong phạm vi cơ sở dữ liệu hiện tại "
-                "(Hộ tịch, Đất đai, Lao động). Quý công dân có thể tra cứu tại mục Danh mục Thủ tục hành chính "
-                "hoặc thử lại với từ khóa cụ thể hơn."
-            )
+            if scope:
+                # Người dùng đã giới hạn lĩnh vực: câu hỏi có thể thuộc lĩnh vực khác, nhắc chọn lại "Toàn bộ"
+                refusal_text = (
+                    f"Hệ thống chưa tìm thấy căn cứ pháp luật phù hợp trong lĩnh vực {SCOPE_LABELS[scope]} mà bạn đã chọn. "
+                    "Nếu câu hỏi thuộc lĩnh vực khác, hãy chọn phạm vi \"Toàn bộ\" rồi hỏi lại, "
+                    "hoặc thử lại với từ khóa cụ thể hơn."
+                )
+            else:
+                refusal_text = (
+                    "Hệ thống chưa tìm thấy căn cứ pháp luật phù hợp trong phạm vi cơ sở dữ liệu hiện tại "
+                    "(Hộ tịch, Đất đai, Lao động). Quý công dân có thể tra cứu tại mục Danh mục Thủ tục hành chính "
+                    "hoặc thử lại với từ khóa cụ thể hơn."
+                )
             yield sse_event('token', {'text': refusal_text})
 
             ChatMessage.objects.create(
@@ -666,6 +679,7 @@ def chat_stream_api(request):
                 'session_id': str(session.session_id),
                 'is_refused': True,
                 'confidence_score': confidence_score,
+                'scope': scope,
             })
             return
 
@@ -1611,9 +1625,13 @@ def admin_document_upload_api(request):
     if err1 or err2:
         return JsonResponse({'success': False, 'error': err1 or err2}, status=400)
     source_url = (request.POST.get('source_url') or '').strip()
+    # Lĩnh vực cho bộ lọc phạm vi tra cứu; để trống thì văn bản được tìm ở mọi phạm vi
+    category = (request.POST.get('category') or '').strip()
 
     if doc_type not in DOCUMENT_TYPES:
         return JsonResponse({'success': False, 'error': f'"doc_type" phải là một trong: {", ".join(DOCUMENT_TYPES)}.'}, status=400)
+    if category and category not in RETRIEVAL_SCOPES:
+        return JsonResponse({'success': False, 'error': f'"category" phải là một trong: {", ".join(RETRIEVAL_SCOPES)} (hoặc để trống).'}, status=400)
 
     uploaded_file = request.FILES.get('file')
     extraction = {'method': 'content', 'pages': None, 'warnings': []}
@@ -1655,6 +1673,7 @@ def admin_document_upload_api(request):
                 issued_date=issued_date,
                 effective_date=effective_date,
                 source_url=source_url,
+                category=category,
                 uploaded_by=user,
                 last_checked_at=timezone.now(),
             )
@@ -2290,8 +2309,9 @@ def admin_documents_list_api(request):
         'last_checked_at': d.last_checked_at.strftime('%d/%m/%Y') if d.last_checked_at else None,
         'needs_review': bool(d.last_checked_at and d.last_checked_at < cutoff_date),
         'chunk_count': d.chunk_count,
-        # Màn Quản lý văn bản (Figma 58:948): lĩnh vực suy từ tên văn bản như ở màn Thống kê
-        'domain': _domain_of_source({'source_type': 'law', 'source_title': d.title}),
+        # Màn Quản lý văn bản (Figma 58:948): lĩnh vực đã gán (bộ lọc phạm vi); chưa gán thì suy từ tên văn bản
+        'domain': d.category or _domain_of_source({'source_type': 'law', 'source_title': d.title}),
+        'category': d.category,
         'issued_date': d.issued_date.strftime('%d/%m/%Y') if d.issued_date else None,
         'issued_date_iso': d.issued_date.isoformat() if d.issued_date else None,
         'effective_date_iso': d.effective_date.isoformat() if d.effective_date else None,
@@ -2381,6 +2401,11 @@ def admin_document_detail_api(request, document_id):
         if not isinstance(data['source_url'], str):
             return bad('"source_url" phải là chuỗi văn bản.')
         doc.source_url = data['source_url'].strip()
+    if 'category' in data:
+        # Lĩnh vực cho bộ lọc phạm vi tra cứu; chuỗi rỗng = chưa phân loại (tìm ở mọi phạm vi)
+        if not isinstance(data['category'], str) or (data['category'] and data['category'] not in RETRIEVAL_SCOPES):
+            return bad(f'"category" phải là một trong: {", ".join(RETRIEVAL_SCOPES)} (hoặc chuỗi rỗng).')
+        doc.category = data['category']
     content_changed = 'content' in data and data['content'].strip() != (doc.content or '').strip()
     if 'content' in data:
         if not data['content'].strip():
