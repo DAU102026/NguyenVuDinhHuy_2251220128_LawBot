@@ -1,0 +1,42 @@
+# Chạy trên máy chủ (Azure VM, VPS): thêm Caddy làm cổng HTTPS phía trước nginx.
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build
+# Cần trong file .env ở thư mục gốc: DOMAIN=ten-mien (ví dụ lawbot-abc.southeastasia.cloudapp.azure.com).
+# Caddy tự xin và gia hạn chứng chỉ Let's Encrypt cho DOMAIN, chuyển http sang https; máy chủ phải mở cổng 80 và 443.
+x-prod-env: &prod-env
+  # Ghi đè các giá trị trong lawbot/.env cho máy chủ, không phải sửa file .env chứa khóa bí mật
+  DEBUG: "False"
+  DJANGO_ALLOWED_HOSTS: ${DOMAIN},localhost,127.0.0.1,web,nginx
+  CSRF_TRUSTED_ORIGINS: https://${DOMAIN}
+  CORS_ALLOWED_ORIGINS: https://${DOMAIN}
+
+services:
+  web:
+    environment: *prod-env
+
+  cleanup:
+    environment: *prod-env
+
+  nginx:
+    ports: !reset []          # nginx chỉ nhận yêu cầu từ Caddy trong mạng Docker, không mở cổng ra ngoài
+
+  caddy:
+    image: caddy:2.10-alpine
+    container_name: lawbot_caddy
+    restart: unless-stopped
+    depends_on:
+      - nginx
+    environment:
+      DOMAIN: ${DOMAIN:?Thiếu DOMAIN trong file .env ở thư mục gốc}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data        # chứng chỉ; giữ lại để không xin lại mỗi lần khởi động
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+    name: lawbot_caddy_data
+  caddy_config:
+    name: lawbot_caddy_config

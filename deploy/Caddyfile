@@ -1,0 +1,9 @@
+# Cổng HTTPS của LawBot trên máy chủ (dùng với docker-compose.prod.yml).
+# {$DOMAIN} lấy từ biến môi trường của container caddy.
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy nginx:80 {
+		# Trả lời chat là luồng SSE: gửi từng phần ngay, không gom bộ đệm
+		flush_interval -1
+	}
+}

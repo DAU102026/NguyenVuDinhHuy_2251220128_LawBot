@@ -1161,3 +1161,39 @@ class AmendmentPhraseLocationTests(TestCase):
         rules = parse_amendments(self.amend)
         self.assertEqual([(r['doc_number'], r['article'], r['khoan'], r['status']) for r in rules],
                          [('123/2015/NĐ-CP', '2', {'1'}, 'amended')])
+
+
+class CsrfTrustedOriginsTests(TestCase):
+    """Triển khai sau HTTPS: trang /admin phải nhận form gửi từ origin https có trong CSRF_TRUSTED_ORIGINS."""
+    HOST = 'lawbot.example.com'
+
+    def test_env_list_is_parsed(self):
+        import importlib, os
+        import config.settings as s
+        try:
+            with patch.dict(os.environ, {'CSRF_TRUSTED_ORIGINS': ' https://a.example , https://*.trycloudflare.com ,'}):
+                importlib.reload(s)
+                self.assertEqual(s.CSRF_TRUSTED_ORIGINS, ['https://a.example', 'https://*.trycloudflare.com'])
+            with patch.dict(os.environ, {'CSRF_TRUSTED_ORIGINS': ''}):
+                importlib.reload(s)
+                self.assertEqual(s.CSRF_TRUSTED_ORIGINS, [])
+        finally:
+            importlib.reload(s)
+
+    def _post_login(self):
+        from django.test import Client
+        c = Client(enforce_csrf_checks=True)
+        c.get('/admin/login/', HTTP_HOST=self.HOST)
+        return c.post('/admin/login/', {'username': 'khong-co', 'password': 'sai',
+                                        'csrfmiddlewaretoken': c.cookies['csrftoken'].value},
+                      HTTP_HOST=self.HOST, HTTP_ORIGIN=f'https://{self.HOST}')
+
+    def test_https_origin_rejected_without_setting(self):
+        from django.test import override_settings
+        with override_settings(ALLOWED_HOSTS=[self.HOST], CSRF_TRUSTED_ORIGINS=[]):
+            self.assertEqual(self._post_login().status_code, 403)
+
+    def test_https_origin_accepted_when_trusted(self):
+        from django.test import override_settings
+        with override_settings(ALLOWED_HOSTS=[self.HOST], CSRF_TRUSTED_ORIGINS=[f'https://{self.HOST}']):
+            self.assertEqual(self._post_login().status_code, 200)   # vào được form, chỉ báo sai mật khẩu
