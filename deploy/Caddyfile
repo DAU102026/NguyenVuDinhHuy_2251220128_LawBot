@@ -2,6 +2,19 @@
 # {$DOMAIN} lấy từ biến môi trường của container caddy.
 {$DOMAIN} {
 	encode gzip
+
+	# Header bảo mật cho mọi phản hồi (trang React và API)
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# Không để lộ phiên bản nginx và lớp proxy; defer để xóa sau khi reverse_proxy đã ghi header
+		-Server
+		-Via
+		defer
+	}
+
 	reverse_proxy nginx:80 {
 		# Trả lời chat là luồng SSE: gửi từng phần ngay, không gom bộ đệm
 		flush_interval -1
