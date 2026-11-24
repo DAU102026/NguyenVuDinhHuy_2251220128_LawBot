@@ -355,16 +355,15 @@ def chat_stream_api(request):
     use_rerank = str(data.get('rerank', 'true')).lower() in ('true', '1', 'yes')
     use_rewrite = str(data.get('use_rewrite', 'true')).lower() in ('true', '1', 'yes')
 
+    # API công khai: top_k chỉ được giảm, không vượt Top-5 (token gửi Gemini là hạn mức dùng chung);
+    # số ứng viên xếp hạng lại cố định Top-20, không nhận initial_k từ người dùng (rerank chạy trên CPU,
+    # 1 worker, tăng ứng viên làm mọi người phải chờ). Thử nghiệm Top-40 dùng RAG Inspector (/api/query/, cần admin).
     try:
-        top_k = int(data.get('top_k', 5))
+        top_k = int(data.get('top_k', settings.RAG_TOP_K))
     except (ValueError, TypeError):
-        top_k = 5
-
-    try:
-        requested_init = int(data.get('initial_k', settings.RAG_INITIAL_TOP_K))
-        initial_k = min(max(requested_init, top_k), settings.RAG_INITIAL_TOP_K_MAX)
-    except (ValueError, TypeError):
-        initial_k = settings.RAG_INITIAL_TOP_K
+        top_k = settings.RAG_TOP_K
+    top_k = min(max(top_k, 1), settings.RAG_TOP_K)
+    initial_k = settings.RAG_INITIAL_TOP_K
 
     # Phiên đã có: chỉ người giữ đúng X-Session-Token mới được gửi câu hỏi vào phiên
     existing_sess = None
@@ -1304,9 +1303,10 @@ def query_api(request):
     use_rewrite = str(data.get('use_rewrite', 'true')).lower() in ('true', '1', 'yes')
 
     try:
-        top_k = int(data.get('top_k', 5))
+        top_k = int(data.get('top_k', settings.RAG_TOP_K))
     except (ValueError, TypeError):
-        top_k = 5
+        top_k = settings.RAG_TOP_K
+    top_k = min(max(top_k, 1), settings.RAG_INITIAL_TOP_K_MAX)
 
     try:
         requested_init = int(data.get('initial_k', settings.RAG_INITIAL_TOP_K))

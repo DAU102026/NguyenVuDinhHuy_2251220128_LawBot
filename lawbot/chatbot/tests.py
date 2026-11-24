@@ -506,8 +506,30 @@ class RetrieverTopKTests(TestCase):
 
     @patch('chatbot.views.rerank', return_value=[])
     @patch('chatbot.views.retrieve_with_scores', return_value=[])
-    def test_chat_stream_caps_requested_initial_k_at_40(self, mock_retrieve, _mock_rerank):
+    def test_chat_stream_ignores_client_initial_k(self, mock_retrieve, _mock_rerank):
+        # Người dùng công khai không được tăng số ứng viên rerank (CPU, 1 worker)
         self._ask('/api/chat/stream/', {'q': 'thủ tục đăng ký khai sinh', 'initial_k': 100})
+        self.assertEqual(mock_retrieve.call_args.kwargs['top_k'], 20)
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_chat_stream_caps_top_k_at_5_without_rerank(self, mock_retrieve, _mock_rerank):
+        # Tắt rerank thì top_k đi thẳng vào truy xuất và prompt Gemini: không được vượt Top-5
+        self._ask('/api/chat/stream/', {'q': 'thủ tục đăng ký khai sinh', 'top_k': 5000, 'rerank': False})
+        self.assertEqual(mock_retrieve.call_args.kwargs['top_k'], 5)
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_chat_stream_raises_non_positive_top_k_to_1(self, mock_retrieve, _mock_rerank):
+        self._ask('/api/chat/stream/', {'q': 'thủ tục đăng ký khai sinh', 'top_k': -3, 'rerank': False})
+        self.assertEqual(mock_retrieve.call_args.kwargs['top_k'], 1)
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_inspector_query_api_caps_requested_initial_k_at_40(self, mock_retrieve, _mock_rerank):
+        from django.contrib.auth.models import User
+        self.client.force_login(User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        self._ask('/api/query/', {'q': 'thủ tục đăng ký khai sinh', 'use_rewrite': False, 'initial_k': 100})
         self.assertEqual(mock_retrieve.call_args.kwargs['top_k'], 40)
 
     @patch('chatbot.views.rerank', return_value=[])
