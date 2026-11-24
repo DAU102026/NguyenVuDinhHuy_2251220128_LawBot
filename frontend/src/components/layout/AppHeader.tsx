@@ -3,6 +3,7 @@ import logoScale from '../../assets/figma/logo-scale.svg';
 import iconUser from '../../assets/figma/icon-user.svg';
 import iconMenu from '../../assets/figma/icon-menu.svg';
 import { OPEN_HISTORY_EVENT } from '../../utils/events';
+import { ServerStatusBadge } from './ServerStatusBadge';
 
 // Header chung theo Figma (Screen 1, node 60:4862; bản điện thoại 24:3439): logo, điều hướng Tư vấn / Thủ tục,
 // trạng thái, tài khoản quản trị. Trên điện thoại điều hướng chuyển xuống thanh dưới (AppShell),
@@ -55,10 +56,7 @@ export function AppHeader() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-2 sm:gap-6">
-          <span className="flex items-center gap-1 rounded-xl bg-law-chip px-2 py-1 sm:bg-white sm:px-4 sm:shadow-law-pill">
-            <span className="size-2 rounded-xl bg-law-subtle" aria-hidden="true" />
-            <span className="text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-navy sm:text-xs sm:font-medium sm:leading-4 sm:tracking-[0.24px] sm:text-law-muted">Trực tuyến</span>
-          </span>
+          <ServerStatusBadge />
           <Link
             to="/quan-tri"
             className="flex size-8 items-center justify-center rounded-xl bg-law-navy hover:bg-law-navy-hover transition-colors"

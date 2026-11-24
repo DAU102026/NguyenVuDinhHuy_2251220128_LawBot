@@ -10,6 +10,8 @@ import { LocalScopeNotice, OutOfScopeNotice, SystemErrorNotice, UnderstoodQueryN
 import { submitMessageFeedback } from '../services/api';
 import { cleanLegalContent, parseServerDate } from '../utils/formatters';
 import { buildMarkerResolver } from '../utils/citations';
+import { scopeLabel } from '../utils/scope';
+import { rehypeTypingCursor } from '../utils/typingCursor';
 import iconSentCheck from '../assets/figma/icon-sent-check.svg';
 import iconBotScale from '../assets/figma/icon-bot-scale.svg';
 import iconStepDone from '../assets/figma/icon-step-done.svg';
@@ -31,6 +33,8 @@ interface ChatMessageProps {
   onSend?: (query: string) => void;
   // Câu hỏi người dùng ngay trước tin nhắn này (để thử lại / sao chép)
   question?: string;
+  // Gửi lại câu hỏi với phạm vi Toàn bộ (khi câu hỏi bị từ chối trong lĩnh vực đã chọn)
+  onSendAll?: (query: string) => void;
 }
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1).replace('.', ',')} giây`;
@@ -80,23 +84,108 @@ const ElapsedChip: React.FC<{ since?: number }> = ({ since }) => {
   );
 };
 
+// Quy mô kho dữ liệu (khớp màn trống và đề cương): dùng trong dòng mô tả bước tìm kiếm
+const CORPUS_TEXT = '5.585 đoạn của 29 văn bản và 50 thủ tục';
+
+// Dòng mô tả mờ đổi dần khi một bước đang chạy (đúng những việc hệ thống làm ở bước đó)
+const STEP_HINTS: Record<NonNullable<Message['stage']>, (m: Message) => string[]> = {
+  retrieve: (m) => [
+    // Bước 1 gồm cả việc chuẩn hóa câu hỏi (Gemini, khoảng 1-4 giây) trước khi tìm kiếm
+    ...(m.rewritten_query ? [] : ['Đang chuẩn hóa từ ngữ đời thường sang thuật ngữ pháp lý…']),
+    'Đang chuyển câu hỏi thành vector ngữ nghĩa (BGE-M3)…',
+    `Đang tìm trong ${CORPUS_TEXT}…`,
+    'Đang bỏ qua các điều khoản đã bị bãi bỏ…',
+    ...(m.scope ? [`Chỉ tìm trong lĩnh vực ${scopeLabel(m.scope)}…`] : []),
+  ],
+  rerank: () => [
+    'Đang chấm mức liên quan của từng đoạn với câu hỏi…',
+    'Đang so nội dung Điều, Khoản với ý bạn hỏi…',
+    'Đoạn có độ tin cậy dưới 0,20 sẽ bị loại…',
+  ],
+  answer: (m) => [
+    `Đang soạn câu trả lời từ ${m.sources?.length || 'các'} đoạn văn bản đã chọn…`,
+    'Đang gắn trích dẫn [n] cho từng ý…',
+    'Đang đối chiếu ghi chú hiệu lực của văn bản được dẫn…',
+  ],
+};
+
+const RotatingHint: React.FC<{ hints: string[] }> = ({ hints }) => {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => setI((x) => x + 1), 2400);
+    return () => window.clearInterval(t);
+  }, []);
+  const text = hints[i % hints.length];
+  // key đổi theo nội dung để chạy lại hiệu ứng hiện dần mỗi khi đổi dòng
+  return (
+    <span key={text} className="thinking-hint-in block text-xs italic leading-5 text-law-subtle/80">
+      {text}
+    </span>
+  );
+};
+
+// Kết quả thật của bước đã xong (lấy từ các sự kiện SSE rewrite / progress / sources)
+function stepResult(key: NonNullable<Message['stage']>, m: Message): React.ReactNode {
+  if (key === 'retrieve') {
+    const parts = [
+      m.candidateCount != null ? `Tìm thấy ${m.candidateCount} đoạn liên quan` : 'Đã tìm xong',
+      m.retrieverMs != null ? `trong ${seconds(m.retrieverMs)}` : '',
+    ].filter(Boolean);
+    return parts.join(' ');
+  }
+  if (key === 'rerank') {
+    const srcs = m.sources || [];
+    return (
+      <>
+        {/* sources gồm Top-5 sau xếp hạng lại và các điều được chúng dẫn chéo, nên ghi là "đoạn làm ngữ cảnh" */}
+        Chọn {srcs.length} đoạn làm ngữ cảnh{m.rerankerMs != null ? ` · ${seconds(m.rerankerMs)}` : ''}
+        {srcs.length > 0 && (
+          <span className="mt-1 flex flex-wrap gap-1 not-italic">
+            {srcs.slice(0, 5).map((s, i) => (
+              <span key={`${s.id}-${i}`} className="thinking-chip-in rounded-sm bg-law-chip/70 px-1.5 py-px text-[11px] leading-4 text-law-muted" style={{ animationDelay: `${i * 90}ms` }}>
+                {s.reference} · {s.source_number || s.source_title}
+              </span>
+            ))}
+          </span>
+        )}
+      </>
+    );
+  }
+  return null;
+}
+
+// Khung "đang suy nghĩ" trong lúc chờ câu trả lời (Figma node 6:615): mỗi bước có tiêu đề, thời gian đang chạy,
+// dòng mô tả mờ đổi dần khi đang chạy, và kết quả thật khi xong (câu đã chuẩn hóa, số đoạn, các căn cứ đã chọn).
 const ProcessingSteps: React.FC<{ message: Message }> = ({ message }) => {
   const current = STEPS.findIndex((s) => s.key === (message.stage || 'retrieve'));
   return (
-    <ol className="flex flex-col gap-2.5 pl-9" aria-label="Tiến trình xử lý câu hỏi">
+    <ol className="flex flex-col gap-3 pl-9" aria-label="Tiến trình xử lý câu hỏi">
       {STEPS.map((step, i) => {
         const state = i < current ? 'done' : i === current ? 'current' : 'waiting';
+        const result = state === 'done' ? stepResult(step.key, message) : null;
         return (
-          <li key={step.key} className="flex items-center gap-2" aria-current={state === 'current' ? 'step' : undefined}>
-            <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
+          <li key={step.key} className="flex items-start gap-2" aria-current={state === 'current' ? 'step' : undefined}>
+            <span className="flex size-4 shrink-0 items-center justify-center pt-[11px]" aria-hidden="true">
               {state === 'done' && <img src={iconStepDone} alt="" width={10.7527} height={8.0897} />}
               {state === 'current' && <span className="size-2 rounded-xl bg-law-navy motion-safe:animate-pulse" />}
               {state === 'waiting' && <span className="size-2 rounded-xl border border-law-subtle/40" />}
             </span>
-            <span className={`text-sm leading-[22px] ${state === 'waiting' ? 'text-law-subtle' : 'text-law-ink'} ${state === 'current' ? 'font-medium' : ''}`}>
-              {step.label}
+            <span className="flex min-w-0 flex-col">
+              <span className="flex items-center">
+                <span
+                  className={`text-sm leading-[22px] ${state === 'waiting' ? 'text-law-subtle' : 'text-law-ink'} ${state === 'current' ? 'thinking-shimmer font-medium' : ''}`}
+                >
+                  {step.label}
+                </span>
+                {state === 'current' && <ElapsedChip since={message.stageStartedAt} />}
+              </span>
+              {/* Bước 1 đang chạy mà đã có câu chuẩn hóa (sự kiện rewrite đến trước): ghi luôn ý hệ thống hiểu */}
+              {step.key === 'retrieve' && message.rewritten_query && state !== 'waiting' && (
+                <span className="text-xs leading-5 text-law-subtle/80">Hiểu câu hỏi là: “{message.rewritten_query}”</span>
+              )}
+              {state === 'current' && <RotatingHint hints={STEP_HINTS[step.key](message)} />}
+              {result && <span className="text-xs italic leading-5 text-law-subtle/80">{result}</span>}
             </span>
-            {state === 'current' && <ElapsedChip since={message.stageStartedAt} />}
           </li>
         );
       })}
@@ -108,9 +197,9 @@ const ProcessingSteps: React.FC<{ message: Message }> = ({ message }) => {
 const AnswerSkeleton: React.FC = () => (
   <div className="flex flex-col gap-4 pl-9 pt-2" aria-hidden="true">
     <div className="flex max-w-[640px] flex-col gap-2.5">
-      <span className="h-3.5 w-[92%] rounded-sm bg-law-chip/80" />
-      <span className="h-3.5 w-[78%] rounded-sm bg-law-chip/80" />
-      <span className="h-3.5 w-[62%] rounded-sm bg-law-chip/80" />
+      <span className="skeleton-shimmer h-3.5 w-[92%] rounded-sm" />
+      <span className="skeleton-shimmer h-3.5 w-[78%] rounded-sm" style={{ animationDelay: '120ms' }} />
+      <span className="skeleton-shimmer h-3.5 w-[62%] rounded-sm" style={{ animationDelay: '240ms' }} />
     </div>
     <div className="flex max-w-[640px] gap-2 pt-1">
       {[iconGavel, iconDocument].map((icon, i) => (
@@ -119,8 +208,8 @@ const AnswerSkeleton: React.FC = () => (
             <img src={icon} alt="" width={12.75} height={i === 0 ? 13.4583 : 12.75} />
           </span>
           <span className="flex flex-1 flex-col gap-1.5">
-            <span className="h-2.5 w-3/4 rounded-sm bg-law-chip" />
-            <span className="h-2 w-1/2 rounded-sm bg-law-chip" />
+            <span className="skeleton-shimmer h-2.5 w-3/4 rounded-sm" />
+            <span className="skeleton-shimmer h-2 w-1/2 rounded-sm" />
           </span>
         </span>
       ))}
@@ -154,12 +243,20 @@ const linkMarkers = (md: string) =>
     nums.split(',').map((n) => `[${n.trim()}](#cite-${n.trim()})`).join(''),
   );
 
-function markdownComponents(resolve: (n: number) => CitationSource | undefined, onSelectChunk: (id: number) => void): Components {
+// Hàm tra nguồn của chip [n], đổi theo từng tin nhắn (xem AnswerBody)
+const CitationResolverContext = React.createContext<(n: number) => CitationSource | undefined>(() => undefined);
+
+const CitationMarker: React.FC<{ n: string; onOpen: (id: number) => void }> = ({ n, onOpen }) => {
+  const resolve = React.useContext(CitationResolverContext);
+  return <CitationChip n={n} source={resolve(Number(n))} onOpen={onOpen} />;
+};
+
+function markdownComponents(onSelectChunk: (id: number) => void): Components {
   return {
     a: ({ href, children }) => {
       const m = href?.match(/^#cite-(\d+)$/);
       if (!m) return <a href={href} target="_blank" rel="noreferrer" className="text-law-blue underline">{children}</a>;
-      return <CitationChip n={m[1]} source={resolve(Number(m[1]))} onOpen={onSelectChunk} />;
+      return <CitationMarker n={m[1]} onOpen={onSelectChunk} />;
     },
     strong: ({ children }) => <strong className="font-medium text-law-ink">{children}</strong>,
     ul: ({ children }) => <ul className="flex flex-col gap-1">{children}</ul>,
@@ -169,11 +266,18 @@ function markdownComponents(resolve: (n: number) => CitationSource | undefined, 
   };
 }
 
+// Con trỏ nhấp nháy ngay sau chữ cuối cùng của phần đang chạy (xem utils/typingCursor.ts)
+const CURSOR_PLUGINS = [rehypeTypingCursor];
+
 const AnswerBody: React.FC<{ message: Message; onSelectChunk: (id: number) => void }> = ({ message, onSelectChunk }) => {
   const sections = useMemo(() => splitSections(cleanLegalContent(message.content || '')), [message.content]);
+  // Bộ component Markdown phải giữ nguyên giữa các lần dựng: khi chữ đang chạy, câu trả lời dựng lại liên tục;
+  // nếu tạo component mới mỗi lần, React gỡ rồi gắn lại chip [n] và khung trích lược đang hover nháy liên tục.
+  // Hàm tra nguồn đổi theo tin nhắn nên truyền qua context (chip chỉ cập nhật, không bị gắn lại).
   const resolve = useMemo(() => buildMarkerResolver(message), [message]);
-  const components = useMemo(() => markdownComponents(resolve, onSelectChunk), [resolve, onSelectChunk]);
+  const components = useMemo(() => markdownComponents(onSelectChunk), [onSelectChunk]);
   return (
+    <CitationResolverContext.Provider value={resolve}>
     <div className="flex flex-col gap-4 pl-1 selectable-text text-justify">
       {sections.map((sec, i) => {
         const isSummary = sec.title ? /tóm tắt/i.test(sec.title) : i === 0;
@@ -187,13 +291,23 @@ const AnswerBody: React.FC<{ message: Message; onSelectChunk: (id: number) => vo
           return (
             <div key={i} className="flex flex-col gap-3">
               <div className="text-xl leading-[32.5px] text-law-ink [&_strong]:font-semibold [&_strong]:text-law-navy">
-                <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>{linkMarkers(lead)}</ReactMarkdown>
-                {message.isStreaming && isLast && !rest && <span className="cursor-blink" />}
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  rehypePlugins={message.isStreaming && isLast && !rest ? CURSOR_PLUGINS : undefined}
+                  components={components}
+                >
+                  {linkMarkers(lead)}
+                </ReactMarkdown>
               </div>
               {rest && (
                 <div className="text-sm leading-[22.75px] text-law-muted">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>{linkMarkers(rest)}</ReactMarkdown>
-                  {message.isStreaming && isLast && <span className="cursor-blink" />}
+                  <ReactMarkdown
+                    remarkPlugins={[remarkGfm]}
+                    rehypePlugins={message.isStreaming && isLast ? CURSOR_PLUGINS : undefined}
+                    components={components}
+                  >
+                    {linkMarkers(rest)}
+                  </ReactMarkdown>
                 </div>
               )}
             </div>
@@ -208,18 +322,62 @@ const AnswerBody: React.FC<{ message: Message; onSelectChunk: (id: number) => vo
               </h3>
             )}
             <div className="pl-4 text-sm leading-[22.75px] text-law-muted">
-              <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>{linkMarkers(sec.body.trim())}</ReactMarkdown>
-              {message.isStreaming && isLast && <span className="cursor-blink" />}
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                rehypePlugins={message.isStreaming && isLast ? CURSOR_PLUGINS : undefined}
+                components={components}
+              >
+                {linkMarkers(sec.body.trim())}
+              </ReactMarkdown>
             </div>
           </section>
         );
       })}
     </div>
+    </CitationResolverContext.Provider>
   );
 };
 
+/* ---------- Hiệu ứng chữ chạy ---------- */
+// Server gửi token theo từng cụm (câu xã giao về một lần), nên chữ hiện dần theo khung hình cho mượt.
+// Tốc độ tối thiểu 120 ký tự/giây; phần còn chờ dài thì chạy nhanh hơn để đuổi kịp trong khoảng 1 giây.
+// Số chữ tính theo thời gian thực đã trôi qua, nên tab bị trình duyệt giảm nhịp hẹn giờ vẫn chạy đúng tốc độ.
+// Chỉ áp dụng cho câu trả lời đang sinh trong lúc xem; câu nạp lại từ lịch sử hiện ngay.
+const TYPE_CHARS_PER_SECOND = 120;
+const TYPE_CATCH_UP_MS = 1000;
+const TYPE_TICK_MS = 16;
+
+function useTypedMessage(message: Message): Message {
+  const full = message.content || '';
+  const [animate] = useState(() => Boolean(message.isStreaming));
+  const [shown, setShown] = useState(animate ? 0 : full.length);
+  // Nội dung bị xóa để sinh lại (sự kiện "reset"): đếm lại từ đầu để câu trả lời mới cũng chạy chữ
+  if (shown > full.length) setShown(full.length);
+  const visible = Math.min(shown, full.length);
+
+  useEffect(() => {
+    if (!animate || visible >= full.length) return;
+    const started = performance.now();
+    const id = window.setTimeout(() => {
+      const elapsed = Math.max(TYPE_TICK_MS, performance.now() - started);
+      const backlog = full.length - visible;
+      const step = Math.max(1, Math.round(Math.max((TYPE_CHARS_PER_SECOND * elapsed) / 1000, (backlog * elapsed) / TYPE_CATCH_UP_MS)));
+      let next = Math.min(full.length, visible + step);
+      // Không cắt giữa một ký tự gồm 2 mã UTF-16 (emoji)
+      if (next < full.length && /[\uD800-\uDBFF]/.test(full[next - 1])) next += 1;
+      setShown(next);
+    }, TYPE_TICK_MS);
+    return () => window.clearTimeout(id);
+  }, [animate, visible, full]);
+
+  if (!animate || visible >= full.length) return message;
+  return { ...message, content: full.slice(0, visible), isStreaming: true };
+}
+
 /* ---------- Tin nhắn của LawBot ---------- */
-const BotMessage: React.FC<ChatMessageProps> = ({ message, onSelectChunk, sessionToken, onSend, question }) => {
+const BotMessage: React.FC<ChatMessageProps> = ({ message: rawMessage, onSelectChunk, sessionToken, onSend, question, onSendAll }) => {
+  // Trong lúc chữ còn đang chạy, coi như vẫn đang phản hồi: căn cứ và thanh thao tác hiện sau khi chạy xong
+  const message = useTypedMessage(rawMessage);
   const [copied, setCopied] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportSent, setReportSent] = useState(false);
@@ -252,7 +410,7 @@ const BotMessage: React.FC<ChatMessageProps> = ({ message, onSelectChunk, sessio
   const status = message.stopped
     ? 'Đã dừng theo yêu cầu'
     : waiting
-      ? 'Đang xử lý căn cứ pháp lý...'
+      ? isSmalltalk ? 'Đang phản hồi...' : 'Đang xử lý căn cứ pháp lý...'
       : message.isStreaming
         ? 'Đang phản hồi trực tiếp...'
         : '';
@@ -322,6 +480,8 @@ const BotMessage: React.FC<ChatMessageProps> = ({ message, onSelectChunk, sessio
           text={cleanLegalContent(message.content || '').replace(/^⚠️\s*/, '')}
           onAsk={onSend}
           onReport={canRate && !rated ? () => setReportOpen(true) : undefined}
+          scopeLabel={message.scope ? scopeLabel(message.scope) : undefined}
+          onRetryAll={message.scope && question && onSendAll ? () => onSendAll(question) : undefined}
         />
         {reportOpen && <FeedbackReportForm onSubmit={handleReport} onCancel={() => setReportOpen(false)} />}
         {reportSent && <ReportThanks />}
@@ -374,25 +534,37 @@ const BotMessage: React.FC<ChatMessageProps> = ({ message, onSelectChunk, sessio
 
   return (
     <article className="flex w-full flex-col gap-4" aria-busy={message.isStreaming || undefined}>
-      {/* Phần đầu (Figma node 6:604); câu xã giao không có phần đầu */}
-      {!isSmalltalk && (
-        <header className="flex flex-wrap items-center gap-2">
-          <span className="flex size-7 items-center justify-center rounded-sm bg-law-chip">
-            <img src={iconBotScale} alt="" width={15} height={14.25} />
+      {/* Phần đầu (Figma node 6:604): mọi câu trả lời, kể cả câu xã giao, đều có logo và tên LawBot AI */}
+      <header className="flex flex-wrap items-center gap-2">
+        <span className="flex size-7 items-center justify-center rounded-sm bg-law-chip">
+          <img src={iconBotScale} alt="" width={15} height={14.25} />
+        </span>
+        <span className="flex items-baseline gap-1 font-semibold">
+          <span className="text-base leading-6 text-law-ink">LawBot AI</span>
+          <span className="text-[10px] leading-[14px] text-law-subtle">Pháp chế tự động</span>
+        </span>
+        {/* Câu hỏi gửi khi đang lọc một lĩnh vực: ghi rõ để người dùng biết câu trả lời chỉ dựa trên lĩnh vực đó */}
+        {message.scope && !isSmalltalk && (
+          <span className="rounded-sm bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold leading-[14px] text-amber-800 ring-1 ring-amber-200">
+            Lĩnh vực: {scopeLabel(message.scope)}
           </span>
-          <span className="flex items-baseline gap-1 font-semibold">
-            <span className="text-base leading-6 text-law-ink">LawBot AI</span>
-            <span className="text-[10px] leading-[14px] text-law-subtle">Pháp chế tự động</span>
-          </span>
-          {status && (
-            <>
-              <span className="px-1 text-sm leading-[22px] text-law-border" aria-hidden="true">•</span>
-              <span role="status" className={`text-xs font-medium leading-4 tracking-[0.3px] ${message.stopped ? 'text-law-subtle' : 'text-law-amber'}`}>
-                {status}
-              </span>
-            </>
-          )}
-        </header>
+        )}
+        {status && (
+          <>
+            <span className="px-1 text-sm leading-[22px] text-law-border" aria-hidden="true">•</span>
+            <span role="status" className={`text-xs font-medium leading-4 tracking-[0.3px] ${message.stopped ? 'text-law-subtle' : 'text-law-amber'}`}>
+              {status}
+            </span>
+          </>
+        )}
+      </header>
+
+      {/* Mô hình chính bị ngắt giữa chừng: câu trả lời đang được sinh lại từ đầu bằng mô hình dự phòng */}
+      {message.restarted && message.isStreaming && (
+        <p role="status" className="thinking-hint-in flex items-center gap-1.5 pl-9 text-xs italic leading-5 text-amber-700">
+          <span className="size-1.5 rounded-full bg-amber-500 motion-safe:animate-pulse" aria-hidden="true" />
+          Mô hình chính bị ngắt giữa chừng, đang trả lời lại từ đầu bằng mô hình dự phòng…
+        </p>
       )}
 
       {!isSmalltalk && message.rewritten_query && message.rewritten_query.trim().length > 3 && (

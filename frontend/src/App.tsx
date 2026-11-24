@@ -5,7 +5,8 @@ import { CitationDrawer } from './components/CitationDrawer';
 import { FeedbackPanel } from './components/FeedbackPanel';
 import { useLocation, useNavigate } from 'react-router-dom';
 import iconPanelToggle from './assets/figma/icon-panel-toggle.svg';
-import { OPEN_HISTORY_EVENT } from './utils/events';
+import { OPEN_HISTORY_EVENT, STATUS_REFRESH_EVENT } from './utils/events';
+import { NEW_CHAT_KEY, loadScopes, saveScopes, type Scope } from './utils/scope';
 import type { Message } from './types';
 import { fetchSessions, createNewSession, fetchSessionMessages, deleteSession, streamChat, updateSessionTitle, ChatRequestError } from './services/api';
 import {
@@ -22,8 +23,29 @@ import {
 // Màn hẹp hơn md (768px): thanh lịch sử là ngăn kéo đè lên trang, mặc định đóng
 const isNarrow = () => typeof window !== 'undefined' && !window.matchMedia('(min-width: 768px)').matches;
 
+// Màn rộng: nhớ người dùng đã thu gọn thanh lịch sử hay chưa. App bị gỡ khi sang trang Thủ tục,
+// nên nếu chỉ dùng useState thì quay lại trang Tư vấn thanh này lại tự mở ra
+const SIDEBAR_COLLAPSED_KEY = 'lawbot_sidebar_collapsed';
+const initialSidebarOpen = () => {
+  if (isNarrow()) return false;
+  try {
+    return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) !== '1';
+  } catch {
+    return true;
+  }
+};
+
 export function App() {
-  const [isSidebarOpen, setIsSidebarOpen] = useState(() => !isNarrow());
+  const [isSidebarOpen, setIsSidebarOpen] = useState(initialSidebarOpen);
+  // Chỉ ghi lựa chọn trên màn rộng: trên điện thoại ngăn lịch sử luôn mặc định đóng
+  useEffect(() => {
+    if (isNarrow()) return;
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, isSidebarOpen ? '0' : '1');
+    } catch {
+      // Trình duyệt chặn LocalStorage: vẫn chạy, chỉ không nhớ lựa chọn
+    }
+  }, [isSidebarOpen]);
   // Trên điện thoại: chọn xong một mục trong ngăn lịch sử thì đóng ngăn để thấy cuộc trò chuyện
   const closeDrawerOnNarrow = () => {
     if (isNarrow()) setIsSidebarOpen(false);
@@ -197,14 +219,30 @@ export function App() {
     }
   };
 
+  // Phạm vi tra cứu theo lĩnh vực, nhớ riêng cho từng phiên (LocalStorage). Cuộc trò chuyện mới chưa có phiên
+  // dùng khóa NEW_CHAT_KEY; khi server tạo phiên thì phạm vi chuyển sang phiên đó.
+  const [scopes, setScopes] = useState<Record<string, Scope>>(loadScopes);
+  const scopeKey = activeSessionId ?? NEW_CHAT_KEY;
+  const scope: Scope = scopes[scopeKey] ?? '';
+  const updateScopes = (fn: (prev: Record<string, Scope>) => Record<string, Scope>) =>
+    setScopes((prev) => {
+      const next = fn(prev);
+      saveScopes(next);
+      return next;
+    });
+  const changeScope = (s: Scope) => updateScopes((prev) => ({ ...prev, [scopeKey]: s }));
+
   // Handle sending a chat message with SSE streaming
-  const handleSendMessage = async (queryText: string) => {
+  const handleSendMessage = async (queryText: string, opts?: { scope?: Scope }) => {
     if (!queryText.trim()) return;
     // Câu trước còn đang trả lời (kể cả khi đã rời trang rồi quay lại): không gửi chồng, báo cho người dùng
     if (getChatState().isStreaming) {
       showNotice(BUSY_NOTICE);
       return;
     }
+    // Nút "Tìm lại trên toàn bộ văn bản" gửi với phạm vi khác: đổi luôn phạm vi của cuộc trò chuyện
+    const usedScope: Scope = opts?.scope ?? scope;
+    if (opts?.scope !== undefined && opts.scope !== scope) changeScope(opts.scope);
 
     const userMsg: Message = {
       id: Date.now(),
@@ -216,6 +254,7 @@ export function App() {
     const tempBotId = Date.now() + 1;
     const initialBotMsg: Message = {
       id: tempBotId,
+      clientKey: tempBotId,
       sender: 'bot',
       content: '',
       isStreaming: true,
@@ -223,6 +262,7 @@ export function App() {
       stageStartedAt: Date.now(),
       sentAt: Date.now(),
       created_at: new Date().toISOString(),
+      scope: usedScope || undefined,
     };
 
     // Gắn tin nhắn với phiên đang mở để effect nạp tin nhắn không ghi đè khi quay lại trang
@@ -239,11 +279,14 @@ export function App() {
           use_rewrite: true,
           use_rerank: true,
           top_k: 5,
+          category: usedScope || undefined,
           signal: controller.signal,
         },
         {
           onSession: (data) => {
             if (data.is_new || !activeSessionId) {
+              // Phạm vi đã chọn cho cuộc trò chuyện mới chuyển sang phiên vừa tạo; cuộc trò chuyện mới kế tiếp bắt đầu từ Toàn bộ
+              updateScopes((prev) => ({ ...prev, [data.session_id]: usedScope, [NEW_CHAT_KEY]: '' }));
               // Tin nhắn đang hiển thị chính là của phiên này: không nạp lại từ server
               patchChat({ activeSessionId: data.session_id, messagesFor: data.session_id });
               setSessions((prev) => {
@@ -278,7 +321,7 @@ export function App() {
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === tempBotId
-                  ? { ...m, stage: 'rerank', stageStartedAt: Date.now(), retrieverMs: data.retriever_ms }
+                  ? { ...m, stage: 'rerank', stageStartedAt: Date.now(), retrieverMs: data.retriever_ms, candidateCount: data.candidates }
                   : m
               )
             );
@@ -313,7 +356,15 @@ export function App() {
               )
             );
           },
+          onReset: () => {
+            // Mô hình bị ngắt giữa chừng: xóa phần đã hiện, câu trả lời được sinh lại từ đầu bằng mô hình dự phòng
+            setMessages((prev) =>
+              prev.map((m) => (m.id === tempBotId ? { ...m, content: '', firstTokenMs: undefined, restarted: true } : m))
+            );
+          },
           onDone: (data) => {
+            // Gemini vừa báo lỗi: nút trạng thái ở header chuyển sang "Gemini quá tải" ngay, không chờ lượt hỏi 30 giây
+            if (data.llm_error) window.dispatchEvent(new Event(STATUS_REFRESH_EVENT));
             setMessages((prev) =>
               prev.map((m) => {
                 if (m.id !== tempBotId) return m;
@@ -359,6 +410,7 @@ export function App() {
           },
           onError: (err) => {
             if (controller.signal.aborted) return;
+            window.dispatchEvent(new Event(STATUS_REFRESH_EVENT));
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === tempBotId
@@ -468,10 +520,12 @@ export function App() {
           onSendMessage={handleSendMessage}
           onSelectChunk={setSelectedChunkId}
           sessionToken={tokenOf(activeSessionId)}
-          onSelectSuggestion={handleSendMessage}
+          onSelectSuggestion={(q) => handleSendMessage(q)}
           onStop={handleStop}
           onNewSession={handleNewSession}
           draft={draft}
+          scope={scope}
+          onScopeChange={changeScope}
         />
       </main>
 

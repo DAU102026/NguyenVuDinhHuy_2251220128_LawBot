@@ -49,6 +49,11 @@ export interface TimingBreakdown {
 
 export interface Message {
   id?: number | string;
+  // Khóa React cố định cho tin nhắn tạo trên trình duyệt: id tạm bị thay bằng id thật khi server trả "done",
+  // giữ khóa này để component không bị dựng lại (hiệu ứng chữ chạy không bị cắt ngang)
+  clientKey?: number;
+  // Lĩnh vực người dùng đã chọn khi gửi câu hỏi này ('' hoặc không có = toàn bộ); chỉ có ở tin nhắn vừa gửi
+  scope?: string;
   role?: 'user' | 'assistant';
   sender: 'user' | 'bot';
   content: string;
@@ -70,6 +75,10 @@ export interface Message {
   stageStartedAt?: number;
   retrieverMs?: number;
   rerankerMs?: number;
+  // Số đoạn bước tìm kiếm trả về (sự kiện "progress"), hiện trong khung chờ
+  candidateCount?: number;
+  // Mô hình bị ngắt giữa chừng và câu trả lời đang được sinh lại bằng mô hình dự phòng (sự kiện "reset")
+  restarted?: boolean;
   // Toàn bộ nguồn đã gửi cho mô hình, đúng thứ tự [n] trong câu trả lời (chỉ có ở phiên đang mở)
   all_sources?: CitationSource[];
   // Người dùng bấm "Dừng" khi đang trả lời

@@ -598,7 +598,8 @@ def chat_stream_api(request):
         )
         t1_duration = round((time.time() - t1_start) * 1000, 1)
         # Báo giao diện đã xong bước tìm kiếm và đang xếp hạng lại (bước chiếm phần lớn thời gian chờ)
-        yield sse_event('progress', {'stage': 'rerank', 'retriever_ms': t1_duration})
+        # candidates: số đoạn tìm được, để khung chờ trên giao diện ghi "Tìm thấy 20 đoạn liên quan..."
+        yield sse_event('progress', {'stage': 'rerank', 'retriever_ms': t1_duration, 'candidates': len(initial_results)})
 
         # 5. Tầng 2: Reranker (Cross-Encoder) + Chốt chặn tin cậy Gatekeeper (BR-02)
         t2_start = time.time()
