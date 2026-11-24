@@ -21,6 +21,9 @@ langchain-google-genai>=2.0.0
 sentence-transformers>=3.0.0
 transformers>=4.40.0
 torch>=2.2.0
+# Reranker chạy bằng ONNX Runtime int8 (core/reranker_onnx.py); onnx dùng khi xuất/lượng tử hóa mô hình
+onnxruntime>=1.20.1
+onnx>=1.17.0
 accelerate>=0.28.0
 
 # PDF Processing & OCR (Tesseract cài trong Dockerfile)

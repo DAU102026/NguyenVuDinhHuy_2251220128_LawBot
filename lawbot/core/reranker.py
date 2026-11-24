@@ -49,6 +49,41 @@ def _get_reranker():
     return _reranker_model, _reranker_tokenizer
 
 
+# ============================================================
+# Bản ONNX Runtime int8 (core/reranker_onnx.py): nhanh hơn nhiều trên CPU
+# ============================================================
+# RERANKER_BACKEND: auto (mặc định: dùng ONNX int8 nếu đã có file, không thì PyTorch) | onnx | torch
+RERANKER_BACKEND = os.getenv('RERANKER_BACKEND', 'auto').strip().lower()
+_onnx_scorer = None
+_onnx_checked = False
+
+
+def _get_onnx_scorer():
+    """Nạp phiên ONNX một lần. Không có file / thiếu onnxruntime / lỗi nạp: trả None để dùng PyTorch."""
+    global _onnx_scorer, _onnx_checked
+    if _onnx_checked:
+        return _onnx_scorer
+    _onnx_checked = True
+    if RERANKER_BACKEND == 'torch':
+        return None
+    try:
+        from core.reranker_onnx import INT8_PATH, OnnxReranker
+        if not INT8_PATH.exists():
+            logger.info('Chưa có reranker ONNX int8 (%s), dùng PyTorch. Tạo bằng: python manage.py export_reranker_onnx', INT8_PATH)
+            return None
+        _onnx_scorer = OnnxReranker(INT8_PATH)
+        logger.info('Dùng reranker ONNX Runtime int8: %s', INT8_PATH)
+    except Exception as e:
+        logger.warning('Không nạp được reranker ONNX, dùng PyTorch: %s', e)
+        _onnx_scorer = None
+    return _onnx_scorer
+
+
+def reranker_backend() -> str:
+    """'onnx-int8' hoặc 'torch': bản đang được dùng (cho log, health, benchmark)."""
+    return 'onnx-int8' if _get_onnx_scorer() is not None else 'torch'
+
+
 def _sigmoid(x: float) -> float:
     """Chuyển đổi logit điểm số thành xác suất từ 0.0 đến 1.0."""
     try:
@@ -98,12 +133,18 @@ def rerank(
         logger.info(f"Giới hạn ứng viên Reranker: cắt từ {len(chunk_objs)} xuống {max_candidates} chunks")
         chunk_objs = chunk_objs[:max_candidates]
 
-    model, tokenizer = _get_reranker()
-
     # 3. Tạo các cặp [câu hỏi, nội dung đoạn trích]
     pairs = [[question, chunk.content] for chunk in chunk_objs]
 
-    # 4. Batch Inference với torch.inference_mode()
+    # 4a. ONNX Runtime int8 nếu đã có file (cùng thang logit, cùng sigmoid và ngưỡng phía sau)
+    onnx_scorer = _get_onnx_scorer()
+    if onnx_scorer is not None:
+        all_raw_scores = onnx_scorer.score(pairs, max_length=max_length, batch_size=batch_size)
+        return _finish(chunk_objs, all_raw_scores, use_sigmoid, top_n)
+
+    model, tokenizer = _get_reranker()
+
+    # 4b. Batch Inference với torch.inference_mode()
     all_raw_scores = []
     with torch.inference_mode():
         for i in range(0, len(pairs), batch_size):
@@ -122,6 +163,10 @@ def rerank(
             else:
                 all_raw_scores.extend(batch_scores.tolist())
 
+    return _finish(chunk_objs, all_raw_scores, use_sigmoid, top_n)
+
+
+def _finish(chunk_objs: list, all_raw_scores: List[float], use_sigmoid: bool, top_n: int) -> List[Tuple[Any, float]]:
     # 5. Gán điểm và chuyển đổi Sigmoid
     results = []
     for chunk, raw_score in zip(chunk_objs, all_raw_scores):

@@ -1210,3 +1210,53 @@ class CsrfTrustedOriginsTests(TestCase):
         from django.test import override_settings
         with override_settings(ALLOWED_HOSTS=[self.HOST], CSRF_TRUSTED_ORIGINS=[f'https://{self.HOST}']):
             self.assertEqual(self._post_login().status_code, 200)   # vào được form, chỉ báo sai mật khẩu
+
+
+# =====================================================================
+# Reranker: tự dùng ONNX Runtime int8 khi đã có file, không thì PyTorch
+# =====================================================================
+from unittest.mock import MagicMock  # noqa: E402
+
+
+class RerankerBackendTests(SimpleTestCase):
+    def setUp(self):
+        from core import reranker
+        self.reranker = reranker
+        reranker._onnx_scorer, reranker._onnx_checked = None, False
+
+    def tearDown(self):
+        self.reranker._onnx_scorer, self.reranker._onnx_checked = None, False
+
+    class _Chunk:
+        def __init__(self, content):
+            self.content = content
+
+    def test_falls_back_to_torch_when_int8_file_missing(self):
+        from pathlib import Path
+        with patch('core.reranker_onnx.INT8_PATH', Path('/khong/co/file.onnx')):
+            self.assertEqual(self.reranker.reranker_backend(), 'torch')
+
+    def test_torch_backend_forced_by_env(self):
+        with patch.object(self.reranker, 'RERANKER_BACKEND', 'torch'):
+            self.assertEqual(self.reranker.reranker_backend(), 'torch')
+
+    def test_uses_onnx_scores_without_loading_torch_model(self):
+        fake = MagicMock()
+        fake.score.return_value = [-2.0, 3.0, 0.0]
+        self.reranker._onnx_scorer, self.reranker._onnx_checked = fake, True
+        chunks = [self._Chunk('a'), self._Chunk('b'), self._Chunk('c')]
+        with patch.object(self.reranker, '_get_reranker') as torch_loader:
+            out = self.reranker.rerank('câu hỏi', chunks, top_n=2)
+        torch_loader.assert_not_called()
+        self.assertEqual([c.content for c, _ in out], ['b', 'c'])
+        self.assertAlmostEqual(out[0][1], 0.9526, places=4)   # sigmoid(3)
+        fake.score.assert_called_once()
+        self.assertEqual(fake.score.call_args.args[0], [['câu hỏi', 'a'], ['câu hỏi', 'b'], ['câu hỏi', 'c']])
+
+    def test_onnx_load_error_falls_back_to_torch(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.NamedTemporaryFile(suffix='.onnx') as f, \
+                patch('core.reranker_onnx.INT8_PATH', Path(f.name)), \
+                patch('core.reranker_onnx.OnnxReranker', side_effect=RuntimeError('file hỏng')):
+            self.assertEqual(self.reranker.reranker_backend(), 'torch')
