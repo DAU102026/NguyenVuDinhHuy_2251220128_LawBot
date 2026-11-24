@@ -35,7 +35,7 @@ from core.models import LegalDocument, Procedure, ProcedureStep, ProcedureDocume
 from core.retriever import retrieve_chunks, retrieve_with_scores, format_context_for_llm
 from core.reranker import rerank
 from core.cross_reference import extract_cross_references, resolve_cross_reference_chunks, filter_valid_references
-from core.llm import rewrite_query_for_legal_search, rewrite_and_classify_query, ask_gemini_stream, LEGAL_SYSTEM_PROMPT, LLM_UNAVAILABLE_MESSAGE, clean_legal_markdown
+from core.llm import rewrite_query_for_legal_search, rewrite_and_classify_query, ask_gemini_stream, LEGAL_SYSTEM_PROMPT, LLM_UNAVAILABLE_MESSAGE, clean_legal_markdown, llm_status
 from core.citation_matching import extract_used_sources
 from core.indexing import rebuild_procedure_chunks
 from core.procedure_content import (
@@ -306,6 +306,39 @@ def index_view(request):
             'feedback': '/api/feedback/',
         }
     }, status=200 if db_ok else 503)
+
+
+def health_api(request):
+    """Trạng thái cho nút "Trực tuyến" trên thanh đầu trang (AllowAny, GET).
+
+    Không gọi Gemini (tốn hạn mức): trạng thái Gemini lấy từ lần gọi gần nhất của hệ thống (core.llm.llm_status).
+    status: 'ok' | 'degraded' (Gemini đang quá tải, vẫn tra cứu được thủ tục) | 'down' (CSDL lỗi, 503).
+    """
+    if request.method != 'GET':
+        return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
+    try:
+        with connection.cursor() as cur:
+            cur.execute('SELECT 1')
+        db_ok = True
+    except Exception as e:
+        logger.error("Health: không truy vấn được CSDL: %s", e)
+        db_ok = False
+    llm = llm_status()
+
+    def iso(ts):
+        return datetime.fromtimestamp(ts, tz=timezone.get_current_timezone()).isoformat() if ts else None
+
+    status = 'down' if not db_ok else ('degraded' if llm['state'] == 'overloaded' else 'ok')
+    resp = JsonResponse({
+        'status': status,
+        'database': 'ok' if db_ok else 'unavailable',
+        'llm': llm['state'],
+        'llm_last_ok_at': iso(llm['last_ok']),
+        'llm_last_unavailable_at': iso(llm['last_unavailable']),
+        'checked_at': timezone.now().isoformat(),
+    }, status=200 if db_ok else 503)
+    resp['Cache-Control'] = 'no-store'
+    return resp
 
 
 @csrf_exempt

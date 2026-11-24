@@ -1443,3 +1443,68 @@ class PublicProcedureListApiTests(TestCase):
         ld = r.json()['procedure']['legal_documents'][0]
         self.assertEqual((ld['document_type'], ld['effective_date'], ld['issued_date'], ld['source_url']),
                          ('Luật', '01/01/2016', None, 'https://vbpl.vn/x'))
+
+
+# =====================================================================
+# API trạng thái cho nút "Trực tuyến" (/api/health/)
+# =====================================================================
+class HealthApiTests(TestCase):
+    """Báo máy chủ, CSDL và Gemini; trạng thái Gemini lấy từ lần gọi gần nhất, không gọi thử Gemini."""
+
+    def setUp(self):
+        cache.clear()
+
+    def test_ok_and_llm_unknown_before_any_gemini_call(self):
+        r = self.client.get('/api/health/')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r['Cache-Control'], 'no-store')
+        body = r.json()
+        self.assertEqual((body['status'], body['database'], body['llm']), ('ok', 'ok', 'unknown'))
+
+    def test_degraded_when_all_gemini_models_failed(self):
+        from core import llm
+        with patch.object(llm, 'get_gemini_client') as client:
+            client.return_value.models.generate_content.side_effect = RuntimeError('503 UNAVAILABLE')
+            with self.assertRaises(llm.GeminiUnavailableError):
+                llm.ask_gemini('xin chào')
+        body = self.client.get('/api/health/').json()
+        self.assertEqual((body['status'], body['llm']), ('degraded', 'overloaded'))
+        self.assertIsNotNone(body['llm_last_unavailable_at'])
+
+    def test_back_to_ok_after_a_successful_gemini_call(self):
+        from core import llm
+        llm._mark_llm(False)
+        with patch.object(llm, 'get_gemini_client') as client:
+            client.return_value.models.generate_content.return_value = MagicMock(text='trả lời')
+            llm.ask_gemini('xin chào')
+        body = self.client.get('/api/health/').json()
+        self.assertEqual((body['status'], body['llm']), ('ok', 'ok'))
+
+    def test_stream_interrupted_marks_gemini_unavailable(self):
+        from core import llm
+
+        def broken_stream(**_kwargs):
+            yield MagicMock(text='một phần')
+            raise RuntimeError('503 UNAVAILABLE')
+
+        with patch.object(llm, 'get_gemini_client') as client:
+            client.return_value.models.generate_content_stream.side_effect = broken_stream
+            with self.assertRaises(llm.GeminiUnavailableError):
+                list(llm.ask_gemini_stream('câu hỏi'))
+        self.assertEqual(self.client.get('/api/health/').json()['llm'], 'overloaded')
+
+    def test_old_failure_no_longer_reported_as_overloaded(self):
+        import time
+        from core import llm
+        cache.set(llm.LLM_LAST_UNAVAILABLE_KEY, time.time() - llm.LLM_UNAVAILABLE_WINDOW_SEC - 60)
+        self.assertEqual(self.client.get('/api/health/').json()['status'], 'ok')
+
+    def test_down_with_503_when_database_unavailable(self):
+        with patch('chatbot.views.connection') as conn:
+            conn.cursor.side_effect = Exception('connection refused')
+            r = self.client.get('/api/health/')
+        self.assertEqual(r.status_code, 503)
+        self.assertEqual((r.json()['status'], r.json()['database']), ('down', 'unavailable'))
+
+    def test_only_get_allowed(self):
+        self.assertEqual(self.client.post('/api/health/').status_code, 405)

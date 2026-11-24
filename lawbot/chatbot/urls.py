@@ -36,6 +36,9 @@ urlpatterns = [
     
     # API 10: Đánh giá Like/Dislike tin nhắn (SessionToken - bắt buộc kiểm tra quyền sở hữu)
     path('api/chat/messages/<int:message_id>/feedback/', views.message_feedback_api, name='message_feedback_api'),
+
+    # Trạng thái máy chủ, CSDL và Gemini cho nút "Trực tuyến" trên giao diện (AllowAny, không gọi Gemini)
+    path('api/health/', views.health_api, name='health_api'),
     
     # API 11: Tra cứu danh sách TTHC có lọc category, level, q (AllowAny)
     path('api/procedures/', views.procedures_list_api, name='procedures_list_api'),

@@ -38,6 +38,41 @@ _client: Optional[genai.Client] = None
 GEMINI_TIMEOUT_SEC = float(os.getenv('GEMINI_TIMEOUT_SEC', '30'))
 
 
+# ==========================================
+# TRẠNG THÁI GEMINI CHO API /api/health/
+# ==========================================
+# Ghi lại lần gọi Gemini thành công và lần cả chuỗi model đều không trả lời được, để nút trạng thái trên giao diện
+# báo "Gemini quá tải" mà không phải gọi thử Gemini (tốn hạn mức). Lưu trong cache Django (LocMem, 1 worker).
+LLM_LAST_OK_KEY = 'llm:last_ok'
+LLM_LAST_UNAVAILABLE_KEY = 'llm:last_unavailable'
+# Lỗi quá tải cũ hơn mốc này mà chưa có lần gọi nào sau đó thì coi như đã hết (không còn dữ liệu mới)
+LLM_UNAVAILABLE_WINDOW_SEC = 300
+
+
+def _mark_llm(ok: bool) -> None:
+    from django.core.cache import cache
+    import time
+    try:
+        cache.set(LLM_LAST_OK_KEY if ok else LLM_LAST_UNAVAILABLE_KEY, time.time(), 24 * 3600)
+    except Exception:  # cache lỗi không được làm hỏng câu trả lời
+        pass
+
+
+def llm_status() -> dict:
+    """'ok' | 'overloaded' | 'unknown' (chưa gọi Gemini lần nào từ khi khởi động), kèm mốc thời gian (epoch giây)."""
+    from django.core.cache import cache
+    import time
+    last_ok = cache.get(LLM_LAST_OK_KEY)
+    last_bad = cache.get(LLM_LAST_UNAVAILABLE_KEY)
+    if last_bad and (not last_ok or last_bad > last_ok) and time.time() - last_bad < LLM_UNAVAILABLE_WINDOW_SEC:
+        state = 'overloaded'
+    elif last_ok:
+        state = 'ok'
+    else:
+        state = 'unknown'
+    return {'state': state, 'last_ok': last_ok, 'last_unavailable': last_bad}
+
+
 def _http_options() -> types.HttpOptions:
     return types.HttpOptions(
         timeout=int(GEMINI_TIMEOUT_SEC * 1000),
@@ -211,12 +246,14 @@ def ask_gemini(
                 contents=prompt,
                 config=config,
             )
+            _mark_llm(True)
             return clean_legal_markdown(response.text or "")
         except Exception as e:
             logger.warning("Lỗi gọi Gemini với model %s: %s. Thử model tiếp theo trong chuỗi fallback...", m, e)
             last_error = e
             continue
 
+    _mark_llm(False)
     logger.error("Tất cả các model Gemini đều không phản hồi: %s", last_error)
     # Báo lỗi thay vì trả câu thông báo như một câu trả lời, để nơi gọi (benchmark, Rewriter) không
     # nhầm thông báo quá tải là nội dung do mô hình sinh ra
@@ -269,15 +306,18 @@ def ask_gemini_stream(
                 if chunk.text:
                     emitted = True
                     yield chunk.text
+            _mark_llm(True)
             return
         except Exception as e:
             if emitted:
                 # Đã gửi một phần câu trả lời: không nối câu trả lời của model khác vào phía sau
+                _mark_llm(False)
                 logger.error("Stream model %s bị ngắt giữa chừng: %s", m, e)
                 raise GeminiUnavailableError(f"Stream bị ngắt giữa chừng ({m})") from e
             logger.warning("Lỗi stream với model %s: %s. Thử model tiếp theo trong chuỗi fallback...", m, e)
             continue
 
+    _mark_llm(False)
     logger.error("Tất cả các model Gemini đều không phản hồi khi stream.")
     raise GeminiUnavailableError("Tất cả các model Gemini đều không phản hồi")
 
