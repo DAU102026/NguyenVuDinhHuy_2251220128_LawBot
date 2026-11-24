@@ -91,6 +91,11 @@ CORS_ALLOWED_ORIGINS = [
     ).split(',') if o.strip()
 ]
 CORS_ALLOW_CREDENTIALS = False   # xác thực bằng header (X-Session-Token, Bearer), không dùng cookie
+
+# Khi chạy sau HTTPS (Cloudflare Tunnel, Let's Encrypt...), trang /admin gửi form kèm Origin https://ten-mien;
+# Django chỉ chấp nhận origin có trong danh sách này, thiếu thì đăng nhập admin báo lỗi CSRF 403.
+# Ví dụ: CSRF_TRUSTED_ORIGINS=https://ten-mien-cua-ban,https://*.trycloudflare.com
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()]
 from corsheaders.defaults import default_headers  # noqa: E402
 CORS_ALLOW_HEADERS = (*default_headers, 'x-session-token')
 CORS_EXPOSE_HEADERS = ['Retry-After']
