@@ -1,9 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import type { Message } from '../types';
 import { ChatMessageItem } from './ChatMessage';
+import { ScopePicker } from './ScopePicker';
+import type { Scope } from '../utils/scope';
 import { parseServerDate } from '../utils/formatters';
 import iconArrowRight from '../assets/figma/icon-arrow-right.svg';
-import iconScopeScale from '../assets/figma/icon-scope-scale.svg';
 import iconSend from '../assets/figma/icon-send.svg';
 import iconBan from '../assets/figma/icon-ban.svg';
 import iconListCheck from '../assets/figma/icon-list-check.svg';
@@ -31,7 +32,11 @@ const scrubIds = (text: string, replacement: string) =>
 interface ChatPanelProps {
   messages: Message[];
   isStreaming: boolean;
-  onSendMessage: (query: string) => void;
+  // opts.scope: gửi với phạm vi khác phạm vi đang chọn (nút "Tìm lại trên toàn bộ văn bản")
+  onSendMessage: (query: string, opts?: { scope?: Scope }) => void;
+  // Phạm vi tra cứu theo lĩnh vực của cuộc trò chuyện đang mở ('' = toàn bộ)
+  scope: Scope;
+  onScopeChange: (scope: Scope) => void;
   onSelectChunk: (chunkId: number) => void;
   onSelectSuggestion: (question: string) => void;
   sessionToken?: string;
@@ -68,6 +73,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onStop,
   onNewSession,
   draft,
+  scope,
+  onScopeChange,
 }) => {
   const [input, setInput] = useState('');
   // Nhận câu soạn sẵn một lần cho mỗi lượt điều hướng (điều chỉnh state ngay khi render, không qua effect)
@@ -84,14 +91,74 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
+  // Bám đáy: người đọc đang ở gần cuối thì khung tự cuộn theo nội dung (kể cả khi chữ đang chạy dần, lúc đó
+  // không có tin nhắn mới nên effect theo messages không chạy). Người đọc tự cuộn lên thì thôi bám, không kéo họ xuống;
+  // cuộn lại gần đáy, bấm nút cuộn xuống hoặc gửi câu hỏi mới thì bám lại.
+  const stickToBottom = useRef(true);
+  const lastScrollTop = useRef(0);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const prevCount = useRef(messages.length);
+
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (messages.length > prevCount.current) stickToBottom.current = true; // vừa gửi câu hỏi mới
+    prevCount.current = messages.length;
+    if (stickToBottom.current) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isStreaming]);
+
+  // Nút cuộn xuống: cuộn theo đường cong tăng tốc rồi hãm dần (như tay kéo trang xuống) thay vì cuộn đều.
+  // Vị trí tính theo thời gian thực đã trôi qua nên tab bị giảm nhịp khung hình vẫn tới đích đúng lúc.
+  const [pulling, setPulling] = useState(false);
+  const pullAnim = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (pullAnim.current) cancelAnimationFrame(pullAnim.current);
+  }, []);
+  const pullToBottom = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    if (pullAnim.current) cancelAnimationFrame(pullAnim.current);
+    const start = el.scrollTop;
+    const distance = el.scrollHeight - el.clientHeight - start;
+    if (distance <= 0) return;
+    const duration = Math.min(900, Math.max(400, distance * 0.5));
+    const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+    const t0 = performance.now();
+    setPulling(true);
+    const step = (now: number) => {
+      const t = Math.min(1, (now - t0) / duration);
+      // Đích tính lại mỗi khung: câu trả lời đang chạy chữ làm trang dài thêm
+      el.scrollTop = start + (el.scrollHeight - el.clientHeight - start) * easeInOutCubic(t);
+      if (t < 1) {
+        pullAnim.current = requestAnimationFrame(step);
+      } else {
+        pullAnim.current = null;
+        setPulling(false);
+      }
+    };
+    pullAnim.current = requestAnimationFrame(step);
+  };
+
+  // Nội dung cao thêm (chữ đang chạy, khung chờ, căn cứ hiện ra) mà người đọc đang bám đáy thì cuộn theo ngay
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    const content = contentRef.current;
+    if (!el || !content || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      // Đang chạy hoạt ảnh nút cuộn xuống thì để hoạt ảnh tự tới đích
+      if (stickToBottom.current && !pullAnim.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(content);
+    return () => ro.disconnect();
+  }, []);
 
   const handleScroll = () => {
     if (!scrollContainerRef.current) return;
     const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef.current;
-    setShowScrollBottom(scrollHeight - scrollTop - clientHeight >= 150);
+    const distance = scrollHeight - scrollTop - clientHeight;
+    setShowScrollBottom(distance >= 150);
+    // Chỉ cuộn lên mới là người đọc tự cuộn: trang tự cuộn luôn đi xuống, nội dung dài thêm không đổi scrollTop
+    if (distance < 120) stickToBottom.current = true;
+    else if (scrollTop < lastScrollTop.current - 2) stickToBottom.current = false;
+    lastScrollTop.current = scrollTop;
   };
 
   const userCount = messages.filter((m) => m.sender === 'user').length;
@@ -125,7 +192,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   return (
     <div className="relative flex h-full min-w-0 flex-1 flex-col bg-law-bg">
       <div ref={scrollContainerRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[720px] px-4 pb-4 pt-8 sm:px-0">
+        <div ref={contentRef} className="mx-auto w-full max-w-[720px] px-4 pb-4 pt-8 sm:px-0">
           {isEmpty ? (
             <div className="pb-4">
               <span className="inline-block rounded-sm bg-law-chip px-2 py-0.5 text-[10px] font-medium leading-[14px] tracking-[0.25px] text-law-amber">
@@ -186,11 +253,12 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               </div>
               {messages.map((msg, index) => (
                 <ChatMessageItem
-                  key={msg.id || index}
+                  key={msg.clientKey ?? (msg.id || index)}
                   message={msg}
                   onSelectChunk={onSelectChunk}
                   sessionToken={sessionToken}
                   onSend={isStreaming || isLocked ? undefined : onSendMessage}
+                  onSendAll={isStreaming || isLocked ? undefined : (q: string) => onSendMessage(q, { scope: '' })}
                   question={msg.sender === 'bot' ? messages.slice(0, index).reverse().find((m) => m.sender === 'user')?.content : undefined}
                 />
               ))}
@@ -200,25 +268,30 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         </div>
       </div>
 
-      {showScrollBottom && !isEmpty && (
+      {!isEmpty && (
         <button
           type="button"
-          onClick={() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })}
-          // Giữa khung chat, ngay trên ô nhập (ô nhập trên điện thoại thấp hơn nên nút cũng thấp hơn)
-          className="absolute bottom-28 left-1/2 z-20 flex size-9 -translate-x-1/2 items-center justify-center rounded-full bg-white text-law-navy shadow-law-card ring-1 ring-law-border/40 transition-colors hover:bg-law-surface md:bottom-48"
+          onClick={pullToBottom}
+          tabIndex={showScrollBottom ? 0 : -1}
+          aria-hidden={!showScrollBottom}
+          // Mép phải khung chat, ngay trên ô nhập. Lớp z-10 thấp hơn khung soạn câu hỏi (z-20) để menu chọn phạm vi
+          // trên điện thoại luôn nằm trên nút này. Hiện/ẩn bằng trượt + mờ dần thay vì bật tắt đột ngột.
+          className={`scroll-pull-btn absolute bottom-28 right-4 z-10 flex size-9 items-center justify-center rounded-full bg-white text-law-navy shadow-law-card ring-1 ring-law-border/40 transition-[opacity,transform,background-color] duration-200 hover:bg-law-surface sm:right-6 md:bottom-48 ${
+            showScrollBottom ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-2 opacity-0'
+          }`}
           aria-label="Cuộn xuống tin nhắn mới nhất"
           title="Cuộn xuống tin nhắn mới nhất"
         >
           <span
             aria-hidden="true"
-            className="inline-block bg-current"
+            className={`inline-block bg-current ${pulling ? 'scroll-pull-arrow-active' : 'scroll-pull-arrow'}`}
             style={{ width: 12, height: 7.4, WebkitMask: `url("${iconChevron}") center / contain no-repeat`, mask: `url("${iconChevron}") center / contain no-repeat` }}
           />
         </button>
       )}
 
-      {/* Ô nhập câu hỏi theo Figma (node 1:147) */}
-      <div className="px-4 sm:px-0">
+      {/* Ô nhập câu hỏi theo Figma (node 1:147). z-20: menu chọn phạm vi mở lên trên nằm đè nút cuộn xuống */}
+      <div className="relative z-20 px-4 sm:px-0">
         <div className="mx-auto w-full max-w-[720px] pb-3 pt-4">
           {isLocked ? (
             // Trạng thái khóa khi đủ 20 câu hỏi (Figma node 60:3759)
@@ -274,14 +347,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 placeholder={messages.length ? "Đặt câu hỏi pháp lý tiếp theo..." : "Nhập câu hỏi pháp lý hoặc tình huống thực tế của bạn..."}
                 className="max-h-40 w-full resize-none bg-transparent text-sm leading-[22.75px] text-law-ink placeholder:text-law-subtle/70 focus:outline-none max-md:max-h-32 max-md:min-h-9 max-md:px-1 max-md:py-[6.6px] max-md:[field-sizing:content] md:min-h-[68px]"
               />
-              <div className="flex shrink-0 items-center justify-between md:pt-2 md:shadow-[inset_0_1px_0_rgba(18,28,38,0.04)]">
-                <span
-                  className="flex items-center gap-1 rounded-sm px-2.5 py-1 max-md:hidden text-xs font-medium leading-4 tracking-[0.24px] text-law-muted"
-                  title="Hệ thống tra cứu trên toàn bộ 29 văn bản và 50 thủ tục đã nạp"
-                >
-                  <img src={iconScopeScale} alt="" width={13.3333} height={12.6667} />
-                  Toàn bộ hệ thống văn bản
-                </span>
+              {/* gap-2.5: trên điện thoại hàng này co lại, nút phạm vi (có chấm vàng ở góc) không dính vào nút gửi */}
+              <div className="flex shrink-0 items-center justify-between gap-2.5 md:pt-2 md:shadow-[inset_0_1px_0_rgba(18,28,38,0.04)]">
+                <ScopePicker value={scope} onChange={onScopeChange} disabled={isLocked} />
                 <div className="flex items-center gap-2 md:gap-3">
                   {input.length > MAX_QUESTION_LENGTH - 100 && (
                     <span className={`text-[11px] ${input.length >= MAX_QUESTION_LENGTH ? 'font-medium text-red-700' : 'text-law-subtle'}`}>

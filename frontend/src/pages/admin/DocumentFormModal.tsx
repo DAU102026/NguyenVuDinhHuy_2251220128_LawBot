@@ -32,6 +32,8 @@ export const DocumentFormModal: React.FC<Props> = ({ mode, doc, onClose, onDone,
   const [issued, setIssued] = useState(doc?.issued_date_iso || '');
   const [effective, setEffective] = useState(doc?.effective_date_iso || '');
   const [source, setSource] = useState(doc?.source_url || '');
+  // Lĩnh vực cho bộ lọc phạm vi tra cứu ở trang Tư vấn; để trống thì văn bản được tìm ở mọi phạm vi
+  const [category, setCategory] = useState(doc?.category || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [existingId, setExistingId] = useState<number | null>(null);
@@ -79,6 +81,7 @@ export const DocumentFormModal: React.FC<Props> = ({ mode, doc, onClose, onDone,
         if (issued) form.append('issued_date', issued);
         if (effective) form.append('effective_date', effective);
         if (source.trim()) form.append('source_url', source.trim());
+        if (category) form.append('category', category);
         const res = await uploadAdminDocument(form);
         const ocr = res.extraction?.method === 'ocr' ? ' (đọc bằng OCR, nên rà lại nội dung)' : '';
         onDone(`${res.message}${ocr}`);
@@ -91,6 +94,7 @@ export const DocumentFormModal: React.FC<Props> = ({ mode, doc, onClose, onDone,
           issued_date: issued,
           effective_date: effective,
           source_url: source.trim(),
+          category,
         });
         onDone(`Đã cập nhật thông tin văn bản ${number.trim()}.`);
       }
@@ -190,6 +194,16 @@ export const DocumentFormModal: React.FC<Props> = ({ mode, doc, onClose, onDone,
                   <option key={t}>{t}</option>
                 ))}
               </select>
+            </label>
+            <label className="flex flex-col gap-1.5 sm:col-span-2">
+              <span className={label}>Lĩnh vực</span>
+              <select value={category} onChange={(e) => setCategory(e.target.value)} className={field}>
+                <option value="">Chưa phân loại (tìm ở mọi phạm vi)</option>
+                <option value="Hộ tịch">Hộ tịch</option>
+                <option value="Đất đai">Đất đai</option>
+                <option value="Lao động">Lao động – BHXH</option>
+              </select>
+              <span className="text-[11px] leading-4 text-law-subtle">Dùng cho bộ lọc phạm vi tra cứu ở trang Tư vấn.</span>
             </label>
             <label className="flex flex-col gap-1.5">
               <span className={label}>Ngày ban hành</span>

@@ -82,6 +82,8 @@ export interface AdminDocument {
   needs_review: boolean;
   chunk_count: number;
   domain: string;
+  // Lĩnh vực đã gán cho bộ lọc phạm vi ('' = chưa phân loại)
+  category?: string;
   source_url: string;
   updated_at: string;
   last_checked_iso: string | null;

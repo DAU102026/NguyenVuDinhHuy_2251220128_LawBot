@@ -506,8 +506,30 @@ class RetrieverTopKTests(TestCase):
 
     @patch('chatbot.views.rerank', return_value=[])
     @patch('chatbot.views.retrieve_with_scores', return_value=[])
-    def test_chat_stream_caps_requested_initial_k_at_40(self, mock_retrieve, _mock_rerank):
+    def test_chat_stream_ignores_client_initial_k(self, mock_retrieve, _mock_rerank):
+        # Người dùng công khai không được tăng số ứng viên rerank (CPU, 1 worker)
         self._ask('/api/chat/stream/', {'q': 'thủ tục đăng ký khai sinh', 'initial_k': 100})
+        self.assertEqual(mock_retrieve.call_args.kwargs['top_k'], 20)
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_chat_stream_caps_top_k_at_5_without_rerank(self, mock_retrieve, _mock_rerank):
+        # Tắt rerank thì top_k đi thẳng vào truy xuất và prompt Gemini: không được vượt Top-5
+        self._ask('/api/chat/stream/', {'q': 'thủ tục đăng ký khai sinh', 'top_k': 5000, 'rerank': False})
+        self.assertEqual(mock_retrieve.call_args.kwargs['top_k'], 5)
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_chat_stream_raises_non_positive_top_k_to_1(self, mock_retrieve, _mock_rerank):
+        self._ask('/api/chat/stream/', {'q': 'thủ tục đăng ký khai sinh', 'top_k': -3, 'rerank': False})
+        self.assertEqual(mock_retrieve.call_args.kwargs['top_k'], 1)
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_inspector_query_api_caps_requested_initial_k_at_40(self, mock_retrieve, _mock_rerank):
+        from django.contrib.auth.models import User
+        self.client.force_login(User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        self._ask('/api/query/', {'q': 'thủ tục đăng ký khai sinh', 'use_rewrite': False, 'initial_k': 100})
         self.assertEqual(mock_retrieve.call_args.kwargs['top_k'], 40)
 
     @patch('chatbot.views.rerank', return_value=[])
@@ -1421,3 +1443,233 @@ class PublicProcedureListApiTests(TestCase):
         ld = r.json()['procedure']['legal_documents'][0]
         self.assertEqual((ld['document_type'], ld['effective_date'], ld['issued_date'], ld['source_url']),
                          ('Luật', '01/01/2016', None, 'https://vbpl.vn/x'))
+
+
+# =====================================================================
+# API trạng thái cho nút "Trực tuyến" (/api/health/)
+# =====================================================================
+class HealthApiTests(TestCase):
+    """Báo máy chủ, CSDL và Gemini; trạng thái Gemini lấy từ lần gọi gần nhất, không gọi thử Gemini."""
+
+    def setUp(self):
+        cache.clear()
+
+    def test_ok_and_llm_unknown_before_any_gemini_call(self):
+        r = self.client.get('/api/health/')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r['Cache-Control'], 'no-store')
+        body = r.json()
+        self.assertEqual((body['status'], body['database'], body['llm']), ('ok', 'ok', 'unknown'))
+
+    def test_degraded_when_all_gemini_models_failed(self):
+        from core import llm
+        with patch.object(llm, 'get_gemini_client') as client:
+            client.return_value.models.generate_content.side_effect = RuntimeError('503 UNAVAILABLE')
+            with self.assertRaises(llm.GeminiUnavailableError):
+                llm.ask_gemini('xin chào')
+        body = self.client.get('/api/health/').json()
+        self.assertEqual((body['status'], body['llm']), ('degraded', 'overloaded'))
+        self.assertIsNotNone(body['llm_last_unavailable_at'])
+
+    def test_back_to_ok_after_a_successful_gemini_call(self):
+        from core import llm
+        llm._mark_llm(False)
+        with patch.object(llm, 'get_gemini_client') as client:
+            client.return_value.models.generate_content.return_value = MagicMock(text='trả lời')
+            llm.ask_gemini('xin chào')
+        body = self.client.get('/api/health/').json()
+        self.assertEqual((body['status'], body['llm']), ('ok', 'ok'))
+
+    def test_stream_interrupted_marks_gemini_unavailable(self):
+        from core import llm
+
+        def broken_stream(**_kwargs):
+            yield MagicMock(text='một phần')
+            raise RuntimeError('503 UNAVAILABLE')
+
+        with patch.object(llm, 'get_gemini_client') as client:
+            client.return_value.models.generate_content_stream.side_effect = broken_stream
+            with self.assertRaises(llm.GeminiUnavailableError):
+                list(llm.ask_gemini_stream('câu hỏi'))
+        self.assertEqual(self.client.get('/api/health/').json()['llm'], 'overloaded')
+
+    def test_old_failure_no_longer_reported_as_overloaded(self):
+        import time
+        from core import llm
+        cache.set(llm.LLM_LAST_UNAVAILABLE_KEY, time.time() - llm.LLM_UNAVAILABLE_WINDOW_SEC - 60)
+        self.assertEqual(self.client.get('/api/health/').json()['status'], 'ok')
+
+    def test_down_with_503_when_database_unavailable(self):
+        with patch('chatbot.views.connection') as conn:
+            conn.cursor.side_effect = Exception('connection refused')
+            r = self.client.get('/api/health/')
+        self.assertEqual(r.status_code, 503)
+        self.assertEqual((r.json()['status'], r.json()['database']), ('down', 'unavailable'))
+
+    def test_only_get_allowed(self):
+        self.assertEqual(self.client.post('/api/health/').status_code, 405)
+
+
+# =====================================================================
+# Phạm vi tra cứu theo lĩnh vực (bộ chọn "Toàn bộ / Hộ tịch / Đất đai / Lao động – BHXH")
+# =====================================================================
+class ScopeFilterTests(TestCase):
+    """Lọc chunk theo lĩnh vực: văn bản luật theo LegalDocument.category, thủ tục theo Procedure.category;
+    văn bản chưa phân loại vẫn được tìm ở mọi phạm vi."""
+
+    def setUp(self):
+        cache.clear()
+        mk_doc = lambda num, cat: LegalDocument.objects.create(
+            title=f'Văn bản {num}', document_number=num, document_type='Luật', content='x', category=cat)
+        mk_chunk = lambda **kw: DocumentChunk.objects.create(reference='Điều 1', content='x', embedding=[0.1] * 1024, **kw)
+        self.c_hotich = mk_chunk(legal_document=mk_doc('1/HT', 'Hộ tịch'))
+        self.c_datdai = mk_chunk(legal_document=mk_doc('2/DD', 'Đất đai'))
+        self.c_chua_phan_loai = mk_chunk(legal_document=mk_doc('3/X', ''))
+        mk_proc = lambda code, cat: Procedure.objects.create(name=f'Thủ tục {code}', procedure_code=code, category=cat)
+        self.p_laodong = mk_chunk(procedure=mk_proc('LD', 'Lao động'), chunk_type='procedure')
+        self.p_baohiem = mk_chunk(procedure=mk_proc('BH', 'Bảo hiểm'), chunk_type='procedure')
+        self.p_datdai = mk_chunk(procedure=mk_proc('DD', 'Đất đai'), chunk_type='procedure')
+
+    def _ids(self, category):
+        from core.retriever import retrieve_with_scores
+        with patch('core.retriever.get_embedding', return_value=[0.1] * 1024):
+            return {c.id for c, _ in retrieve_with_scores('câu hỏi', top_k=50, category=category)}
+
+    def test_no_scope_returns_everything(self):
+        self.assertEqual(len(self._ids(None)), 6)
+
+    def test_dat_dai_keeps_land_laws_procedures_and_uncategorized(self):
+        self.assertEqual(self._ids('Đất đai'), {self.c_datdai.id, self.p_datdai.id, self.c_chua_phan_loai.id})
+
+    def test_lao_dong_includes_insurance_procedures(self):
+        self.assertEqual(self._ids('Lao động'), {self.p_laodong.id, self.p_baohiem.id, self.c_chua_phan_loai.id})
+
+    def test_unknown_scope_is_ignored(self):
+        self.assertEqual(len(self._ids('Hình sự')), 6)
+
+    def test_migration_maps_all_29_documents_to_valid_scopes(self):
+        import importlib
+        from core.retriever import RETRIEVAL_SCOPES
+        mig = importlib.import_module('core.migrations.0007_legaldocument_category')
+        self.assertEqual(len(mig.CATEGORY_BY_NUMBER), 29)
+        self.assertTrue(set(mig.CATEGORY_BY_NUMBER.values()) <= set(RETRIEVAL_SCOPES))
+
+
+class ChatStreamScopeTests(TestCase):
+    """API chat nhận category, chỉ truyền phạm vi hợp lệ xuống bộ truy xuất; từ chối trong một lĩnh vực thì nhắc chọn Toàn bộ."""
+
+    def setUp(self):
+        cache.clear()
+
+    def _ask(self, payload):
+        resp = self.client.post('/api/chat/stream/', data=json.dumps(payload), content_type='application/json')
+        return b''.join(resp.streaming_content).decode('utf-8')
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_valid_scope_passed_and_refusal_mentions_it(self, mock_retrieve, _rerank):
+        body = self._ask({'q': 'thủ tục đăng ký khai sinh', 'category': 'Đất đai', 'use_rewrite': False})
+        self.assertEqual(mock_retrieve.call_args.kwargs['category'], 'Đất đai')
+        self.assertIn('trong lĩnh vực Đất đai mà bạn đã chọn', body)
+        self.assertIn('"scope": "Đất đai"', body)
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_invalid_or_missing_scope_means_everything(self, mock_retrieve, _rerank):
+        body = self._ask({'q': 'thủ tục đăng ký khai sinh', 'category': 'Hình sự', 'use_rewrite': False})
+        self.assertIsNone(mock_retrieve.call_args.kwargs['category'])
+        self.assertIn('trong phạm vi cơ sở dữ liệu hiện tại', body)
+
+
+@patch('core.embedding.get_embeddings_batch', side_effect=_fake_embeddings)
+class AdminDocumentCategoryTests(TestCase):
+    def setUp(self):
+        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+
+    def _upload(self, **extra):
+        return self.client.post('/api/admin/documents/upload/', {
+            'title': 'Luật thử', 'doc_type': 'Luật', 'number': '88/2026/QH15', 'content': _LAW_TEXT, **extra})
+
+    def test_upload_saves_category(self, _emb):
+        resp = self._upload(category='Hộ tịch')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(LegalDocument.objects.get(document_number='88/2026/QH15').category, 'Hộ tịch')
+
+    def test_upload_rejects_unknown_category(self, _emb):
+        self.assertEqual(self._upload(category='Hình sự').status_code, 400)
+        self.assertFalse(LegalDocument.objects.filter(document_number='88/2026/QH15').exists())
+
+    def test_edit_changes_and_clears_category(self, _emb):
+        self._upload(category='Đất đai')
+        doc = LegalDocument.objects.get(document_number='88/2026/QH15')
+        put = lambda data: self.client.put(f'/api/admin/documents/{doc.id}/', data=json.dumps(data), content_type='application/json')
+        self.assertEqual(put({'category': 'Lao động'}).status_code, 200)
+        doc.refresh_from_db()
+        self.assertEqual(doc.category, 'Lao động')
+        self.assertEqual(put({'category': ''}).status_code, 200)
+        doc.refresh_from_db()
+        self.assertEqual(doc.category, '')
+        self.assertEqual(put({'category': 'Hình sự'}).status_code, 400)
+
+
+# =====================================================================
+# Gemini bị ngắt giữa chừng: sinh lại từ đầu bằng mô hình dự phòng thay vì báo quá tải ngay
+# =====================================================================
+class StreamRestartTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    @patch('chatbot.views.ask_gemini_stream')
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_reset_event_and_only_regenerated_answer_is_saved(self, mock_retrieve, mock_rerank, mock_gemini):
+        from core.llm import STREAM_RESET
+        doc = LegalDocument.objects.create(document_number='07/2024/QH15', title='Luật Z', document_type='Luật', status='active')
+        c1 = DocumentChunk.objects.create(legal_document=doc, reference='Điều 4', content='A')
+        mock_retrieve.return_value = [(c1, 0.8)]
+        mock_rerank.return_value = [(c1, 0.9)]
+        mock_gemini.return_value = iter(['Phần dở của mô hình chính', STREAM_RESET, 'Theo Điều 4 [1], câu trả lời đầy đủ.'])
+
+        resp = self.client.post('/api/chat/stream/', data=json.dumps({'q': 'hỏi luật Z'}), content_type='application/json')
+        events = parse_sse_events(b''.join(resp.streaming_content).decode('utf-8'))
+        types = [t for t, _ in events]
+        self.assertIn('reset', types)
+        self.assertLess(types.index('reset'), len(types) - 1 - types[::-1].index('token'))  # có token sau reset
+        done = next(d for t, d in events if t == 'done')
+        self.assertFalse(done.get('llm_error'))
+        self.assertTrue(mock_gemini.call_args.kwargs['restart_on_interrupt'])
+        bot = ChatMessage.objects.get(id=done['message_id'])
+        self.assertEqual(bot.content, 'Theo Điều 4 [1], câu trả lời đầy đủ.')
+        self.assertFalse(bot.is_unanswered)
+
+
+class AskGeminiStreamRestartTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def _client(self, behaviours):
+        """behaviours: danh sách theo thứ tự model; mỗi phần tử là list chunk, chuỗi 'BREAK' = ngắt tại đó."""
+        calls = iter(behaviours)
+
+        def stream(**_kwargs):
+            for part in next(calls):
+                if part == 'BREAK':
+                    raise RuntimeError('503 UNAVAILABLE')
+                yield MagicMock(text=part)
+
+        client = MagicMock()
+        client.models.generate_content_stream.side_effect = stream
+        return client
+
+    def test_interrupted_model_restarts_with_next_fallback(self):
+        from core import llm
+        with patch.object(llm, 'get_gemini_client', return_value=self._client([['phần dở', 'BREAK'], ['câu ', 'đầy đủ']])):
+            out = list(llm.ask_gemini_stream('câu hỏi', restart_on_interrupt=True))
+        self.assertEqual(out, ['phần dở', llm.STREAM_RESET, 'câu ', 'đầy đủ'])
+
+    def test_all_models_interrupted_still_raises(self):
+        from core import llm
+        n = 1 + len([m for m in llm.FALLBACK_MODELS if m != llm.DEFAULT_MODEL])
+        with patch.object(llm, 'get_gemini_client', return_value=self._client([['dở', 'BREAK']] * n)):
+            with self.assertRaises(llm.GeminiUnavailableError):
+                list(llm.ask_gemini_stream('câu hỏi', restart_on_interrupt=True))

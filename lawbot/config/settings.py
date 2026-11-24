@@ -215,6 +215,9 @@ RAG_CONFIDENCE_THRESHOLD = float(os.getenv('RAG_CONFIDENCE_THRESHOLD', '0.20'))
 # Số ứng viên Bi-Encoder đưa vào Reranker (Top-20, mục 3.5 & 5.2.2). Trần 40 chỉ để thử nghiệm trên RAG Inspector.
 RAG_INITIAL_TOP_K = int(os.getenv('RAG_INITIAL_TOP_K', '20'))
 RAG_INITIAL_TOP_K_MAX = 40
+# Số đoạn nguồn gửi cho Gemini (Top-5). API chat công khai không cho người dùng nâng số này,
+# vì mỗi đoạn thêm làm tăng token gửi Gemini (hạn mức dùng chung cho mọi người).
+RAG_TOP_K = 5
 
 # BR-06: lịch sử trò chuyện ẩn danh được giữ tối đa 30 ngày kể từ lần hoạt động cuối, sau đó xóa vĩnh viễn
 CHAT_RETENTION_DAYS = int(os.getenv('CHAT_RETENTION_DAYS', '30'))

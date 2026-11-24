@@ -17,6 +17,30 @@ export type { SystemStats };
 
 const API_BASE = ''; // Đã cấu hình Vite Proxy chuyển hướng /api -> http://127.0.0.1:8000
 
+// Trạng thái máy chủ cho nút "Trực tuyến" (backend: chatbot/views.py health_api)
+export interface ServerHealth {
+  status: 'ok' | 'degraded' | 'down';
+  database: 'ok' | 'unavailable';
+  llm: 'ok' | 'overloaded' | 'unknown';
+  llm_last_ok_at: string | null;
+  llm_last_unavailable_at: string | null;
+  checked_at: string;
+}
+
+// Không gọi được máy chủ (mất mạng, hết thời gian chờ, nginx trả lỗi không phải JSON) thì báo lỗi
+export async function fetchServerHealth(timeoutMs = 8000): Promise<ServerHealth> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${API_BASE}/api/health/`, { signal: controller.signal, cache: 'no-store' });
+    const data = await res.json().catch(() => null);
+    if (!data || typeof data.status !== 'string') throw new Error(`HTTP ${res.status}`);
+    return data as ServerHealth;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 // API 4: chỉ trả về các phiên mà trình duyệt này giữ token (nhiều token ngăn cách bằng dấu phẩy)
 export async function fetchSessions(sessionTokens: string[]): Promise<ChatSession[]> {
   if (sessionTokens.length === 0) return [];
@@ -137,9 +161,12 @@ export interface StreamChatCallbacks {
   onSession?: (data: { session_id: string; session_token?: string; title: string; is_new: boolean }) => void;
   onRewrite?: (data: { original: string; rewritten: string | null; duration_ms: number }) => void;
   // Đã tìm kiếm xong, đang xếp hạng lại (sự kiện SSE "progress")
-  onProgress?: (data: { stage: string; retriever_ms?: number }) => void;
+  // candidates: số đoạn tìm được (hiện trong khung chờ)
+  onProgress?: (data: { stage: string; retriever_ms?: number; candidates?: number }) => void;
   onSources?: (data: { sources: CitationSource[]; timing?: any }) => void;
   onToken?: (token: string) => void;
+  // Mô hình bị ngắt giữa chừng, máy chủ sinh lại câu trả lời từ đầu bằng mô hình dự phòng: bỏ phần đã hiện
+  onReset?: () => void;
   onDone?: (data: {
     message_id?: number | null;
     session_id?: string;
@@ -175,6 +202,8 @@ export async function streamChat(
     use_rerank?: boolean;
     top_k?: number;
     initial_k?: number;
+    // Phạm vi tra cứu theo lĩnh vực ('Hộ tịch' | 'Đất đai' | 'Lao động'); bỏ trống = toàn bộ
+    category?: string;
     sessionToken?: string;
     // Nút "Dừng": hủy request, server dừng ở lần ghi sự kiện kế tiếp
     signal?: AbortSignal;
@@ -196,6 +225,7 @@ export async function streamChat(
       use_rerank: params.use_rerank ?? true,
       top_k: params.top_k ?? 5,
       ...(params.initial_k ? { initial_k: params.initial_k } : {}),
+      ...(params.category ? { category: params.category } : {}),
     }),
     signal: params.signal,
   });
@@ -252,6 +282,9 @@ export async function streamChat(
               break;
             case 'progress':
               callbacks.onProgress?.(parsed);
+              break;
+            case 'reset':
+              callbacks.onReset?.();
               break;
             case 'sources':
               callbacks.onSources?.(parsed);

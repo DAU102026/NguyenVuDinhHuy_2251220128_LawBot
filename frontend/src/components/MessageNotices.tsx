@@ -35,7 +35,10 @@ export const OutOfScopeNotice: React.FC<{
   text: string;
   onAsk?: (q: string) => void;
   onReport?: () => void;
-}> = ({ time, text, onAsk, onReport }) => {
+  // Câu hỏi bị từ chối khi đang lọc một lĩnh vực: tên lĩnh vực và nút gửi lại với phạm vi Toàn bộ
+  scopeLabel?: string;
+  onRetryAll?: () => void;
+}> = ({ time, text, onAsk, onReport, scopeLabel, onRetryAll }) => {
   const { copied, copy } = useCopied();
   return (
     <article className="flex w-full flex-col gap-5">
@@ -52,6 +55,22 @@ export const OutOfScopeNotice: React.FC<{
         <span className="absolute bottom-5 left-0 top-5 w-0.5 rounded-xl bg-law-navy" aria-hidden="true" />
         <div className="flex flex-col gap-4 pl-2">
           <p className="font-serif text-xl font-medium leading-[27.5px] text-law-ink">{text}</p>
+          {scopeLabel && (
+            <div className="flex flex-wrap items-center gap-3 rounded-md bg-amber-50 px-3 py-2 ring-1 ring-amber-200">
+              <p className="flex-1 text-xs leading-5 text-amber-900">
+                Bạn đang giới hạn tra cứu trong lĩnh vực <strong className="font-semibold">{scopeLabel}</strong>. Câu hỏi có thể thuộc lĩnh vực khác.
+              </p>
+              {onRetryAll && (
+                <button
+                  type="button"
+                  onClick={onRetryAll}
+                  className="shrink-0 rounded-sm bg-law-navy px-3 py-1.5 text-xs font-semibold text-white hover:bg-law-navy-hover"
+                >
+                  Tìm lại trên toàn bộ văn bản
+                </button>
+              )}
+            </div>
+          )}
           <div className="py-1"><div className="h-px bg-law-border/40" /></div>
           <div className="flex flex-col gap-1">
             <p className="pb-1 text-[10px] font-semibold uppercase leading-[14px] tracking-[0.5px] text-law-muted">Các nội dung pháp lý phổ biến được bảo trợ:</p>

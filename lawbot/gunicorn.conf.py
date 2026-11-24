@@ -51,7 +51,9 @@ def post_worker_init(worker):
             max_candidates=1,
         )
         rerank_duration = round((time.time() - rerank_start) * 1000, 1)
-        logger.info("[Warmup] Cross-Encoder Reranker hoàn tất trong %s ms", rerank_duration)
+        # Ghi rõ bản đang dùng: onnx-int8 (ONNX Runtime, khi đã có file) hoặc torch (PyTorch)
+        from core.reranker import reranker_backend
+        logger.info("[Warmup] Cross-Encoder Reranker (%s) hoàn tất trong %s ms", reranker_backend(), rerank_duration)
     except Exception as e:
         logger.warning("[Warmup] Cảnh báo: Không thể khởi động nóng mô hình Reranker: %s", e)
 

@@ -56,13 +56,87 @@ body {
   50% { opacity: 0; }
 }
 
+/* Khung "đang suy nghĩ" khi chờ câu trả lời:
+   - tiêu đề bước đang chạy có vệt sáng lướt qua chữ (như các trợ lý AI)
+   - dòng mô tả mờ hiện dần mỗi khi đổi; chip căn cứ hiện lần lượt
+   - thanh skeleton có vệt sáng chạy ngang */
+@keyframes thinking-shimmer {
+  from { background-position: 150% 0; }
+  to { background-position: -50% 0; }
+}
+.thinking-shimmer {
+  background: linear-gradient(90deg, #121c26 0%, #121c26 40%, #9aa6b4 50%, #121c26 60%, #121c26 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: thinking-shimmer 2.2s linear infinite;
+}
+@keyframes thinking-hint-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.thinking-hint-in {
+  animation: thinking-hint-in 0.35s ease-out;
+}
+.thinking-chip-in {
+  animation: thinking-hint-in 0.3s ease-out both;
+}
+@keyframes skeleton-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+.skeleton-shimmer {
+  display: block;
+  background: linear-gradient(90deg, rgba(228, 239, 253, 0.8) 25%, rgba(246, 250, 255, 1) 50%, rgba(228, 239, 253, 0.8) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.6s ease-in-out infinite;
+}
+
+/* Bảng chọn phạm vi trên điện thoại: trượt từ đáy lên, nền mờ hiện dần */
+@keyframes sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+@keyframes sheet-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.sheet-up {
+  animation: sheet-up 0.22s ease-out;
+}
+.sheet-fade {
+  animation: sheet-fade 0.2s ease-out;
+}
+
+/* Nút cuộn xuống: mũi tên nhích xuống theo nhịp như gợi ý "kéo xuống"; khi đang cuộn thì giật xuống rõ hơn */
+@keyframes scroll-nudge {
+  0%, 60%, 100% { transform: translateY(-1px); }
+  30% { transform: translateY(3px); }
+}
+@keyframes scroll-pull {
+  0% { transform: translateY(-2px); }
+  40% { transform: translateY(6px); }
+  100% { transform: translateY(0); }
+}
+.scroll-pull-arrow {
+  animation: scroll-nudge 1.8s ease-in-out infinite;
+}
+.scroll-pull-arrow-active {
+  animation: scroll-pull 0.45s ease-out infinite;
+}
+.scroll-pull-btn:hover .scroll-pull-arrow {
+  animation-duration: 0.9s;
+}
+
 .cursor-blink {
   display: inline-block;
   width: 2px;
-  height: 14px;
+  /* Cao theo cỡ chữ của đoạn đang chạy (tóm tắt 20px, nội dung 14px) */
+  height: 1em;
   background-color: #D4AF37;
   margin-left: 2px;
-  vertical-align: -1px;
+  vertical-align: -0.12em;
   animation: blink 0.9s infinite;
   border-radius: 1px;
 }
