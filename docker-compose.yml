@@ -44,6 +44,12 @@ services:
     environment:
       - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:?Thiếu POSTGRES_PASSWORD trong file .env ở thư mục gốc}@db:5432/lawbot_db
       - DB_SSL_REQUIRE=false
+      # Reranker PyTorch fp32 lô 8: cho đúng tập ngữ cảnh đã đo, ONNX int8 lệch 27/100 câu (đo 25/11/2026).
+      # Quay về ONNX: đặt RERANKER_BACKEND=auto trong file .env ở thư mục gốc rồi chạy lại lệnh up
+      # (dòng này ghi đè lawbot/.env, nên đặt trong lawbot/.env không có tác dụng).
+      - RERANKER_BACKEND=${RERANKER_BACKEND:-torch}
+      # Giảm bộ nhớ đệm cấp phát của từng luồng (đo: đỉnh RAM worker 4,03 còn 3,96 GB khi 4 câu cùng lúc)
+      - MALLOC_ARENA_MAX=2
     volumes:
       - hf_cache:/root/.cache/huggingface
     # Người dùng đi qua Nginx (cổng 80). Cổng 8000 chỉ mở cho máy chủ (Vite dev proxy, script kiểm thử)
