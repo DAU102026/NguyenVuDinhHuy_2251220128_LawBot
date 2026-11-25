@@ -1613,6 +1613,103 @@ class AdminDocumentCategoryTests(TestCase):
 
 
 # =====================================================================
+# Hội thoại nhiều lượt: prompt trả lời thấy câu hỏi trước; lượt đầu không đổi
+# =====================================================================
+class MultiTurnPromptTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        doc = LegalDocument.objects.create(document_number='45/2019/QH14', title='Bộ luật Lao động', document_type='Bộ luật', status='active')
+        self.chunk = DocumentChunk.objects.create(legal_document=doc, reference='Điều 35', content='Báo trước ít nhất 45 ngày')
+        self.prompts = []
+
+    def _run(self, questions):
+        """Chạy lần lượt các câu qua API chat thật (giả lập mô hình); trả prompt gửi Gemini của từng câu pháp lý."""
+        def fake_stream(**kwargs):
+            self.prompts.append(kwargs['prompt'])
+            return iter(['Theo Điều 35 [1].'])
+
+        sid, token = None, None
+        with patch('chatbot.views.ask_gemini_stream', side_effect=fake_stream), \
+                patch('chatbot.views.retrieve_with_scores', return_value=[(self.chunk, 0.8)]), \
+                patch('chatbot.views.rerank', return_value=[(self.chunk, 0.9)]), \
+                patch('chatbot.views.rewrite_and_classify_query',
+                      side_effect=lambda q, chat_history=None: {'intent': 'legal', 'query': f'diễn giải của {q}'}):
+            for q in questions:
+                headers = {'HTTP_X_SESSION_TOKEN': token} if token else {}
+                resp = self.client.post('/api/chat/stream/', data=json.dumps({'q': q, **({'session_id': sid} if sid else {})}),
+                                        content_type='application/json', **headers)
+                events = parse_sse_events(b''.join(resp.streaming_content).decode('utf-8'))
+                first = next(d for t, d in events if t == 'session')
+                sid, token = first['session_id'], first.get('session_token') or token
+        return self.prompts
+
+    def test_first_turn_prompt_is_unchanged(self):
+        from core.retriever import format_context_for_llm
+        q = 'Người lao động nghỉ việc phải báo trước bao nhiêu ngày?'
+        expected = f"""[NGỮ CẢNH TÀI LIỆU PHÁP LUẬT VÀ THỦ TỤC ĐÃ ĐƯỢC TRA CỨU]:
+{format_context_for_llm([self.chunk])}
+
+---
+[CÂU HỎI CỦA NGƯỜI DÙNG]:
+{q}
+
+---
+Hãy căn cứ nghiêm ngặt vào các thông tin trong phần [NGỮ CẢNH TÀI LIỆU] ở trên để trả lời đầy đủ, chính xác, có trích dẫn điều khoản luật rõ ràng cho người dùng:"""
+        self.assertEqual(self._run([q]), [expected])
+
+    def test_second_turn_keeps_raw_question_and_previous_question(self):
+        q1, q2 = 'Người lao động nghỉ việc phải báo trước bao nhiêu ngày?', 'không xác định thời hạn'
+        p = self._run([q1, q2])[1]
+        self.assertIn(f'- {q1}\n', p)
+        self.assertIn(f'[CÂU HỎI HIỆN TẠI - trả lời câu này]:\n{q2}\n', p)
+        self.assertIn(f'chỉ tham khảo]:\ndiễn giải của {q2}', p)
+
+    def test_third_turn_still_sees_the_first_topic(self):
+        qs = ['Người lao động nghỉ việc phải báo trước bao nhiêu ngày?', '12–36 tháng', 'vậy đang thử việc thì sao?']
+        p = self._run(qs)[2]
+        self.assertIn(f'- {qs[0]}\n- {qs[1]}\n', p)
+        self.assertNotIn(f'- {qs[2]}', p)
+
+    def test_fourth_turn_keeps_only_two_previous_questions(self):
+        qs = ['câu hỏi luật số một', 'câu hỏi luật số hai', 'câu hỏi luật số ba', 'câu hỏi luật số bốn']
+        p = self._run(qs)[3]
+        self.assertNotIn(qs[0], p)
+        self.assertIn(f'- {qs[1]}\n- {qs[2]}\n', p)
+
+    def test_smalltalk_between_does_not_push_out_the_question(self):
+        q1, q3 = 'Người lao động nghỉ việc phải báo trước bao nhiêu ngày?', 'không xác định thời hạn'
+        p = self._run([q1, 'cảm ơn', q3])
+        self.assertEqual(len(p), 2)
+        self.assertIn(f'- {q1}\n', p[1])
+        self.assertNotIn('- cảm ơn', p[1])
+
+    def test_first_legal_question_after_smalltalk_is_unchanged(self):
+        self.assertNotIn('CÁC CÂU HỎI TRƯỚC', self._run(['xin chào', 'nghỉ việc phải báo trước bao nhiêu ngày'])[0])
+
+    def test_other_session_questions_do_not_leak(self):
+        self._run(['câu hỏi riêng của phiên khác'])
+        self.prompts.clear()
+        self.assertNotIn('phiên khác', self._run(['câu một của phiên mới', 'câu hai của phiên mới'])[1])
+
+
+class RewriterHistoryTests(TestCase):
+    def test_bot_reply_keeps_head_and_tail(self):
+        from core import llm
+        reply = 'ĐẦU ' + 'x' * 900 + ' Bạn đang ký loại hợp đồng nào?'
+        with patch.object(llm, 'ask_gemini', return_value='{"intent": "legal", "query": "q"}') as ask:
+            llm.rewrite_and_classify_query('không xác định thời hạn', chat_history=[
+                {'sender': 'user', 'content': 'nghỉ việc báo trước bao lâu'}, {'sender': 'assistant', 'content': reply}])
+        prompt = ask.call_args.kwargs['prompt']
+        self.assertIn('LawBot AI: ĐẦU', prompt)
+        self.assertIn('Bạn đang ký loại hợp đồng nào?', prompt)
+        self.assertNotIn('x' * 400, prompt)
+
+    def test_short_reply_is_kept_whole(self):
+        from core.llm import _shorten_bot_reply
+        self.assertEqual(_shorten_bot_reply('a' * 300), 'a' * 300)
+
+
+# =====================================================================
 # Gemini bị ngắt giữa chừng: sinh lại từ đầu bằng mô hình dự phòng thay vì báo quá tải ngay
 # =====================================================================
 class StreamRestartTests(TestCase):

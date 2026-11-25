@@ -223,9 +223,41 @@ def sanitize_question(text: str) -> str:
     return ' '.join(strip_tags(text).split())
 
 
-def build_legal_prompt(context_chunks, question: str) -> str:
-    """Prompt gửi Gemini: ngữ cảnh đánh số [1..N] theo thứ tự context_chunks + câu hỏi (dùng chung API 2 và API 3)."""
+# Số câu hỏi pháp lý trước đó (nguyên văn) đưa vào prompt trả lời từ lượt 2: lượt 3 vẫn thấy chủ đề ở lượt 1
+MAX_PREVIOUS_QUESTIONS = 2
+
+
+def previous_legal_questions(session) -> list:
+    """Các câu hỏi pháp lý gần nhất của người dùng trong phiên, nguyên văn, cũ trước mới sau.
+    Bỏ câu xã giao để "cảm ơn" chen giữa không đẩy mất câu gốc."""
+    rows = list(session.messages.filter(role='user', intent='legal').order_by('-created_at', '-id')
+                .values_list('content', flat=True)[:MAX_PREVIOUS_QUESTIONS])
+    return rows[::-1]
+
+
+def format_question_for_llm(question: str, previous_questions=None, rewritten: Optional[str] = None) -> str:
+    """Khối câu hỏi trong prompt trả lời. Không có câu hỏi trước (lượt đầu): trả nguyên câu hỏi, prompt không đổi.
+
+    Từ lượt 2, câu ngắn như "không xác định thời hạn" chỉ có nghĩa khi đi cùng câu trước. Dùng lời nguyên văn của
+    người dùng làm ngữ cảnh; câu do Query Rewriter viết lại chỉ để tham khảo vì có lúc tự thêm ý."""
+    if not previous_questions:
+        return question
+    parts = ['[CÁC CÂU HỎI TRƯỚC CỦA NGƯỜI DÙNG - nguyên văn, cũ trước mới sau]:']
+    parts += [f'- {q}' for q in previous_questions]
+    parts += ['', '[CÂU HỎI HIỆN TẠI - trả lời câu này]:', question]
+    if rewritten and rewritten.strip().lower() != question.strip().lower():
+        parts += ['', '[DIỄN GIẢI ĐỂ TÌM KIẾM - do máy viết lại, chỉ tham khảo]:', rewritten.strip()]
+    parts += ['', 'Cách dùng: chỉ dùng các câu hỏi trước để hiểu câu hiện tại đang nói về việc gì. Nếu câu hiện tại đã đủ '
+              'nghĩa hoặc chuyển sang việc khác thì không dùng các câu trước. Không trả lời lại các câu hỏi trước. Phần '
+              'diễn giải có ý không nằm trong các câu hỏi của người dùng thì bỏ qua ý đó.']
+    return '\n'.join(parts)
+
+
+def build_legal_prompt(context_chunks, question: str, previous_questions=None, rewritten: Optional[str] = None) -> str:
+    """Prompt gửi Gemini: ngữ cảnh đánh số [1..N] theo thứ tự context_chunks + câu hỏi (dùng chung API 2 và API 3).
+    previous_questions, rewritten: chỉ API chat truyền, có tác dụng từ lượt 2 (xem format_question_for_llm)."""
     context_text = format_context_for_llm(context_chunks)
+    question = format_question_for_llm(question, previous_questions, rewritten)
     return f"""[NGỮ CẢNH TÀI LIỆU PHÁP LUẬT VÀ THỦ TỤC ĐÃ ĐƯỢC TRA CỨU]:
 {context_text}
 
@@ -499,6 +531,7 @@ def chat_stream_api(request):
         recent_msgs = list(session.messages.order_by('-created_at')[:4])
         recent_msgs.reverse()
         chat_history = [{'sender': m.role or m.sender, 'content': m.content} for m in recent_msgs]
+        previous_questions = previous_legal_questions(session)
 
         # 3. Query Rewriter: Chỉ gọi từ câu thứ 2 để tiết kiệm 50% Quota (Mục 0)
         history_exists = len(recent_msgs) > 0
@@ -774,7 +807,7 @@ def chat_stream_api(request):
         })
 
         # 7. Chuẩn bị Context và gọi Gemini Streaming
-        llm_prompt = build_legal_prompt(context_chunks, user_query)
+        llm_prompt = build_legal_prompt(context_chunks, user_query, previous_questions, rewritten_query)
 
         full_answer_parts = []
         t3_start = time.time()

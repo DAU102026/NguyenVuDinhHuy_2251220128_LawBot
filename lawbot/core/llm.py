@@ -352,6 +352,17 @@ _LEGAL_HINT_RE = re.compile(
 )
 
 
+# Lịch sử gửi cho Query Rewriter: giữ phần đầu (kết luận) và phần cuối (lưu ý, câu bot hỏi lại) của câu trả lời trước
+HISTORY_HEAD_CHARS = 150
+HISTORY_TAIL_CHARS = 150
+
+
+def _shorten_bot_reply(text: str) -> str:
+    if len(text) <= HISTORY_HEAD_CHARS + HISTORY_TAIL_CHARS:
+        return text
+    return f"{text[:HISTORY_HEAD_CHARS].rstrip()} ... {text[-HISTORY_TAIL_CHARS:].lstrip()}"
+
+
 def rewrite_and_classify_query(
     user_query: str,
     chat_history: Optional[list] = None,
@@ -373,8 +384,8 @@ def rewrite_and_classify_query(
         for msg in recent:
             role = "Người dân" if msg.get('sender') == 'user' else "LawBot AI"
             text = msg.get('content', '')
-            if role == "LawBot AI" and len(text) > 150:
-                text = text[:150] + "..."
+            if role == "LawBot AI":
+                text = _shorten_bot_reply(text)
             lines.append(f"{role}: {text}")
         history_str = "\n".join(lines)
 
