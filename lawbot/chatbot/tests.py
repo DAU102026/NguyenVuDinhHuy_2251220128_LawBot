@@ -1770,3 +1770,88 @@ class AskGeminiStreamRestartTests(TestCase):
         with patch.object(llm, 'get_gemini_client', return_value=self._client([['dở', 'BREAK']] * n)):
             with self.assertRaises(llm.GeminiUnavailableError):
                 list(llm.ask_gemini_stream('câu hỏi', restart_on_interrupt=True))
+
+
+class AdminEscapeTests(TestCase):
+    """Dữ liệu người dùng ẩn danh nhập phải được escape trên Django Admin, và không làm sập trang."""
+
+    PAYLOAD = '<script src=//a.bc></script>'
+
+    def setUp(self):
+        cache.clear()
+        from django.contrib.auth.models import User
+        self.client.force_login(User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        # Ghi thẳng DB: mô phỏng dữ liệu đã lưu trước khi có lớp lọc ở API
+        self.session = ChatSession.objects.create(title=self.PAYLOAD)
+
+    def _message(self, **kw):
+        return ChatMessage.objects.create(session=self.session, role='assistant', sender='bot', content='x', **kw)
+
+    def _page(self, name, *args):
+        from django.urls import reverse
+        res = self.client.get(reverse(f'admin:{name}', args=args))
+        self.assertEqual(res.status_code, 200)
+        return res.content.decode('utf-8')
+
+    def test_message_list_escapes_session_title(self):
+        self._message()
+        html = self._page('chatbot_chatmessage_changelist')
+        self.assertNotIn(self.PAYLOAD, html)
+        self.assertIn('&lt;script src=//a.bc&gt;', html)
+
+    def test_braces_in_title_do_not_break_message_list(self):
+        self._message()
+        for title in ('Cho hỏi {x}', 'a } b', '{0.__class__}'):
+            with self.subTest(title=title):
+                ChatSession.objects.filter(pk=self.session.pk).update(title=title)
+                self.assertIn(title, self._page('chatbot_chatmessage_changelist'))
+
+    def test_session_page_escapes_rewritten_query(self):
+        self._message(rewritten_query=self.PAYLOAD + ' {x}')
+        html = self._page('chatbot_chatsession_change', self.session.pk)
+        self.assertNotIn(self.PAYLOAD, html)
+        self.assertIn('{x}', html)
+
+    def test_message_page_escapes_sources_and_timing(self):
+        msg = self._message(
+            sources=[{'reference': self.PAYLOAD, 'source_title': '{x}', 'snippet': '<img src=x onerror=1>', 'score': 0.5}],
+            timing={'total_ms': 1234, 'llm_ms': self.PAYLOAD})
+        html = self._page('chatbot_chatmessage_change', msg.pk)
+        self.assertNotIn(self.PAYLOAD, html)
+        self.assertNotIn('<img src=x', html)
+        self.assertIn('&lt;img src=x onerror=1&gt;', html)
+        self.assertIn('1234 ms', html)
+
+    def test_core_admin_escapes_procedure_and_document(self):
+        from core.models import Procedure
+        Procedure.objects.create(procedure_code='T1', name='khac', category='Hộ tịch', level='<u>cap</u>')
+        proc = Procedure.objects.create(procedure_code='T2', name='<b>TT</b> {x}', category='Hộ tịch')
+        doc = LegalDocument.objects.create(title='t', document_number='<i>1</i> {x}', document_type='Luật')
+        DocumentChunk.objects.create(procedure=proc, chunk_type='procedure', reference='r', content='c')
+        DocumentChunk.objects.create(legal_document=doc, chunk_type='law', reference='r', content='c')
+        chunks = self._page('core_documentchunk_changelist')
+        self.assertIn('&lt;b&gt;TT&lt;/b&gt; {x}', chunks)
+        self.assertIn('&lt;i&gt;1&lt;/i&gt; {x}', chunks)
+        self.assertNotIn('<b>TT</b>', chunks)
+        self.assertNotIn('<u>cap</u>', self._page('core_procedure_changelist'))
+        self._page('core_legaldocument_changelist')
+        self._page('core_legaldocument_change', doc.pk)
+
+    def test_format_html_never_gets_an_fstring(self):
+        """Chặn viết lại format_html(f'...'): f-string ghép dữ liệu trước nên không được escape."""
+        from pathlib import Path
+        for name in ('chatbot/admin.py', 'core/admin.py'):
+            src = (Path(settings.BASE_DIR) / name).read_text(encoding='utf-8')
+            self.assertIsNone(re.search(r"(format_html|mark_safe)\(\s*f['\"]", src), name)
+
+    def test_api_strips_tags_from_titles(self):
+        def create(title):
+            return self.client.post('/api/chat/sessions/new/', data=json.dumps({'title': title}),
+                                    content_type='application/json')
+        self.assertEqual(create('<script>x</script><b>Đất</b> đai').json()['title'], 'Đất đai')
+        res = create(self.PAYLOAD)
+        self.assertEqual((res.status_code, res.json()['title']), (201, 'Cuộc trò chuyện mới'))
+        sid, tok = res.json()['session_id'], res.json()['session_token']
+        res = self.client.post(f'/api/chat/sessions/{sid}/', data=json.dumps({'title': '<i>Hộ</i> tịch'}),
+                               content_type='application/json', HTTP_X_SESSION_TOKEN=tok)
+        self.assertEqual(res.json()['session']['title'], 'Hộ tịch')
