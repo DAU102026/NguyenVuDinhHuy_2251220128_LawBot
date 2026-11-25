@@ -1253,6 +1253,44 @@ class RerankerBackendTests(SimpleTestCase):
         fake.score.assert_called_once()
         self.assertEqual(fake.score.call_args.args[0], [['câu hỏi', 'a'], ['câu hỏi', 'b'], ['câu hỏi', 'c']])
 
+    def test_only_one_question_is_scored_at_a_time(self):
+        import threading
+        import time
+        guard, dang_cham, cao_nhat = threading.Lock(), [0], [0]
+
+        def score(pairs, **kw):
+            with guard:
+                dang_cham[0] += 1
+                cao_nhat[0] = max(cao_nhat[0], dang_cham[0])
+            time.sleep(0.05)
+            with guard:
+                dang_cham[0] -= 1
+            return [float(pairs[0][1])]
+
+        fake = MagicMock()
+        fake.score.side_effect = score
+        self.reranker._onnx_scorer, self.reranker._onnx_checked = fake, True
+        kq = {}
+
+        def ask(i):
+            kq[i] = self.reranker.rerank('q', [self._Chunk(str(i))], use_sigmoid=False)[0][1]
+
+        threads = [threading.Thread(target=ask, args=(i,)) for i in range(4)]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join(10)
+        self.assertEqual(cao_nhat[0], 1)
+        self.assertEqual(kq, {0: 0.0, 1: 1.0, 2: 2.0, 3: 3.0})   # câu nào nhận đúng điểm câu đó
+
+    def test_lock_is_released_after_scoring_error(self):
+        fake = MagicMock()
+        fake.score.side_effect = RuntimeError('lỗi suy luận')
+        self.reranker._onnx_scorer, self.reranker._onnx_checked = fake, True
+        with self.assertRaises(RuntimeError):
+            self.reranker.rerank('q', [self._Chunk('a')])
+        self.assertFalse(self.reranker._rerank_lock.locked())
+
     def test_onnx_load_error_falls_back_to_torch(self):
         import tempfile
         from pathlib import Path

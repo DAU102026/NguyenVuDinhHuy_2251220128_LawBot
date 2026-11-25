@@ -12,6 +12,7 @@ import os
 import math
 import torch
 import logging
+import threading
 from typing import List, Tuple, Any
 
 logger = logging.getLogger(__name__)
@@ -27,6 +28,10 @@ DEFAULT_MAX_LENGTH = 256
 
 _reranker_model = None
 _reranker_tokenizer = None
+
+# Mỗi lúc chỉ một câu được nạp mô hình và chấm điểm: nhiều luồng Gunicorn chấm cùng lúc làm tăng đỉnh RAM và tranh CPU,
+# mà tổng thời gian không ngắn hơn (đo 25/11/2026: 4 câu cùng lúc, VmHWM 4,21 so với 3,76 GB; mỗi câu chờ khoảng 70 giây)
+_rerank_lock = threading.Lock()
 
 
 def _get_reranker():
@@ -92,6 +97,37 @@ def _sigmoid(x: float) -> float:
         return 0.0 if x < 0 else 1.0
 
 
+def _score_pairs(pairs: list, batch_size: int, max_length: int) -> List[float]:
+    """Nạp mô hình nếu chưa có rồi chấm điểm. Chỉ gọi khi đang giữ _rerank_lock."""
+    # a. ONNX Runtime int8 nếu đã có file (cùng thang logit, cùng sigmoid và ngưỡng phía sau)
+    onnx_scorer = _get_onnx_scorer()
+    if onnx_scorer is not None:
+        return onnx_scorer.score(pairs, max_length=max_length, batch_size=batch_size)
+
+    model, tokenizer = _get_reranker()
+
+    # b. Batch Inference với torch.inference_mode()
+    all_raw_scores = []
+    with torch.inference_mode():
+        for i in range(0, len(pairs), batch_size):
+            batch_pairs = pairs[i:i + batch_size]
+            inputs = tokenizer(
+                batch_pairs,
+                padding=True,
+                truncation=True,
+                max_length=max_length,
+                return_tensors='pt'
+            )
+            outputs = model(**inputs)
+            batch_scores = outputs.logits.view(-1).float().cpu().numpy()
+            if batch_scores.ndim == 0:
+                all_raw_scores.append(float(batch_scores))
+            else:
+                all_raw_scores.extend(batch_scores.tolist())
+
+    return all_raw_scores
+
+
 def rerank(
     question: str,
     chunks: list,
@@ -136,32 +172,9 @@ def rerank(
     # 3. Tạo các cặp [câu hỏi, nội dung đoạn trích]
     pairs = [[question, chunk.content] for chunk in chunk_objs]
 
-    # 4a. ONNX Runtime int8 nếu đã có file (cùng thang logit, cùng sigmoid và ngưỡng phía sau)
-    onnx_scorer = _get_onnx_scorer()
-    if onnx_scorer is not None:
-        all_raw_scores = onnx_scorer.score(pairs, max_length=max_length, batch_size=batch_size)
-        return _finish(chunk_objs, all_raw_scores, use_sigmoid, top_n)
-
-    model, tokenizer = _get_reranker()
-
-    # 4b. Batch Inference với torch.inference_mode()
-    all_raw_scores = []
-    with torch.inference_mode():
-        for i in range(0, len(pairs), batch_size):
-            batch_pairs = pairs[i:i + batch_size]
-            inputs = tokenizer(
-                batch_pairs,
-                padding=True,
-                truncation=True,
-                max_length=max_length,
-                return_tensors='pt'
-            )
-            outputs = model(**inputs)
-            batch_scores = outputs.logits.view(-1).float().cpu().numpy()
-            if batch_scores.ndim == 0:
-                all_raw_scores.append(float(batch_scores))
-            else:
-                all_raw_scores.extend(batch_scores.tolist())
+    # 4. Chấm điểm (ONNX hoặc PyTorch), lần lượt từng câu
+    with _rerank_lock:
+        all_raw_scores = _score_pairs(pairs, batch_size, max_length)
 
     return _finish(chunk_objs, all_raw_scores, use_sigmoid, top_n)
 
