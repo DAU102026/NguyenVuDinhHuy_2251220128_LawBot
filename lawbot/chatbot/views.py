@@ -978,7 +978,7 @@ def create_session_api(request):
         try:
             body = json.loads(request.body.decode('utf-8'))
             if body.get('title'):
-                title = body.get('title').strip()[:200]
+                title = sanitize_question(str(body.get('title')))[:200] or title
         except Exception:
             pass
 
@@ -1010,7 +1010,7 @@ def session_detail_api(request, session_id):
     if request.method in ('POST', 'PUT', 'PATCH'):
         try:
             body = json.loads(request.body.decode('utf-8')) if request.body else {}
-            new_title = body.get('title', '').strip()
+            new_title = sanitize_question(body.get('title', ''))
             if new_title:
                 session.title = new_title[:200]
                 session.save(update_fields=['title', 'updated_at'])
