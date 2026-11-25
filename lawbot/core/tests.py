@@ -271,7 +271,9 @@ class RebuildDocumentChunksTests(TestCase):
 class DocumentUploadEndpointsTests(TestCase):
     def setUp(self):
         self.admin = User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123')
-        self.client.force_login(self.admin)
+        self.client.force_login(self.admin)   # trang Django Admin dùng cookie, API dùng Bearer JWT
+        from rest_framework_simplejwt.tokens import AccessToken
+        self.client.defaults['HTTP_AUTHORIZATION'] = f'Bearer {AccessToken.for_user(self.admin)}'
 
     def test_api15_upload_returns_201_and_creates_chunks(self, _mock):
         resp = self.client.post('/api/admin/documents/upload/', {

@@ -184,12 +184,9 @@ def authenticate_admin_request(request):
     """
     Xác thực quyền Quản trị viên (IsAdminUser):
     Trả về (is_authorized, status_code, error_message, user_obj).
+    Chỉ nhận Bearer JWT, không nhận cookie phiên Django Admin: các API này @csrf_exempt, nếu nhận cookie thì
+    trang khác có thể lợi dụng trình duyệt của quản trị viên để gọi (CSRF).
     """
-    if request.user and request.user.is_authenticated:
-        if request.user.is_staff or request.user.is_superuser:
-            return True, 200, None, request.user
-        return False, 403, 'Tài khoản không có quyền Quản trị viên (IsAdminUser)', request.user
-
     auth_header = request.headers.get('Authorization', '')
     if not auth_header:
         return False, 401, 'Yêu cầu xác thực tài khoản quản trị (Authorization: Bearer <token>)', None
@@ -1818,16 +1815,16 @@ def admin_chunk_validity_api(request, chunk_id):
     if not is_admin:
         return JsonResponse({'success': False, 'error': err_msg}, status=status_code)
 
+    if request.method != 'PATCH':
+        return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
+
     chunk = DocumentChunk.objects.filter(id=chunk_id).first()
     if not chunk:
         return JsonResponse({'success': False, 'error': 'Không tìm thấy chunk'}, status=404)
 
-    data = {}
-    if request.body:
-        try:
-            data = json.loads(request.body.decode('utf-8'))
-        except Exception:
-            pass
+    data, error = parse_json_object(request)
+    if error:
+        return error
 
     meta = chunk.metadata or {}
     val_status = data.get('validity_status')
