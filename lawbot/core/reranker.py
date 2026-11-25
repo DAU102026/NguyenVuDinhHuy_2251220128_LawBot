@@ -30,7 +30,8 @@ _reranker_model = None
 _reranker_tokenizer = None
 
 # Mỗi lúc chỉ một câu được nạp mô hình và chấm điểm: nhiều luồng Gunicorn chấm cùng lúc làm tăng đỉnh RAM và tranh CPU,
-# mà tổng thời gian không ngắn hơn (đo 25/11/2026: 4 câu cùng lúc, VmHWM 4,21 so với 3,76 GB; mỗi câu chờ khoảng 70 giây)
+# mà tổng thời gian không ngắn hơn. Đo 26/11/2026, 4 câu cùng lúc: không khóa thì câu nào cũng chờ khoảng 70 giây, VmHWM 4,21 GB;
+# có khóa thì lần lượt 17, 35, 52, 69 giây, VmHWM 4,03 GB (hỏi lần lượt từng câu: 3,76 GB)
 _rerank_lock = threading.Lock()
 
 
