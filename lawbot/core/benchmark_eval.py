@@ -39,16 +39,46 @@ def call_llm_paced(query: str, context_text: str) -> Dict[str, Any]:
         _last_llm_call = time.monotonic()
 
 
+def scope_ranked(reranked, threshold: float = None, ratio: float = 0.50, max_n: int = 5):
+    """
+    Áp phạm vi 5 luật (core/law_scope.py) lên Top-5 đã xếp hạng, như API 2: xét ngữ cảnh (>= ngưỡng, >= 50% điểm cao
+    nhất); toàn đoạn ngoài phạm vi thì trả danh sách rỗng (từ chối), còn lại bỏ các đoạn ngoài phạm vi khỏi danh sách.
+    Trả (danh sách còn lại, các luật bị loại).
+    """
+    from core.law_scope import apply_law_scope
+    threshold = RELEVANCE_THRESHOLD if threshold is None else threshold
+    passed = [it for it in reranked if float(it[1]) >= threshold]
+    if not passed:
+        return reranked, []
+    top = max(float(s) for _, s in passed)
+    window = [it for it in passed if float(it[1]) >= top * ratio][:max_n]
+    kept, laws = apply_law_scope(window)
+    if laws and not kept:
+        return [], laws
+    drop = {id(c) for c, _ in window} - {id(c) for c, _ in kept}
+    return [it for it in reranked if id(it[0]) not in drop], laws
+
+
 def normalize_str(s: str) -> str:
     if not s:
         return ""
     return re.sub(r'\s+', ' ', s.lower().strip())
 
 
+def _same_article(expected_ref: str, ref: str) -> bool:
+    """Điều khoản khớp theo nguyên cụm, hai chiều ("điều 5" khớp "điều 5, khoản 1" nhưng không khớp "điều 54")."""
+    if not expected_ref or not ref:
+        return False
+    return any(re.search(r'(?<!\w)' + re.escape(a) + r'(?!\w)', b)
+               for a, b in ((expected_ref, ref), (ref, expected_ref)))
+
+
 def check_hit_for_test_case(retrieved_chunks: List[Any], test_case: Dict[str, Any]) -> Dict[str, Any]:
     """
     Kiểm tra xem các chunk được truy vấn (Top-5) có chứa đúng tài liệu mục tiêu không.
-    Hỗ trợ cả TTHC (tên thủ tục hoặc mã thủ tục) và VBPL (số hiệu văn bản hoặc Điều/Khoản).
+    TTHC: có expected_code thì phải đúng mã, không có mã mới so tên thủ tục.
+    VBPL: đúng văn bản (và Điều, nếu có expected_ref); đoạn luật chỉ được xét khi câu có expected_doc.
+    Trường rỗng không bao giờ được tính là khớp.
     """
     expected_proc = normalize_str(test_case.get('expected_proc', ''))
     expected_code = normalize_str(test_case.get('expected_code', ''))
@@ -70,20 +100,18 @@ def check_hit_for_test_case(retrieved_chunks: List[Any], test_case: Dict[str, An
             p_name = normalize_str(p.name)
             p_code = normalize_str(p.procedure_code)
 
-            if (expected_proc and expected_proc in p_name) or (expected_code and expected_code in p_code):
+            if (p_code == expected_code) if expected_code else (bool(expected_proc) and expected_proc in p_name):
                 is_hit = True
                 detail = f"[TTHC] {p.name} - {chunk.reference} (Score: {float(score):.4f})"
 
-        elif chunk.chunk_type == 'law' and chunk.legal_document:
+        elif chunk.chunk_type == 'law' and chunk.legal_document and expected_doc:
             d = chunk.legal_document
             d_num = normalize_str(d.document_number)
             d_title = normalize_str(d.title)
             ref = normalize_str(chunk.reference)
 
-            doc_matched = (expected_doc in d_num) or (expected_doc in d_title) or (d_num in expected_doc)
-            ref_matched = True
-            if expected_ref:
-                ref_matched = (expected_ref in ref) or (ref in expected_ref)
+            doc_matched = (expected_doc in d_num) or (expected_doc in d_title) or bool(d_num and d_num in expected_doc)
+            ref_matched = not expected_ref or _same_article(expected_ref, ref)
 
             if doc_matched and ref_matched:
                 is_hit = True
@@ -143,6 +171,8 @@ def evaluate_single_case(test_case: Dict[str, Any], mode: str = 'retrieval') -> 
     t2_start = time.time()
     reranked = rerank(query, candidates, top_n=5)
     t2_ms = round((time.time() - t2_start) * 1000, 1)
+    # Phạm vi 5 luật, cùng quy tắc với API 2 (chat_stream_api)
+    reranked, scope_laws = scope_ranked(reranked)
 
     max_score = float(reranked[0][1]) if reranked else 0.0
 

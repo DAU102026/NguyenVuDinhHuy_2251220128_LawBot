@@ -9,6 +9,7 @@ import iconSearchSm from '../../assets/figma/icon-search-sm.svg';
 import iconDownload from '../../assets/figma/icon-download.svg';
 import iconPagePrev from '../../assets/figma/icon-page-prev.svg';
 import iconPageNext from '../../assets/figma/icon-page-next.svg';
+import { downloadCsv } from '../../utils/csv';
 
 // Quản lý thủ tục hành chính (Figma 167:4518): bảng bên trái, khung sửa bên phải (73:5268).
 // Danh sách lấy từ API 11 (công khai); thêm / sửa qua API 18 / 19.
@@ -101,13 +102,7 @@ export function AdminProceduresPage() {
       ['Mã TTHC', 'Tên thủ tục', 'Lĩnh vực', 'Cấp thực hiện', 'Lệ phí', 'Thời hạn', 'Bản địa phương', 'Cập nhật'],
       ...filtered.map((p) => [p.procedure_code, p.name, p.category, p.level, feeLabel(p.fee), shortDuration(p.processing_time), p.is_local ? p.issuing_authority : '', p.updated_at]),
     ];
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'lawbot-thu-tuc.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(rows, 'lawbot-thu-tuc.csv');
   };
 
   const selectCls = 'rounded bg-white px-3 py-2 text-xs font-medium text-law-ink ring-1 ring-law-border/50 focus:outline-none focus:ring-law-blue/50';

@@ -10,6 +10,7 @@ import os
 import secrets
 import time
 import json
+from urllib.parse import urlparse
 import logging
 from collections import Counter
 from datetime import datetime, timedelta
@@ -43,6 +44,7 @@ from core.procedure_content import (
 )
 from core.intent import detect_smalltalk, _REPLIES
 from core.query_prep import prepare_first_turn_query
+from core.law_scope import apply_law_scope, out_of_scope_law, scope_refusal_text
 from chatbot.models import ChatSession, ChatMessage, Citation, Feedback
 
 logger = logging.getLogger(__name__)
@@ -87,6 +89,8 @@ def get_client_ip(request) -> str:
 # Ngưỡng BR-04
 MAX_QUESTIONS_PER_SESSION = 20
 MAX_QUESTION_LENGTH = 500
+# Góp ý của người dùng ẩn danh (giao diện giới hạn 1000 ký tự; báo sai ghép thêm các lý do đã chọn)
+MAX_FEEDBACK_LENGTH = 2000
 LIMIT_NEW_SESSIONS_PER_HOUR = 5
 LIMIT_FEEDBACK_PER_HOUR = 5
 LIMIT_QUESTIONS_PER_MINUTE = 30
@@ -148,6 +152,37 @@ def format_wait(seconds: int) -> str:
     return f'{seconds} giây'
 
 
+def method_not_allowed(*allowed: str) -> JsonResponse:
+    """405 kèm header Allow."""
+    resp = JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
+    resp['Allow'] = ', '.join(allowed)
+    return resp
+
+
+def public_url(value) -> str:
+    """Chỉ trả đường dẫn http/https cho giao diện (thẻ <a href>): chặn javascript:, data:... nếu lỡ có trong DB."""
+    value = (value or '').strip()
+    try:
+        parts = urlparse(value)
+    except ValueError:              # ví dụ "https://[sai" (IPv6 thiếu dấu ])
+        return ''
+    return value if parts.scheme.lower() in ('http', 'https') and parts.netloc else ''
+
+
+def clean_source_url(value):
+    """Kiểm tra source_url quản trị viên nhập. Trả (url, lỗi); chuỗi rỗng = không có nguồn."""
+    if not isinstance(value, str):
+        return '', '"source_url" phải là chuỗi văn bản.'
+    value = value.strip()
+    if not value:
+        return '', None
+    if len(value) > 200:
+        return '', '"source_url" dài tối đa 200 ký tự.'
+    if not public_url(value):
+        return '', '"source_url" phải là đường dẫn bắt đầu bằng http:// hoặc https://.'
+    return value, None
+
+
 def too_many_requests(code: str, message: str, retry_after: int) -> JsonResponse:
     """Phản hồi 429 kèm thời gian cần chờ (header Retry-After và trong nội dung thông báo)."""
     resp = JsonResponse({
@@ -184,12 +219,9 @@ def authenticate_admin_request(request):
     """
     Xác thực quyền Quản trị viên (IsAdminUser):
     Trả về (is_authorized, status_code, error_message, user_obj).
+    Chỉ nhận Bearer JWT, không nhận cookie phiên Django Admin: các API này @csrf_exempt, nếu nhận cookie thì
+    trang khác có thể lợi dụng trình duyệt của quản trị viên để gọi (CSRF).
     """
-    if request.user and request.user.is_authenticated:
-        if request.user.is_staff or request.user.is_superuser:
-            return True, 200, None, request.user
-        return False, 403, 'Tài khoản không có quyền Quản trị viên (IsAdminUser)', request.user
-
     auth_header = request.headers.get('Authorization', '')
     if not auth_header:
         return False, 401, 'Yêu cầu xác thực tài khoản quản trị (Authorization: Bearer <token>)', None
@@ -378,7 +410,11 @@ def chat_stream_api(request):
     """
     API 2: Hỏi đáp pháp luật trực tiếp dạng Streaming SSE (SessionToken / AllowAny).
     Đã vá dứt điểm Bug 1 (Chốt chặn Gatekeeper < 0.20), lưu bảng CITATION, tối ưu Quota.
+    Chỉ nhận POST: GET để một đường link hay thẻ <img> ở trang khác cũng gửi được câu hỏi, tốn quota Gemini.
     """
+    if request.method != 'POST':
+        return method_not_allowed('POST')
+
     client_ip = get_client_ip(request)
     allowed, retry_after = check_ip_request_rate(client_ip)
     if not allowed:
@@ -391,13 +427,10 @@ def chat_stream_api(request):
         except Exception:
             pass
 
-    if not data:
-        if request.method == 'POST' and request.POST:
-            data = request.POST.dict()
-        else:
-            data = request.GET.dict()
+    if not data and request.POST:
+        data = request.POST.dict()
 
-    raw_query = str(data.get('q', '') or request.GET.get('q', ''))
+    raw_query = str(data.get('q', ''))
     if len(raw_query) > MAX_QUESTION_LENGTH * 10:
         return JsonResponse({
             'success': False,
@@ -416,7 +449,7 @@ def chat_stream_api(request):
             'error': f'Câu hỏi dài {len(user_query)} ký tự, vượt quá giới hạn {MAX_QUESTION_LENGTH} ký tự. Vui lòng rút gọn câu hỏi.',
         }, status=400)
 
-    session_id = data.get('session_id') or request.GET.get('session_id')
+    session_id = data.get('session_id')
     use_rerank = str(data.get('rerank', 'true')).lower() in ('true', '1', 'yes')
     use_rewrite = str(data.get('use_rewrite', 'true')).lower() in ('true', '1', 'yes')
 
@@ -657,6 +690,20 @@ def chat_stream_api(request):
             if filtered_rerank:
                 confidence_score = max(float(s) for _, s in filtered_rerank)
 
+        # Ngữ cảnh gửi Gemini: Top-5 đạt ngưỡng và >= 50% điểm cao nhất (C5: giới hạn nguồn phát sớm)
+        display_ratio = getattr(settings, 'CITATION_DISPLAY_RATIO', 0.50)
+        display_max = getattr(settings, 'CITATION_DISPLAY_MAX', 5)
+        early_rerank = [item for item in filtered_rerank if float(item[1]) >= confidence_score * display_ratio][:display_max]
+        if not early_rerank and filtered_rerank:
+            early_rerank = filtered_rerank[:1]
+        # Phạm vi 5 luật liên quan (core/law_scope.py): cả ngữ cảnh ngoài phạm vi thì từ chối, không lấy đoạn khác
+        # thế chỗ; còn lại chỉ bỏ các đoạn ngoài phạm vi
+        early_rerank, scope_laws = apply_law_scope(early_rerank)
+        if early_rerank:
+            confidence_score = max(float(s) for _, s in early_rerank)
+        elif scope_laws:
+            filtered_rerank = []
+
         # CHỐT CHẶN GATEKEEPER (BR-02): Tuyệt đối KHÔNG gọi LLM khi điểm < 0.20
         if not filtered_rerank or confidence_score < THRESHOLD:
             logger.info("Chốt chặn Gatekeeper: Từ chối câu hỏi do confidence (%s) < %s: %s", confidence_score, THRESHOLD, user_query)
@@ -667,7 +714,9 @@ def chat_stream_api(request):
                     'reranker_ms': t2_duration,
                 }
             })
-            if scope:
+            if scope_laws:
+                refusal_text = scope_refusal_text(scope_laws)
+            elif scope:
                 # Người dùng đã giới hạn lĩnh vực: câu hỏi có thể thuộc lĩnh vực khác, nhắc chọn lại "Toàn bộ"
                 refusal_text = (
                     f"Hệ thống chưa tìm thấy căn cứ pháp luật phù hợp trong lĩnh vực {SCOPE_LABELS[scope]} mà bạn đã chọn. "
@@ -714,17 +763,11 @@ def chat_stream_api(request):
                 'is_refused': True,
                 'confidence_score': confidence_score,
                 'scope': scope,
+                'out_of_scope_laws': scope_laws,
             })
             return
 
-        # 6. Nhánh hợp lệ: Chuẩn bị Căn cứ pháp lý & Tham chiếu chéo (C5: Giới hạn nguồn phát sớm)
-        display_ratio = getattr(settings, 'CITATION_DISPLAY_RATIO', 0.50)
-        display_max = getattr(settings, 'CITATION_DISPLAY_MAX', 5)
-        cutoff_score = confidence_score * display_ratio
-        early_rerank = [item for item in filtered_rerank if float(item[1]) >= cutoff_score][:display_max]
-        if not early_rerank and filtered_rerank:
-            early_rerank = filtered_rerank[:1]
-
+        # 6. Nhánh hợp lệ: Chuẩn bị Căn cứ pháp lý & Tham chiếu chéo (early_rerank đã tính ở trên)
         context_chunks = []
         sources_payload = []
         active_ids = {c.id for c, _ in early_rerank}
@@ -772,6 +815,8 @@ def chat_stream_api(request):
                     matched_rcs = resolve_cross_reference_chunks(
                         chunk, seen_chunk_ids=active_ids, max_refs_per_chunk=2
                     )
+                    # Đoạn trong phạm vi không được kéo ngược đoạn ngoài phạm vi 5 luật vào ngữ cảnh
+                    matched_rcs = [rc for rc in matched_rcs if out_of_scope_law(rc) is None]
                     for rc in matched_rcs:
                         setattr(rc, 'is_cross_reference', True)
                         context_chunks.append(rc)
@@ -967,7 +1012,10 @@ def sessions_list_api(request):
 
 @csrf_exempt
 def create_session_api(request):
-    """API 5: Tạo phiên mới (AllowAny / Throttled 5 phiên/giờ/IP) -> Trả 201 hoặc 429."""
+    """API 5: Tạo phiên mới (AllowAny / Throttled 5 phiên/giờ/IP) -> Trả 201 hoặc 429. Chỉ nhận POST."""
+    if request.method != 'POST':
+        return method_not_allowed('POST')
+
     client_ip = get_client_ip(request)
     allowed, retry_after = check_ip_session_limit(client_ip)
     if not allowed:
@@ -1099,7 +1147,7 @@ def chunk_detail_api(request, chunk_id):
             'effective_date': doc.effective_date.strftime('%d/%m/%Y') if doc.effective_date else None,
             'status': STATUS_DISPLAY_MAP.get(doc.status, doc.status),
             'status_raw': doc.status,
-            'source_url': norm_url,
+            'source_url': public_url(norm_url),
         }
     elif chunk.procedure:
         proc = chunk.procedure
@@ -1112,7 +1160,7 @@ def chunk_detail_api(request, chunk_id):
             'fee': proc.fee,
             'processing_time': proc.processing_time,
             'level': proc.level,
-            'source_url': proc.source_url,
+            'source_url': public_url(proc.source_url),
         }
 
     refs = chunk.metadata.get('cross_references', [])
@@ -1173,9 +1221,13 @@ def message_feedback_api(request, message_id):
     if msg.rating is not None:
         return JsonResponse({'success': False, 'code': 'ALREADY_RATED', 'error': 'Câu trả lời này đã được đánh giá.', 'rating': msg.rating}, status=409)
 
+    comment = '' if comment is None else str(comment).strip()
+    if len(comment) > MAX_FEEDBACK_LENGTH:
+        return JsonResponse({'success': False, 'code': 'COMMENT_TOO_LONG',
+                             'error': f'Ý kiến dài tối đa {MAX_FEEDBACK_LENGTH} ký tự.'}, status=400)
+
     msg.rating = int_rating
-    if comment is not None:
-        msg.feedback_comment = str(comment).strip()
+    msg.feedback_comment = comment
     msg.save(update_fields=['rating', 'feedback_comment'])
 
     # Ghi vào bảng FEEDBACK theo ERD chuẩn (BR-06)
@@ -1184,7 +1236,7 @@ def message_feedback_api(request, message_id):
         message=msg,
         feedback_type='MESSAGE_RATING',
         rating=int_rating,
-        comment=str(comment or '').strip(),
+        comment=comment,
     )
 
     return JsonResponse({
@@ -1279,7 +1331,7 @@ def procedure_detail_api(request, procedure_id):
         'document_type': pd.document.document_type,
         'issued_date': pd.document.issued_date.strftime('%d/%m/%Y') if pd.document.issued_date else None,
         'effective_date': pd.document.effective_date.strftime('%d/%m/%Y') if pd.document.effective_date else None,
-        'source_url': pd.document.source_url,
+        'source_url': public_url(pd.document.source_url),
     } for pd in proc.procedure_documents.select_related('document').all()]
 
     return JsonResponse({
@@ -1301,7 +1353,7 @@ def procedure_detail_api(request, procedure_id):
             'legal_basis_text': proc.legal_basis,
             'steps': steps,
             'legal_documents': legal_bases,
-            'source_url': proc.source_url,
+            'source_url': public_url(proc.source_url),
             'issuing_authority': proc.issuing_authority,
             'is_local': proc.is_local,
             'updated_at': proc.updated_at.strftime('%d/%m/%Y'),
@@ -1329,6 +1381,9 @@ def feedback_create_api(request):
 
     if not content or len(str(content).strip()) < 3:
         return JsonResponse({'success': False, 'error': 'Nội dung góp ý tối thiểu 3 ký tự.'}, status=400)
+    if len(str(content).strip()) > MAX_FEEDBACK_LENGTH:
+        return JsonResponse({'success': False, 'code': 'COMMENT_TOO_LONG',
+                             'error': f'Nội dung góp ý dài tối đa {MAX_FEEDBACK_LENGTH} ký tự.'}, status=400)
 
     allowed, retry_after = check_ip_feedback_limit(get_client_ip(request))
     if not allowed:
@@ -1669,7 +1724,9 @@ def admin_document_upload_api(request):
     effective_date, err2 = parse_optional_date(request.POST.get('effective_date'), 'effective_date')
     if err1 or err2:
         return JsonResponse({'success': False, 'error': err1 or err2}, status=400)
-    source_url = (request.POST.get('source_url') or '').strip()
+    source_url, url_err = clean_source_url(request.POST.get('source_url') or '')
+    if url_err:
+        return JsonResponse({'success': False, 'error': url_err}, status=400)
     # Lĩnh vực cho bộ lọc phạm vi tra cứu; để trống thì văn bản được tìm ở mọi phạm vi
     category = (request.POST.get('category') or '').strip()
 
@@ -1818,16 +1875,16 @@ def admin_chunk_validity_api(request, chunk_id):
     if not is_admin:
         return JsonResponse({'success': False, 'error': err_msg}, status=status_code)
 
+    if request.method != 'PATCH':
+        return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
+
     chunk = DocumentChunk.objects.filter(id=chunk_id).first()
     if not chunk:
         return JsonResponse({'success': False, 'error': 'Không tìm thấy chunk'}, status=404)
 
-    data = {}
-    if request.body:
-        try:
-            data = json.loads(request.body.decode('utf-8'))
-        except Exception:
-            pass
+    data, error = parse_json_object(request)
+    if error:
+        return error
 
     meta = chunk.metadata or {}
     val_status = data.get('validity_status')
@@ -2360,7 +2417,7 @@ def admin_documents_list_api(request):
         'issued_date': d.issued_date.strftime('%d/%m/%Y') if d.issued_date else None,
         'issued_date_iso': d.issued_date.isoformat() if d.issued_date else None,
         'effective_date_iso': d.effective_date.isoformat() if d.effective_date else None,
-        'source_url': d.source_url,
+        'source_url': public_url(d.source_url),
         'updated_at': timezone.localtime(d.updated_at).strftime('%H:%M %d/%m/%Y'),
         # Màn Cập nhật hiệu lực (Figma 58:3052): ngày rà soát để tính số ngày, văn bản thay thế
         'last_checked_iso': timezone.localtime(d.last_checked_at).date().isoformat() if d.last_checked_at else None,
@@ -2443,9 +2500,10 @@ def admin_document_detail_api(request, document_id):
                 return bad(err)
             setattr(doc, key, day)
     if 'source_url' in data:
-        if not isinstance(data['source_url'], str):
-            return bad('"source_url" phải là chuỗi văn bản.')
-        doc.source_url = data['source_url'].strip()
+        url, err = clean_source_url(data['source_url'])
+        if err:
+            return bad(err)
+        doc.source_url = url
     if 'category' in data:
         # Lĩnh vực cho bộ lọc phạm vi tra cứu; chuỗi rỗng = chưa phân loại (tìm ở mọi phạm vi)
         if not isinstance(data['category'], str) or (data['category'] and data['category'] not in RETRIEVAL_SCOPES):

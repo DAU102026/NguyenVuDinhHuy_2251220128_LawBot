@@ -10,6 +10,7 @@ import statConfidence from '../../assets/figma/stat-confidence.svg';
 import iconCalendar from '../../assets/figma/icon-calendar.svg';
 import iconDownload from '../../assets/figma/icon-download.svg';
 import iconArrowNavy from '../../assets/figma/icon-arrow-navy.svg';
+import { downloadCsv, type CsvCell } from '../../utils/csv';
 
 // Thống kê & đo lường hiệu quả (Figma 58:1521). Mọi số liệu lấy từ API 21 theo kỳ đã chọn.
 const PERIODS = [
@@ -56,7 +57,7 @@ export function AdminStatsPage() {
 
   const exportCsv = () => {
     if (!a || !stats) return;
-    const rows: (string | number)[][] = [
+    const rows: CsvCell[][] = [
       ['LawBot AI - Thống kê', `${a.period.from} - ${a.period.to}`],
       [],
       ['Chỉ số', 'Giá trị'],
@@ -76,14 +77,7 @@ export function AdminStatsPage() {
       ['Lĩnh vực (theo căn cứ trích dẫn)', 'Số câu', 'Tỷ trọng (%)'],
       ...a.domains.map((d) => [d.name, d.count, d.pct]),
     ];
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-    // BOM để Excel đọc đúng tiếng Việt
-    const url = URL.createObjectURL(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `lawbot-thong-ke-${days}-ngay.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(rows, `lawbot-thong-ke-${days}-ngay.csv`);
   };
 
   return (
@@ -102,34 +96,33 @@ export function AdminStatsPage() {
             Tần suất câu hỏi, tỷ lệ câu có căn cứ (độ tin cậy ≥ {a?.confidence.threshold.toLocaleString('vi-VN') ?? '0,2'}), thời gian phản hồi và đánh giá hữu ích, tính trực tiếp từ dữ liệu hội thoại.
           </p>
         </div>
-        <div className="flex flex-col items-end gap-2.5 max-sm:w-full max-sm:items-stretch">
-          <div className="flex flex-wrap items-center justify-end gap-2 max-sm:justify-between">
-            <span className="flex items-center gap-1.5 text-xs text-law-muted">
-              <img src={iconCalendar} alt="" width={13.5} height={15} />
-              {a ? `${a.period.from} – ${a.period.to}` : '…'}
-            </span>
-            <div className="flex rounded bg-[#dfe9f7] p-0.5" role="radiogroup" aria-label="Khoảng thời gian">
-              {PERIODS.map((p) => (
-                <button
-                  key={p.days}
-                  type="button"
-                  role="radio"
-                  aria-checked={days === p.days}
-                  onClick={() => setDays(p.days)}
-                  className={`whitespace-nowrap rounded-sm px-3 py-1 text-[10px] font-semibold leading-[14px] tracking-[0.4px] ${
-                    days === p.days ? 'bg-white text-law-navy shadow-law-panel ring-1 ring-law-border/40' : 'text-law-muted hover:text-law-ink'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
+        {/* Ngày, chọn kỳ và nút xuất trên một hàng, luôn nằm bên phải (ml-auto) kể cả khi xuống dưới tiêu đề */}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2 max-sm:ml-0 max-sm:w-full max-sm:justify-between">
+          <span className="flex items-center gap-1.5 text-xs text-law-muted">
+            <img src={iconCalendar} alt="" width={13.5} height={15} />
+            {a ? `${a.period.from} – ${a.period.to}` : '…'}
+          </span>
+          <div className="flex rounded bg-[#dfe9f7] p-0.5" role="radiogroup" aria-label="Khoảng thời gian">
+            {PERIODS.map((p) => (
+              <button
+                key={p.days}
+                type="button"
+                role="radio"
+                aria-checked={days === p.days}
+                onClick={() => setDays(p.days)}
+                className={`whitespace-nowrap rounded-sm px-3 py-1 text-[10px] font-semibold leading-[14px] tracking-[0.4px] ${
+                  days === p.days ? 'bg-white text-law-navy shadow-law-panel ring-1 ring-law-border/40' : 'text-law-muted hover:text-law-ink'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
           </div>
           <button
             type="button"
             onClick={exportCsv}
             disabled={!a}
-            className="flex items-center justify-center gap-2 rounded bg-law-blue px-3.5 py-2 text-xs font-medium leading-4 tracking-[0.24px] text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] hover:bg-law-navy disabled:opacity-50"
+            className="flex items-center justify-center gap-2 whitespace-nowrap rounded bg-law-blue px-3.5 py-2 text-xs font-medium leading-4 tracking-[0.24px] text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] hover:bg-law-navy disabled:opacity-50"
           >
             <img src={iconDownload} alt="" width={12} height={12} />
             Xuất báo cáo (CSV, mở bằng Excel)

@@ -271,7 +271,9 @@ class RebuildDocumentChunksTests(TestCase):
 class DocumentUploadEndpointsTests(TestCase):
     def setUp(self):
         self.admin = User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123')
-        self.client.force_login(self.admin)
+        self.client.force_login(self.admin)   # trang Django Admin dùng cookie, API dùng Bearer JWT
+        from rest_framework_simplejwt.tokens import AccessToken
+        self.client.defaults['HTTP_AUTHORIZATION'] = f'Bearer {AccessToken.for_user(self.admin)}'
 
     def test_api15_upload_returns_201_and_creates_chunks(self, _mock):
         resp = self.client.post('/api/admin/documents/upload/', {
@@ -1298,3 +1300,61 @@ class RerankerBackendTests(SimpleTestCase):
                 patch('core.reranker_onnx.INT8_PATH', Path(f.name)), \
                 patch('core.reranker_onnx.OnnxReranker', side_effect=RuntimeError('file hỏng')):
             self.assertEqual(self.reranker.reranker_backend(), 'torch')
+
+
+# =====================================================================
+# Hàm chấm Recall@k của benchmark
+# =====================================================================
+class BenchmarkHitTests(SimpleTestCase):
+    """Số hiệu, mã và tên lấy từ dữ liệu thật; trước 26/11/2026 hàm chấm tính trúng nhầm các ca này."""
+
+    @staticmethod
+    def _proc(code, name):
+        from types import SimpleNamespace as NS
+        return NS(chunk_type='procedure', reference='Thành phần hồ sơ', legal_document=None,
+                  procedure=NS(procedure_code=code, name=name))
+
+    @staticmethod
+    def _law(number, title, ref):
+        from types import SimpleNamespace as NS
+        return NS(chunk_type='law', reference=ref, procedure=None,
+                  legal_document=NS(document_number=number, title=title))
+
+    @staticmethod
+    def _rank(chunks, **case):
+        from core.benchmark_eval import check_hit_for_test_case
+        return check_hit_for_test_case([(c, 0.9) for c in chunks], case)['best_rank']
+
+    TANG_CHO = {'expected_proc': 'Đăng ký biến động quyền sử dụng đất', 'expected_code': '1.116885'}
+
+    def test_law_chunk_is_not_a_hit_for_procedure_question(self):
+        law = self._law('101/2024/NĐ-CP', 'Nghị định về đăng ký đất đai', 'Điều 19, Khoản 4')
+        right = self._proc('1.116885', 'Đăng ký biến động quyền sử dụng đất trong các trường hợp tặng cho')
+        self.assertIsNone(self._rank([law], **self.TANG_CHO))
+        self.assertEqual(self._rank([law, right], **self.TANG_CHO), 2)
+
+    def test_same_name_other_code_is_not_a_hit(self):
+        other = self._proc('1.116900', 'Đăng ký biến động quyền sử dụng đất trường hợp tặng cho cho Nhà nước')
+        self.assertIsNone(self._rank([other], **self.TANG_CHO))
+        self.assertIsNone(self._rank([self._proc('11.116885', 'x')], **self.TANG_CHO))
+        self.assertIsNone(self._rank([self._proc('', 'Đăng ký biến động quyền sử dụng đất')], **self.TANG_CHO))
+
+    def test_name_is_used_only_without_code(self):
+        chunk = self._proc('1.000894', 'Thủ tục đăng ký kết hôn')
+        self.assertEqual(self._rank([chunk], expected_proc='Đăng ký kết hôn'), 1)
+        self.assertEqual(self._rank([chunk], expected_code='1.000894'), 1)
+        self.assertIsNone(self._rank([chunk]))
+
+    def test_law_question_matches_document_and_article(self):
+        case = {'expected_doc': 'Luật Nhà ở số 27/2023/QH15', 'expected_ref': 'Điều 5'}
+        luat = ('27/2023/QH15', 'Luật Nhà ở')
+        self.assertEqual(self._rank([self._law(*luat, 'Điều 5, Khoản 1')], **case), 1)
+        self.assertEqual(self._rank([self._law(*luat, 'Điều 5')], **case), 1)
+        self.assertIsNone(self._rank([self._law(*luat, 'Điều 54')], **case))
+        self.assertIsNone(self._rank([self._law('31/2024/QH15', 'Luật Đất đai', 'Điều 5')], **case))
+        self.assertEqual(self._rank([self._law(*luat, 'Điều 9')], expected_doc=case['expected_doc']), 1)
+
+    def test_empty_fields_never_match(self):
+        case = {'expected_doc': 'Luật Nhà ở số 27/2023/QH15', 'expected_ref': 'Điều 5'}
+        self.assertIsNone(self._rank([self._law('', '', 'Điều 5')], **case))
+        self.assertIsNone(self._rank([self._law('27/2023/QH15', 'Luật Nhà ở', '')], **case))

@@ -9,6 +9,13 @@ from chatbot.models import ChatSession, ChatMessage, Citation
 from core.models import DocumentChunk, LegalDocument
 
 
+def api_login(client, user):
+    """Gắn Bearer JWT cho mọi yêu cầu của client (API quản trị không nhận cookie phiên)."""
+    from rest_framework_simplejwt.tokens import AccessToken
+    client.defaults['HTTP_AUTHORIZATION'] = f'Bearer {AccessToken.for_user(user)}'
+
+
+
 def parse_sse_events(response_content: str):
     """Tiện ích giải mã Server-Sent Events (SSE) thành danh sách (event_type, data_dict)."""
     events = []
@@ -528,7 +535,7 @@ class RetrieverTopKTests(TestCase):
     @patch('chatbot.views.retrieve_with_scores', return_value=[])
     def test_inspector_query_api_caps_requested_initial_k_at_40(self, mock_retrieve, _mock_rerank):
         from django.contrib.auth.models import User
-        self.client.force_login(User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        api_login(self.client, User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
         self._ask('/api/query/', {'q': 'thủ tục đăng ký khai sinh', 'use_rewrite': False, 'initial_k': 100})
         self.assertEqual(mock_retrieve.call_args.kwargs['top_k'], 40)
 
@@ -536,7 +543,7 @@ class RetrieverTopKTests(TestCase):
     @patch('chatbot.views.retrieve_with_scores', return_value=[])
     def test_inspector_query_api_uses_top20_by_default(self, mock_retrieve, _mock_rerank):
         from django.contrib.auth.models import User
-        self.client.force_login(User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        api_login(self.client, User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
         self._ask('/api/query/', {'q': 'thủ tục đăng ký khai sinh', 'use_rewrite': False})
         self.assertEqual(mock_retrieve.call_args.kwargs['top_k'], 20)
 
@@ -766,7 +773,7 @@ def _fake_embeddings(texts, batch_size=32):
 @patch('core.embedding.get_embeddings_batch', side_effect=_fake_embeddings)
 class AdminProcedureApiTests(TestCase):
     def setUp(self):
-        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        api_login(self.client, _User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
         self.proc = Procedure.objects.create(
             name='Đăng ký khai sinh', procedure_code='HT-01', category='Hộ tịch',
             fee='Miễn phí', processing_time='Trong ngày', submission_place='Ủy ban nhân dân cấp xã nơi cư trú của người cha hoặc mẹ',
@@ -823,7 +830,7 @@ class AdminProcedureApiTests(TestCase):
         self.assertEqual(self.proc.fee, 'Miễn phí')
 
     def test_api19_requires_admin(self, _emb):
-        self.client.logout()
+        del self.client.defaults['HTTP_AUTHORIZATION']
         self.assertIn(self._put({'fee': '1'}).status_code, (401, 403))
 
     def test_api18_creates_procedure_with_steps_and_chunks(self, _emb):
@@ -861,7 +868,7 @@ class AdminProcedureApiTests(TestCase):
 
 class AdminQuestionsAndStatsApiTests(TestCase):
     def setUp(self):
-        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        api_login(self.client, _User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
         self.session = ChatSession.objects.create(title='s')
 
         def pair(question, answer, **bot):
@@ -955,7 +962,7 @@ class AdminQuestionsAndStatsApiTests(TestCase):
         self.assertEqual((body['total_docs'], body['total_chunks'], body['avg_latency_ms']), (0, 0, None))
 
     def test_admin_endpoints_require_admin(self):
-        self.client.logout()
+        del self.client.defaults['HTTP_AUTHORIZATION']
         for url in ('/api/admin/unanswered-questions/', '/api/admin/system-stats/'):
             self.assertIn(self.client.get(url).status_code, (401, 403))
 
@@ -975,7 +982,7 @@ _LAW_TEXT = (
 class AdminDocumentApiTests(TestCase):
     def setUp(self):
         cache.clear()
-        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        api_login(self.client, _User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
         self.doc = LegalDocument.objects.create(document_number='60/2014/QH13', title='Luật Hộ tịch',
                                                 document_type='Luật', status='active', content=_LAW_TEXT)
 
@@ -1163,7 +1170,7 @@ class DjangoAdminLoginGuardTests(TestCase):
 class InspectorQueryApiTests(TestCase):
     def setUp(self):
         cache.clear()
-        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        api_login(self.client, _User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
         doc = LegalDocument.objects.create(document_number='60/2014/QH13', title='Luật Hộ tịch', document_type='Luật', status='active')
         self.c1 = DocumentChunk.objects.create(legal_document=doc, reference='Điều 16', content='Thủ tục đăng ký khai sinh')
         self.c2 = DocumentChunk.objects.create(legal_document=doc, reference='Điều 13', content='Thẩm quyền đăng ký khai sinh')
@@ -1345,7 +1352,7 @@ class PostOcrCorrectionTests(_SimpleTestCase):
 @patch('core.embedding.get_embeddings_batch', side_effect=_fake_embeddings)
 class UploadScannedPdfTests(TestCase):
     def setUp(self):
-        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        api_login(self.client, _User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
 
     def _upload(self):
         return self.client.post('/api/admin/documents/upload/', {
@@ -1584,7 +1591,7 @@ class ChatStreamScopeTests(TestCase):
 @patch('core.embedding.get_embeddings_batch', side_effect=_fake_embeddings)
 class AdminDocumentCategoryTests(TestCase):
     def setUp(self):
-        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        api_login(self.client, _User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
 
     def _upload(self, **extra):
         return self.client.post('/api/admin/documents/upload/', {
@@ -1855,3 +1862,288 @@ class AdminEscapeTests(TestCase):
         res = self.client.post(f'/api/chat/sessions/{sid}/', data=json.dumps({'title': '<i>Hộ</i> tịch'}),
                                content_type='application/json', HTTP_X_SESSION_TOKEN=tok)
         self.assertEqual(res.json()['session']['title'], 'Hộ tịch')
+
+
+class AdminApiAuthTests(TestCase):
+    """API quản trị chỉ nhận Bearer JWT: cookie phiên Django Admin không đủ (chống CSRF)."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        cache.clear()
+        self.admin = User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123')
+        doc = LegalDocument.objects.create(document_number='60/2014/QH13', title='Luật Hộ tịch',
+                                           document_type='Luật', status='active')
+        self.chunk = DocumentChunk.objects.create(legal_document=doc, reference='Điều 16', content='nội dung',
+                                                  metadata={'validity_status': 'active'})
+        self.url = f'/api/admin/chunks/{self.chunk.id}/validity/'
+
+    def _send(self, method='patch', body='{"validity_status": "repealed"}'):
+        return getattr(self.client, method)(self.url, data=body, content_type='application/json')
+
+    def _status(self):
+        self.chunk.refresh_from_db()
+        return self.chunk.metadata['validity_status']
+
+    def test_every_admin_api_rejects_session_cookie(self):
+        from chatbot import urls
+        self.client.force_login(self.admin)
+        patterns = [p for p in urls.urlpatterns
+                    if str(p.pattern).startswith(('api/admin/', 'api/query/')) and p.name != 'admin_login_api']
+        self.assertGreaterEqual(len(patterns), 11)
+        for p in patterns:
+            url = '/' + re.sub(r'<[^>]+>', '1', str(p.pattern))
+            with self.subTest(api=p.name):
+                codes = {self.client.generic(m, url, '{}', content_type='application/json').status_code
+                         for m in ('GET', 'POST', 'PUT', 'PATCH', 'DELETE')}
+                self.assertIn(401, codes)
+                self.assertLessEqual(codes, {401, 405})
+
+    def test_cookie_cannot_change_chunk(self):
+        self.client.force_login(self.admin)
+        self.assertEqual(self._send().status_code, 401)
+        self.assertEqual(self._status(), 'active')
+
+    def test_bearer_still_works_and_staff_is_required(self):
+        from django.contrib.auth.models import User
+        api_login(self.client, self.admin)
+        self.assertEqual(self._send().status_code, 200)
+        self.assertEqual(self._status(), 'repealed')
+        api_login(self.client, User.objects.create_user('thuong', password='pw-test-123'))
+        self.assertEqual(self._send().status_code, 403)
+
+    def test_staff_cookie_does_not_help_a_normal_user_token(self):
+        from django.contrib.auth.models import User
+        self.client.force_login(self.admin)
+        api_login(self.client, User.objects.create_user('thuong', password='pw-test-123'))
+        self.assertEqual(self._send().status_code, 403)
+        self.assertEqual(self._status(), 'active')
+
+    def test_chunk_validity_is_patch_only_and_needs_json_object(self):
+        api_login(self.client, self.admin)
+        for method in ('post', 'put', 'delete'):
+            self.assertEqual(self._send(method).status_code, 405, method)
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+        for body in ('không phải json', '[1]', '"x"'):
+            self.assertEqual(self._send(body=body).status_code, 400, body)
+        self.assertEqual(self._status(), 'active')
+
+
+class ChatPostOnlyTests(TestCase):
+    """API 2 (hỏi đáp) và API 5 (tạo phiên) chỉ nhận POST: link hay thẻ <img> ở trang khác không gọi được."""
+
+    def setUp(self):
+        cache.clear()
+
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_stream_rejects_other_methods_without_work_or_quota(self, mock_retrieve):
+        for method in ('GET', 'PUT', 'PATCH', 'DELETE'):
+            with self.subTest(method=method):
+                res = self.client.generic(method, '/api/chat/stream/?q=th%E1%BB%A7+t%E1%BB%A5c+khai+sinh')
+                self.assertEqual(res.status_code, 405)
+                self.assertEqual(res['Allow'], 'POST')
+        mock_retrieve.assert_not_called()
+        self.assertEqual(ChatSession.objects.count(), 0)
+        self.assertIsNone(cache.get('rl:req_rate:127.0.0.1'))
+
+    def test_create_session_rejects_get_and_keeps_hourly_quota(self):
+        for _ in range(6):
+            self.assertEqual(self.client.get('/api/chat/sessions/new/').status_code, 405)
+        self.assertEqual(ChatSession.objects.count(), 0)
+        res = self.client.post('/api/chat/sessions/new/', data='{}', content_type='application/json')
+        self.assertEqual(res.status_code, 201)
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_post_ignores_question_in_query_string(self, mock_retrieve, _rerank):
+        res = self.client.post('/api/chat/stream/?q=th%E1%BB%A7+t%E1%BB%A5c', data='{}', content_type='application/json')
+        self.assertEqual(res.status_code, 400)
+        mock_retrieve.assert_not_called()
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_post_json_and_form_still_work(self, mock_retrieve, _rerank):
+        for kw in ({'data': json.dumps({'q': 'thủ tục đăng ký khai sinh', 'use_rewrite': False}),
+                    'content_type': 'application/json'},
+                   {'data': {'q': 'thủ tục đăng ký khai sinh', 'use_rewrite': 'false'}}):
+            res = self.client.post('/api/chat/stream/', **kw)
+            self.assertEqual(res.status_code, 200)
+            b''.join(res.streaming_content)
+        self.assertEqual(mock_retrieve.call_count, 2)
+
+
+class ProxyAndCacheSettingsTests(TestCase):
+    def test_rate_limit_counter_survives_many_other_keys(self):
+        from chatbot.views import hit_rate_limit
+        cache.clear()
+        for _ in range(3):
+            hit_rate_limit('rl:req_rate:203.0.113.9', 30, 60)
+        cache.set_many({f'rl:req_rate:10.0.{i // 250}.{i % 250}': 1 for i in range(2000)})
+        self.assertEqual(cache.get('rl:req_rate:203.0.113.9'), 3)
+
+    def test_forwarded_proto_is_ignored_unless_trusted(self):
+        from django.test import RequestFactory, override_settings
+        req = RequestFactory().get('/', HTTP_X_FORWARDED_PROTO='https')
+        self.assertIsNone(getattr(settings, 'SECURE_PROXY_SSL_HEADER', None))
+        self.assertFalse(req.is_secure())
+        with override_settings(SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO', 'https')):
+            self.assertTrue(req.is_secure())
+
+    def test_trust_flag_is_read_from_environment(self):
+        import subprocess
+        import sys
+        code = ('import django, os; django.setup(); from django.conf import settings; '
+                'print(getattr(settings, "SECURE_PROXY_SSL_HEADER", None))')
+        for flag, want in (('True', "('HTTP_X_FORWARDED_PROTO', 'https')"), ('False', 'None'), (None, 'None')):
+            env = {k: v for k, v in __import__('os').environ.items() if k != 'TRUST_X_FORWARDED_PROTO'}
+            env.update({'DJANGO_SETTINGS_MODULE': 'config.settings', 'DJANGO_SECRET_KEY': 'x'})
+            if flag:
+                env['TRUST_X_FORWARDED_PROTO'] = flag
+            out = subprocess.run([sys.executable, '-c', code], env=env, cwd=settings.BASE_DIR,
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(out.stdout.strip().splitlines()[-1], want, (flag, out.stderr[-500:]))
+
+
+class SourceUrlAndFeedbackLimitTests(TestCase):
+    """source_url chỉ nhận http/https (được đặt vào thẻ <a href>); góp ý ẩn danh có giới hạn độ dài."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        cache.clear()
+        self.doc = LegalDocument.objects.create(document_number='60/2014/QH13', title='Luật Hộ tịch',
+                                                document_type='Luật', status='active', source_url='https://vbpl.vn/x')
+        self.chunk = DocumentChunk.objects.create(legal_document=self.doc, reference='Điều 16', content='nội dung')
+        self.admin = User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123')
+
+    def _put_url(self, url):
+        from rest_framework_simplejwt.tokens import AccessToken
+        return self.client.put(f'/api/admin/documents/{self.doc.id}/', data=json.dumps({'source_url': url}),
+                               content_type='application/json',
+                               HTTP_AUTHORIZATION=f'Bearer {AccessToken.for_user(self.admin)}')
+
+    def test_admin_rejects_non_http_source_url(self):
+        for bad in ('javascript:alert(1)', ' JavaScript:alert(1)', 'data:text/html,<b>x</b>', 'vbpl.vn/x',
+                    'ftp://vbpl.vn/x', 'https://', 'https://[bad', 'https://vbpl.vn/' + 'a' * 200, 123):
+            with self.subTest(url=bad):
+                self.assertEqual(self._put_url(bad).status_code, 400)
+        self.doc.refresh_from_db()
+        self.assertEqual(self.doc.source_url, 'https://vbpl.vn/x')
+        for good, saved in (('  HTTPS://vbpl.vn/van-ban/1  ', 'HTTPS://vbpl.vn/van-ban/1'), ('', '')):
+            self.assertEqual(self._put_url(good).status_code, 200)
+            self.doc.refresh_from_db()
+            self.assertEqual(self.doc.source_url, saved)
+
+    def test_public_api_hides_unsafe_url_already_in_database(self):
+        LegalDocument.objects.filter(pk=self.doc.pk).update(source_url='javascript:alert(1)')
+        body = json.dumps(self.client.get(f'/api/chat/chunks/{self.chunk.id}/').json(), ensure_ascii=False)
+        self.assertIn('"source_url": ""', body)
+        self.assertNotIn('javascript', body)
+
+    def _rate(self, comment):
+        s = ChatSession.objects.create(title='s')
+        msg = ChatMessage.objects.create(session=s, role='assistant', sender='bot', content='x')
+        return msg, self.client.post(f'/api/chat/messages/{msg.id}/feedback/', data=json.dumps({'rating': -1, 'comment': comment}),
+                                     content_type='application/json', HTTP_X_SESSION_TOKEN=s.session_token)
+
+    def test_feedback_length_is_limited(self):
+        from chatbot.models import Feedback
+        from chatbot.views import MAX_FEEDBACK_LENGTH
+        msg, res = self._rate('x' * (MAX_FEEDBACK_LENGTH + 1))
+        self.assertEqual(res.status_code, 400)
+        msg.refresh_from_db()
+        self.assertIsNone(msg.rating)
+        msg, res = self._rate('  ' + 'x' * MAX_FEEDBACK_LENGTH + '  ')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(Feedback.objects.get(message=msg).comment), MAX_FEEDBACK_LENGTH)
+        send = lambda text: self.client.post('/api/feedback/', data=json.dumps({'content': text}), content_type='application/json')
+        self.assertEqual(send('y' * (MAX_FEEDBACK_LENGTH + 1)).status_code, 400)
+        self.assertEqual(send('y' * MAX_FEEDBACK_LENGTH).status_code, 201)
+        self.assertEqual(Feedback.objects.filter(feedback_type='SYSTEM_FEEDBACK').count(), 1)
+
+
+class FiveLawScopeTests(TestCase):
+    """Phạm vi 5 luật liên quan (core/law_scope.py, ý kiến thầy 25/11/2026)."""
+
+    def setUp(self):
+        cache.clear()
+        mk = lambda num, title: LegalDocument.objects.create(document_number=num, title=title, document_type='Luật', status='active')
+        nha_o, nuoi, dat = mk('27/2023/QH15', 'Luật Nhà ở'), mk('52/2010/QH12', 'Luật Nuôi con nuôi'), mk('31/2024/QH15', 'Luật Đất đai')
+        ch = lambda doc, ref, text, **meta: DocumentChunk.objects.create(legal_document=doc, reference=ref, content=text, metadata=meta)
+        self.d9 = ch(nha_o, 'Điều 9, Khoản 2', 'NOIDUNG_D9 cấp Giấy chứng nhận khi mua bán nhà ở có thời hạn')
+        self.d166 = ch(nha_o, 'Điều 166', 'NOIDUNG_D166 xử lý mua bán nhà ở có thời hạn')
+        self.d4 = ch(nha_o, 'Điều 4', 'NOIDUNG_D4 chính sách phát triển nhà ở', article='4')
+        self.nuoi = ch(nuoi, 'Điều 14', 'NOIDUNG_NUOI điều kiện người nhận nuôi con nuôi')
+        self.dat = ch(dat, 'Điều 148, Khoản 1', 'NOIDUNG_DAT cấp Giấy chứng nhận quyền sở hữu tài sản')
+
+    def test_article_rules(self):
+        from core.law_scope import out_of_scope_law, apply_law_scope
+        self.assertIsNone(out_of_scope_law(self.d9))
+        self.assertEqual(out_of_scope_law(self.d166), '27/2023/QH15')
+        self.assertEqual(out_of_scope_law(self.d4), '27/2023/QH15')
+        self.assertEqual(out_of_scope_law(self.nuoi), '52/2010/QH12')
+        self.assertIsNone(out_of_scope_law(self.dat))                       # luật khác: không giới hạn
+        self.d166.metadata = {'article': '9'}
+        self.assertIsNone(out_of_scope_law(self.d166))                      # ưu tiên metadata.article
+        kept, laws = apply_law_scope([(self.d9, .9), (self.d4, .8), (self.dat, .7)])
+        self.assertEqual(([c for c, _ in kept], laws), ([self.d9, self.dat], ['27/2023/QH15']))
+        self.assertEqual(apply_law_scope([(self.nuoi, .9)]), ([], ['52/2010/QH12']))
+
+    def _ask(self, q, use_rewrite=False):
+        res = self.client.post('/api/chat/stream/', data=json.dumps({'q': q, 'use_rewrite': use_rewrite}),
+                               content_type='application/json')
+        return b''.join(res.streaming_content).decode('utf-8')
+
+    @patch('chatbot.views.ask_gemini_stream')
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_out_of_scope_context_is_refused_without_substitute(self, mock_ret, mock_rr, mock_llm):
+        mock_ret.return_value = [(self.nuoi, .8), (self.dat, .5)]
+        # Đoạn Luật Đất đai qua ngưỡng 0,20 nhưng dưới 50% điểm cao nhất: không được lấy thế chỗ
+        mock_rr.return_value = [(self.nuoi, .91), (self.dat, .34)]
+        with patch('core.llm.restore_vietnamese_query', return_value='Người nhận nuôi con nuôi cần điều kiện gì?') as rw:
+            body = self._ask('nguoi nhan nuoi con nuoi can dk gi', use_rewrite=True)   # gõ tắt, không dấu
+        rw.assert_called_once()
+        mock_llm.assert_not_called()
+        self.assertIn('Luật Nuôi con nuôi', body)
+        self.assertIn('"is_refused": true', body)
+        msg = ChatMessage.objects.get(role='assistant')
+        self.assertTrue(msg.is_unanswered)
+        self.assertEqual(msg.sources, [])
+
+    @patch('chatbot.views.ask_gemini_stream', return_value=iter(['Theo [1] ...']))
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_mixed_context_drops_only_out_of_scope_chunks(self, mock_ret, mock_rr, mock_llm):
+        mock_ret.return_value = [(self.d166, .8), (self.d9, .8), (self.dat, .7)]
+        mock_rr.return_value = [(self.d166, .999), (self.d9, .998), (self.dat, .95)]
+        body = self._ask('Mua bán nhà ở có thời hạn thì bên mua được cấp Giấy chứng nhận thế nào?')
+        call = mock_llm.call_args
+        prompt = ' '.join(str(v) for v in [*call.args, *call.kwargs.values()])
+        self.assertIn('NOIDUNG_D9', prompt)
+        self.assertIn('NOIDUNG_DAT', prompt)
+        self.assertNotIn('NOIDUNG_D166', prompt)
+        self.assertNotIn('Điều 166', body)
+        self.assertAlmostEqual(ChatMessage.objects.get(role='assistant').confidence_score, 0.998, places=3)
+
+    @patch('chatbot.views.ask_gemini_stream', return_value=iter(['Theo [1] ...']))
+    @patch('chatbot.views.resolve_cross_reference_chunks')
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_cross_reference_cannot_pull_back_out_of_scope_chunk(self, mock_ret, mock_rr, mock_xref, mock_llm):
+        DocumentChunk.objects.filter(pk=self.d9.pk).update(metadata={'cross_references': [{'article': '166'}]})
+        self.d9.refresh_from_db()
+        mock_ret.return_value = [(self.d9, .8)]
+        mock_rr.return_value = [(self.d9, .99)]
+        mock_xref.return_value = [self.d166, self.dat]
+        self._ask('Giấy chứng nhận quyền sở hữu nhà ở được cấp thế nào?')
+        call = mock_llm.call_args
+        prompt = ' '.join(str(v) for v in [*call.args, *call.kwargs.values()])
+        self.assertNotIn('NOIDUNG_D166', prompt)
+        self.assertIn('NOIDUNG_DAT', prompt)
+
+    def test_benchmark_runner_uses_same_rule(self):
+        from core.benchmark_eval import scope_ranked
+        self.assertEqual(scope_ranked([(self.nuoi, .91), (self.dat, .34)]), ([], ['52/2010/QH12']))
+        kept, laws = scope_ranked([(self.d166, .999), (self.d9, .998), (self.dat, .95), (self.d4, .1)])
+        self.assertEqual([c for c, _ in kept], [self.d9, self.dat, self.d4])   # dưới ngưỡng: không xét
+        self.assertEqual(laws, ['27/2023/QH15'])
+        self.assertEqual(scope_ranked([(self.dat, .1)]), ([(self.dat, .1)], []))
