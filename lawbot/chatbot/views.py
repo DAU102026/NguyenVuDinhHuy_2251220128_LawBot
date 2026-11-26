@@ -44,6 +44,7 @@ from core.procedure_content import (
 )
 from core.intent import detect_smalltalk, _REPLIES
 from core.query_prep import prepare_first_turn_query
+from core.law_scope import apply_law_scope, out_of_scope_law, scope_refusal_text
 from chatbot.models import ChatSession, ChatMessage, Citation, Feedback
 
 logger = logging.getLogger(__name__)
@@ -689,6 +690,20 @@ def chat_stream_api(request):
             if filtered_rerank:
                 confidence_score = max(float(s) for _, s in filtered_rerank)
 
+        # Ngữ cảnh gửi Gemini: Top-5 đạt ngưỡng và >= 50% điểm cao nhất (C5: giới hạn nguồn phát sớm)
+        display_ratio = getattr(settings, 'CITATION_DISPLAY_RATIO', 0.50)
+        display_max = getattr(settings, 'CITATION_DISPLAY_MAX', 5)
+        early_rerank = [item for item in filtered_rerank if float(item[1]) >= confidence_score * display_ratio][:display_max]
+        if not early_rerank and filtered_rerank:
+            early_rerank = filtered_rerank[:1]
+        # Phạm vi 5 luật liên quan (core/law_scope.py): cả ngữ cảnh ngoài phạm vi thì từ chối, không lấy đoạn khác
+        # thế chỗ; còn lại chỉ bỏ các đoạn ngoài phạm vi
+        early_rerank, scope_laws = apply_law_scope(early_rerank)
+        if early_rerank:
+            confidence_score = max(float(s) for _, s in early_rerank)
+        elif scope_laws:
+            filtered_rerank = []
+
         # CHỐT CHẶN GATEKEEPER (BR-02): Tuyệt đối KHÔNG gọi LLM khi điểm < 0.20
         if not filtered_rerank or confidence_score < THRESHOLD:
             logger.info("Chốt chặn Gatekeeper: Từ chối câu hỏi do confidence (%s) < %s: %s", confidence_score, THRESHOLD, user_query)
@@ -699,7 +714,9 @@ def chat_stream_api(request):
                     'reranker_ms': t2_duration,
                 }
             })
-            if scope:
+            if scope_laws:
+                refusal_text = scope_refusal_text(scope_laws)
+            elif scope:
                 # Người dùng đã giới hạn lĩnh vực: câu hỏi có thể thuộc lĩnh vực khác, nhắc chọn lại "Toàn bộ"
                 refusal_text = (
                     f"Hệ thống chưa tìm thấy căn cứ pháp luật phù hợp trong lĩnh vực {SCOPE_LABELS[scope]} mà bạn đã chọn. "
@@ -746,17 +763,11 @@ def chat_stream_api(request):
                 'is_refused': True,
                 'confidence_score': confidence_score,
                 'scope': scope,
+                'out_of_scope_laws': scope_laws,
             })
             return
 
-        # 6. Nhánh hợp lệ: Chuẩn bị Căn cứ pháp lý & Tham chiếu chéo (C5: Giới hạn nguồn phát sớm)
-        display_ratio = getattr(settings, 'CITATION_DISPLAY_RATIO', 0.50)
-        display_max = getattr(settings, 'CITATION_DISPLAY_MAX', 5)
-        cutoff_score = confidence_score * display_ratio
-        early_rerank = [item for item in filtered_rerank if float(item[1]) >= cutoff_score][:display_max]
-        if not early_rerank and filtered_rerank:
-            early_rerank = filtered_rerank[:1]
-
+        # 6. Nhánh hợp lệ: Chuẩn bị Căn cứ pháp lý & Tham chiếu chéo (early_rerank đã tính ở trên)
         context_chunks = []
         sources_payload = []
         active_ids = {c.id for c, _ in early_rerank}
@@ -804,6 +815,8 @@ def chat_stream_api(request):
                     matched_rcs = resolve_cross_reference_chunks(
                         chunk, seen_chunk_ids=active_ids, max_refs_per_chunk=2
                     )
+                    # Đoạn trong phạm vi không được kéo ngược đoạn ngoài phạm vi 5 luật vào ngữ cảnh
+                    matched_rcs = [rc for rc in matched_rcs if out_of_scope_law(rc) is None]
                     for rc in matched_rcs:
                         setattr(rc, 'is_cross_reference', True)
                         context_chunks.append(rc)
