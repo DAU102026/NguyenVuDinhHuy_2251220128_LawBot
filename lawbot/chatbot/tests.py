@@ -1926,3 +1926,46 @@ class AdminApiAuthTests(TestCase):
         for body in ('không phải json', '[1]', '"x"'):
             self.assertEqual(self._send(body=body).status_code, 400, body)
         self.assertEqual(self._status(), 'active')
+
+
+class ChatPostOnlyTests(TestCase):
+    """API 2 (hỏi đáp) và API 5 (tạo phiên) chỉ nhận POST: link hay thẻ <img> ở trang khác không gọi được."""
+
+    def setUp(self):
+        cache.clear()
+
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_stream_rejects_other_methods_without_work_or_quota(self, mock_retrieve):
+        for method in ('GET', 'PUT', 'PATCH', 'DELETE'):
+            with self.subTest(method=method):
+                res = self.client.generic(method, '/api/chat/stream/?q=th%E1%BB%A7+t%E1%BB%A5c+khai+sinh')
+                self.assertEqual(res.status_code, 405)
+                self.assertEqual(res['Allow'], 'POST')
+        mock_retrieve.assert_not_called()
+        self.assertEqual(ChatSession.objects.count(), 0)
+        self.assertIsNone(cache.get('rl:req_rate:127.0.0.1'))
+
+    def test_create_session_rejects_get_and_keeps_hourly_quota(self):
+        for _ in range(6):
+            self.assertEqual(self.client.get('/api/chat/sessions/new/').status_code, 405)
+        self.assertEqual(ChatSession.objects.count(), 0)
+        res = self.client.post('/api/chat/sessions/new/', data='{}', content_type='application/json')
+        self.assertEqual(res.status_code, 201)
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_post_ignores_question_in_query_string(self, mock_retrieve, _rerank):
+        res = self.client.post('/api/chat/stream/?q=th%E1%BB%A7+t%E1%BB%A5c', data='{}', content_type='application/json')
+        self.assertEqual(res.status_code, 400)
+        mock_retrieve.assert_not_called()
+
+    @patch('chatbot.views.rerank', return_value=[])
+    @patch('chatbot.views.retrieve_with_scores', return_value=[])
+    def test_post_json_and_form_still_work(self, mock_retrieve, _rerank):
+        for kw in ({'data': json.dumps({'q': 'thủ tục đăng ký khai sinh', 'use_rewrite': False}),
+                    'content_type': 'application/json'},
+                   {'data': {'q': 'thủ tục đăng ký khai sinh', 'use_rewrite': 'false'}}):
+            res = self.client.post('/api/chat/stream/', **kw)
+            self.assertEqual(res.status_code, 200)
+            b''.join(res.streaming_content)
+        self.assertEqual(mock_retrieve.call_count, 2)

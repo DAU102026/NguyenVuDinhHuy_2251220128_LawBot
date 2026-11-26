@@ -148,6 +148,13 @@ def format_wait(seconds: int) -> str:
     return f'{seconds} giây'
 
 
+def method_not_allowed(*allowed: str) -> JsonResponse:
+    """405 kèm header Allow."""
+    resp = JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
+    resp['Allow'] = ', '.join(allowed)
+    return resp
+
+
 def too_many_requests(code: str, message: str, retry_after: int) -> JsonResponse:
     """Phản hồi 429 kèm thời gian cần chờ (header Retry-After và trong nội dung thông báo)."""
     resp = JsonResponse({
@@ -375,7 +382,11 @@ def chat_stream_api(request):
     """
     API 2: Hỏi đáp pháp luật trực tiếp dạng Streaming SSE (SessionToken / AllowAny).
     Đã vá dứt điểm Bug 1 (Chốt chặn Gatekeeper < 0.20), lưu bảng CITATION, tối ưu Quota.
+    Chỉ nhận POST: GET để một đường link hay thẻ <img> ở trang khác cũng gửi được câu hỏi, tốn quota Gemini.
     """
+    if request.method != 'POST':
+        return method_not_allowed('POST')
+
     client_ip = get_client_ip(request)
     allowed, retry_after = check_ip_request_rate(client_ip)
     if not allowed:
@@ -388,13 +399,10 @@ def chat_stream_api(request):
         except Exception:
             pass
 
-    if not data:
-        if request.method == 'POST' and request.POST:
-            data = request.POST.dict()
-        else:
-            data = request.GET.dict()
+    if not data and request.POST:
+        data = request.POST.dict()
 
-    raw_query = str(data.get('q', '') or request.GET.get('q', ''))
+    raw_query = str(data.get('q', ''))
     if len(raw_query) > MAX_QUESTION_LENGTH * 10:
         return JsonResponse({
             'success': False,
@@ -413,7 +421,7 @@ def chat_stream_api(request):
             'error': f'Câu hỏi dài {len(user_query)} ký tự, vượt quá giới hạn {MAX_QUESTION_LENGTH} ký tự. Vui lòng rút gọn câu hỏi.',
         }, status=400)
 
-    session_id = data.get('session_id') or request.GET.get('session_id')
+    session_id = data.get('session_id')
     use_rerank = str(data.get('rerank', 'true')).lower() in ('true', '1', 'yes')
     use_rewrite = str(data.get('use_rewrite', 'true')).lower() in ('true', '1', 'yes')
 
@@ -964,7 +972,10 @@ def sessions_list_api(request):
 
 @csrf_exempt
 def create_session_api(request):
-    """API 5: Tạo phiên mới (AllowAny / Throttled 5 phiên/giờ/IP) -> Trả 201 hoặc 429."""
+    """API 5: Tạo phiên mới (AllowAny / Throttled 5 phiên/giờ/IP) -> Trả 201 hoặc 429. Chỉ nhận POST."""
+    if request.method != 'POST':
+        return method_not_allowed('POST')
+
     client_ip = get_client_ip(request)
     allowed, retry_after = check_ip_session_limit(client_ip)
     if not allowed:
