@@ -102,34 +102,33 @@ export function AdminStatsPage() {
             Tần suất câu hỏi, tỷ lệ câu có căn cứ (độ tin cậy ≥ {a?.confidence.threshold.toLocaleString('vi-VN') ?? '0,2'}), thời gian phản hồi và đánh giá hữu ích, tính trực tiếp từ dữ liệu hội thoại.
           </p>
         </div>
-        <div className="flex flex-col items-end gap-2.5 max-sm:w-full max-sm:items-stretch">
-          <div className="flex flex-wrap items-center justify-end gap-2 max-sm:justify-between">
-            <span className="flex items-center gap-1.5 text-xs text-law-muted">
-              <img src={iconCalendar} alt="" width={13.5} height={15} />
-              {a ? `${a.period.from} – ${a.period.to}` : '…'}
-            </span>
-            <div className="flex rounded bg-[#dfe9f7] p-0.5" role="radiogroup" aria-label="Khoảng thời gian">
-              {PERIODS.map((p) => (
-                <button
-                  key={p.days}
-                  type="button"
-                  role="radio"
-                  aria-checked={days === p.days}
-                  onClick={() => setDays(p.days)}
-                  className={`whitespace-nowrap rounded-sm px-3 py-1 text-[10px] font-semibold leading-[14px] tracking-[0.4px] ${
-                    days === p.days ? 'bg-white text-law-navy shadow-law-panel ring-1 ring-law-border/40' : 'text-law-muted hover:text-law-ink'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
+        {/* Ngày, chọn kỳ và nút xuất trên một hàng, luôn nằm bên phải (ml-auto) kể cả khi xuống dưới tiêu đề */}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2 max-sm:ml-0 max-sm:w-full max-sm:justify-between">
+          <span className="flex items-center gap-1.5 text-xs text-law-muted">
+            <img src={iconCalendar} alt="" width={13.5} height={15} />
+            {a ? `${a.period.from} – ${a.period.to}` : '…'}
+          </span>
+          <div className="flex rounded bg-[#dfe9f7] p-0.5" role="radiogroup" aria-label="Khoảng thời gian">
+            {PERIODS.map((p) => (
+              <button
+                key={p.days}
+                type="button"
+                role="radio"
+                aria-checked={days === p.days}
+                onClick={() => setDays(p.days)}
+                className={`whitespace-nowrap rounded-sm px-3 py-1 text-[10px] font-semibold leading-[14px] tracking-[0.4px] ${
+                  days === p.days ? 'bg-white text-law-navy shadow-law-panel ring-1 ring-law-border/40' : 'text-law-muted hover:text-law-ink'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
           </div>
           <button
             type="button"
             onClick={exportCsv}
             disabled={!a}
-            className="flex items-center justify-center gap-2 rounded bg-law-blue px-3.5 py-2 text-xs font-medium leading-4 tracking-[0.24px] text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] hover:bg-law-navy disabled:opacity-50"
+            className="flex items-center justify-center gap-2 whitespace-nowrap rounded bg-law-blue px-3.5 py-2 text-xs font-medium leading-4 tracking-[0.24px] text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] hover:bg-law-navy disabled:opacity-50"
           >
             <img src={iconDownload} alt="" width={12} height={12} />
             Xuất báo cáo (CSV, mở bằng Excel)
