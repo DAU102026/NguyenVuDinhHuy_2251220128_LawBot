@@ -33,6 +33,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy mã nguồn backend
 COPY . /app/
 
+# Gom CSS/JS của trang /admin vào staticfiles để WhiteNoise phục vụ khi DEBUG=False (máy chủ).
+# Thiếu bước này trang Django Admin trên máy chủ mất hết giao diện (/static/... trả 404).
+# Khóa chỉ dùng lúc build, không phải khóa thật; collectstatic không kết nối cơ sở dữ liệu.
+RUN DJANGO_SECRET_KEY=collectstatic-build-only DEBUG=False python manage.py collectstatic --noinput
+
 EXPOSE 8000
 
 # Khởi chạy Gunicorn (1 worker, 4 threads, cờ --preload chia sẻ bộ nhớ BGE-M3 & Reranker)
