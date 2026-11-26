@@ -2001,3 +2001,60 @@ class ProxyAndCacheSettingsTests(TestCase):
             out = subprocess.run([sys.executable, '-c', code], env=env, cwd=settings.BASE_DIR,
                                  capture_output=True, text=True, timeout=60)
             self.assertEqual(out.stdout.strip().splitlines()[-1], want, (flag, out.stderr[-500:]))
+
+
+class SourceUrlAndFeedbackLimitTests(TestCase):
+    """source_url chỉ nhận http/https (được đặt vào thẻ <a href>); góp ý ẩn danh có giới hạn độ dài."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        cache.clear()
+        self.doc = LegalDocument.objects.create(document_number='60/2014/QH13', title='Luật Hộ tịch',
+                                                document_type='Luật', status='active', source_url='https://vbpl.vn/x')
+        self.chunk = DocumentChunk.objects.create(legal_document=self.doc, reference='Điều 16', content='nội dung')
+        self.admin = User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123')
+
+    def _put_url(self, url):
+        from rest_framework_simplejwt.tokens import AccessToken
+        return self.client.put(f'/api/admin/documents/{self.doc.id}/', data=json.dumps({'source_url': url}),
+                               content_type='application/json',
+                               HTTP_AUTHORIZATION=f'Bearer {AccessToken.for_user(self.admin)}')
+
+    def test_admin_rejects_non_http_source_url(self):
+        for bad in ('javascript:alert(1)', ' JavaScript:alert(1)', 'data:text/html,<b>x</b>', 'vbpl.vn/x',
+                    'ftp://vbpl.vn/x', 'https://', 'https://[bad', 'https://vbpl.vn/' + 'a' * 200, 123):
+            with self.subTest(url=bad):
+                self.assertEqual(self._put_url(bad).status_code, 400)
+        self.doc.refresh_from_db()
+        self.assertEqual(self.doc.source_url, 'https://vbpl.vn/x')
+        for good, saved in (('  HTTPS://vbpl.vn/van-ban/1  ', 'HTTPS://vbpl.vn/van-ban/1'), ('', '')):
+            self.assertEqual(self._put_url(good).status_code, 200)
+            self.doc.refresh_from_db()
+            self.assertEqual(self.doc.source_url, saved)
+
+    def test_public_api_hides_unsafe_url_already_in_database(self):
+        LegalDocument.objects.filter(pk=self.doc.pk).update(source_url='javascript:alert(1)')
+        body = json.dumps(self.client.get(f'/api/chat/chunks/{self.chunk.id}/').json(), ensure_ascii=False)
+        self.assertIn('"source_url": ""', body)
+        self.assertNotIn('javascript', body)
+
+    def _rate(self, comment):
+        s = ChatSession.objects.create(title='s')
+        msg = ChatMessage.objects.create(session=s, role='assistant', sender='bot', content='x')
+        return msg, self.client.post(f'/api/chat/messages/{msg.id}/feedback/', data=json.dumps({'rating': -1, 'comment': comment}),
+                                     content_type='application/json', HTTP_X_SESSION_TOKEN=s.session_token)
+
+    def test_feedback_length_is_limited(self):
+        from chatbot.models import Feedback
+        from chatbot.views import MAX_FEEDBACK_LENGTH
+        msg, res = self._rate('x' * (MAX_FEEDBACK_LENGTH + 1))
+        self.assertEqual(res.status_code, 400)
+        msg.refresh_from_db()
+        self.assertIsNone(msg.rating)
+        msg, res = self._rate('  ' + 'x' * MAX_FEEDBACK_LENGTH + '  ')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(Feedback.objects.get(message=msg).comment), MAX_FEEDBACK_LENGTH)
+        send = lambda text: self.client.post('/api/feedback/', data=json.dumps({'content': text}), content_type='application/json')
+        self.assertEqual(send('y' * (MAX_FEEDBACK_LENGTH + 1)).status_code, 400)
+        self.assertEqual(send('y' * MAX_FEEDBACK_LENGTH).status_code, 201)
+        self.assertEqual(Feedback.objects.filter(feedback_type='SYSTEM_FEEDBACK').count(), 1)
