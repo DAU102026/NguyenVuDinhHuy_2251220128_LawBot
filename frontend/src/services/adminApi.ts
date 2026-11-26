@@ -202,6 +202,9 @@ export interface RagChunk {
   doc_status_label: string;
   replaced_by_number: string;
   char_count: number;
+  // Phạm vi 5 luật liên quan: đoạn thuộc phần không gắn thủ tục trong kho (trang chat bỏ đoạn này)
+  out_of_scope_law?: string | null;
+  out_of_scope_law_name?: string;
 }
 export interface RagCrossRef { id: number; source_title: string; source_number: string; reference: string; content: string; referred_by_chunk_id: number }
 export type RagLlmStatus = 'answered' | 'refused_low_confidence' | 'llm_error' | 'skipped';
@@ -218,6 +221,8 @@ export interface RagInspectResult {
   used_sources: { index: number; chunk_id: number; match_type: string }[];
   confidence_threshold: number;
   context_chunk_ids: number[];
+  // Trang chat sẽ làm gì theo phạm vi 5 luật: refused = cả ngữ cảnh ngoài phạm vi nên từ chối
+  law_scope?: { refused: boolean; laws: string[]; law_names: string[]; dropped_chunk_ids: number[] };
   prompt_payload: string;
   system_instruction: string;
   timing: { total_ms: number; rewrite_ms: number; retriever_ms: number; reranker_ms: number; llm_ms: number };

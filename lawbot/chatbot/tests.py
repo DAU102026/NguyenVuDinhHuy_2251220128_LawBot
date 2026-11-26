@@ -2147,3 +2147,42 @@ class FiveLawScopeTests(TestCase):
         self.assertEqual([c for c, _ in kept], [self.d9, self.dat, self.d4])   # dưới ngưỡng: không xét
         self.assertEqual(laws, ['27/2023/QH15'])
         self.assertEqual(scope_ranked([(self.dat, .1)]), ([(self.dat, .1)], []))
+
+
+class InspectorLawScopeTests(TestCase):
+    """Trang soi RAG giữ nguyên mọi đoạn và điểm, chỉ gắn cờ phạm vi 5 luật như trang chat sẽ xử lý."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        cache.clear()
+        api_login(self.client, User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        mk = lambda num, title: LegalDocument.objects.create(document_number=num, title=title, document_type='Luật', status='active')
+        nuoi, dat = mk('52/2010/QH12', 'Luật Nuôi con nuôi'), mk('31/2024/QH15', 'Luật Đất đai')
+        self.nuoi = DocumentChunk.objects.create(legal_document=nuoi, reference='Điều 14', content='điều kiện nhận nuôi con nuôi')
+        self.dat = DocumentChunk.objects.create(legal_document=dat, reference='Điều 148', content='cấp Giấy chứng nhận')
+
+    def _q(self):
+        payload = {'q': 'điều kiện nhận nuôi con nuôi', 'use_rewrite': False, 'use_llm': False}
+        return self.client.post('/api/query/', data=json.dumps(payload), content_type='application/json').json()
+
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_flags_without_dropping(self, mock_ret, mock_rr):
+        mock_ret.return_value = [(self.nuoi, .8), (self.dat, .5)]
+        mock_rr.return_value = [(self.nuoi, .91), (self.dat, .34)]
+        body = self._q()
+        self.assertEqual([c['id'] for c in body['reranked_chunks']], [self.nuoi.id, self.dat.id])
+        self.assertEqual([c['rerank_score'] for c in body['reranked_chunks']], [0.91, 0.34])
+        flags = {c['id']: c['out_of_scope_law'] for c in body['reranked_chunks']}
+        self.assertEqual(flags, {self.nuoi.id: '52/2010/QH12', self.dat.id: None})
+        self.assertEqual(body['initial_chunks'][0]['out_of_scope_law_name'], 'Luật Nuôi con nuôi')
+        self.assertEqual(body['law_scope'], {'refused': True, 'laws': ['52/2010/QH12'], 'law_names': ['Luật Nuôi con nuôi'],
+                                             'dropped_chunk_ids': [self.nuoi.id]})
+
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_mixed_context_is_not_refused(self, mock_ret, mock_rr):
+        mock_ret.return_value = [(self.nuoi, .8), (self.dat, .7)]
+        mock_rr.return_value = [(self.nuoi, .9), (self.dat, .8)]
+        scope = self._q()['law_scope']
+        self.assertEqual((scope['refused'], scope['dropped_chunk_ids']), (False, [self.nuoi.id]))
