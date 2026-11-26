@@ -9,6 +9,13 @@ from chatbot.models import ChatSession, ChatMessage, Citation
 from core.models import DocumentChunk, LegalDocument
 
 
+def api_login(client, user):
+    """Gắn Bearer JWT cho mọi yêu cầu của client (API quản trị không nhận cookie phiên)."""
+    from rest_framework_simplejwt.tokens import AccessToken
+    client.defaults['HTTP_AUTHORIZATION'] = f'Bearer {AccessToken.for_user(user)}'
+
+
+
 def parse_sse_events(response_content: str):
     """Tiện ích giải mã Server-Sent Events (SSE) thành danh sách (event_type, data_dict)."""
     events = []
@@ -528,7 +535,7 @@ class RetrieverTopKTests(TestCase):
     @patch('chatbot.views.retrieve_with_scores', return_value=[])
     def test_inspector_query_api_caps_requested_initial_k_at_40(self, mock_retrieve, _mock_rerank):
         from django.contrib.auth.models import User
-        self.client.force_login(User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        api_login(self.client, User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
         self._ask('/api/query/', {'q': 'thủ tục đăng ký khai sinh', 'use_rewrite': False, 'initial_k': 100})
         self.assertEqual(mock_retrieve.call_args.kwargs['top_k'], 40)
 
@@ -536,7 +543,7 @@ class RetrieverTopKTests(TestCase):
     @patch('chatbot.views.retrieve_with_scores', return_value=[])
     def test_inspector_query_api_uses_top20_by_default(self, mock_retrieve, _mock_rerank):
         from django.contrib.auth.models import User
-        self.client.force_login(User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        api_login(self.client, User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
         self._ask('/api/query/', {'q': 'thủ tục đăng ký khai sinh', 'use_rewrite': False})
         self.assertEqual(mock_retrieve.call_args.kwargs['top_k'], 20)
 
@@ -766,7 +773,7 @@ def _fake_embeddings(texts, batch_size=32):
 @patch('core.embedding.get_embeddings_batch', side_effect=_fake_embeddings)
 class AdminProcedureApiTests(TestCase):
     def setUp(self):
-        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        api_login(self.client, _User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
         self.proc = Procedure.objects.create(
             name='Đăng ký khai sinh', procedure_code='HT-01', category='Hộ tịch',
             fee='Miễn phí', processing_time='Trong ngày', submission_place='Ủy ban nhân dân cấp xã nơi cư trú của người cha hoặc mẹ',
@@ -823,7 +830,7 @@ class AdminProcedureApiTests(TestCase):
         self.assertEqual(self.proc.fee, 'Miễn phí')
 
     def test_api19_requires_admin(self, _emb):
-        self.client.logout()
+        del self.client.defaults['HTTP_AUTHORIZATION']
         self.assertIn(self._put({'fee': '1'}).status_code, (401, 403))
 
     def test_api18_creates_procedure_with_steps_and_chunks(self, _emb):
@@ -861,7 +868,7 @@ class AdminProcedureApiTests(TestCase):
 
 class AdminQuestionsAndStatsApiTests(TestCase):
     def setUp(self):
-        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        api_login(self.client, _User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
         self.session = ChatSession.objects.create(title='s')
 
         def pair(question, answer, **bot):
@@ -955,7 +962,7 @@ class AdminQuestionsAndStatsApiTests(TestCase):
         self.assertEqual((body['total_docs'], body['total_chunks'], body['avg_latency_ms']), (0, 0, None))
 
     def test_admin_endpoints_require_admin(self):
-        self.client.logout()
+        del self.client.defaults['HTTP_AUTHORIZATION']
         for url in ('/api/admin/unanswered-questions/', '/api/admin/system-stats/'):
             self.assertIn(self.client.get(url).status_code, (401, 403))
 
@@ -975,7 +982,7 @@ _LAW_TEXT = (
 class AdminDocumentApiTests(TestCase):
     def setUp(self):
         cache.clear()
-        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        api_login(self.client, _User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
         self.doc = LegalDocument.objects.create(document_number='60/2014/QH13', title='Luật Hộ tịch',
                                                 document_type='Luật', status='active', content=_LAW_TEXT)
 
@@ -1163,7 +1170,7 @@ class DjangoAdminLoginGuardTests(TestCase):
 class InspectorQueryApiTests(TestCase):
     def setUp(self):
         cache.clear()
-        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        api_login(self.client, _User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
         doc = LegalDocument.objects.create(document_number='60/2014/QH13', title='Luật Hộ tịch', document_type='Luật', status='active')
         self.c1 = DocumentChunk.objects.create(legal_document=doc, reference='Điều 16', content='Thủ tục đăng ký khai sinh')
         self.c2 = DocumentChunk.objects.create(legal_document=doc, reference='Điều 13', content='Thẩm quyền đăng ký khai sinh')
@@ -1345,7 +1352,7 @@ class PostOcrCorrectionTests(_SimpleTestCase):
 @patch('core.embedding.get_embeddings_batch', side_effect=_fake_embeddings)
 class UploadScannedPdfTests(TestCase):
     def setUp(self):
-        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        api_login(self.client, _User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
 
     def _upload(self):
         return self.client.post('/api/admin/documents/upload/', {
@@ -1584,7 +1591,7 @@ class ChatStreamScopeTests(TestCase):
 @patch('core.embedding.get_embeddings_batch', side_effect=_fake_embeddings)
 class AdminDocumentCategoryTests(TestCase):
     def setUp(self):
-        self.client.force_login(_User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
+        api_login(self.client, _User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123'))
 
     def _upload(self, **extra):
         return self.client.post('/api/admin/documents/upload/', {
@@ -1855,3 +1862,67 @@ class AdminEscapeTests(TestCase):
         res = self.client.post(f'/api/chat/sessions/{sid}/', data=json.dumps({'title': '<i>Hộ</i> tịch'}),
                                content_type='application/json', HTTP_X_SESSION_TOKEN=tok)
         self.assertEqual(res.json()['session']['title'], 'Hộ tịch')
+
+
+class AdminApiAuthTests(TestCase):
+    """API quản trị chỉ nhận Bearer JWT: cookie phiên Django Admin không đủ (chống CSRF)."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        cache.clear()
+        self.admin = User.objects.create_superuser('admin', 'a@example.com', 'pw-test-123')
+        doc = LegalDocument.objects.create(document_number='60/2014/QH13', title='Luật Hộ tịch',
+                                           document_type='Luật', status='active')
+        self.chunk = DocumentChunk.objects.create(legal_document=doc, reference='Điều 16', content='nội dung',
+                                                  metadata={'validity_status': 'active'})
+        self.url = f'/api/admin/chunks/{self.chunk.id}/validity/'
+
+    def _send(self, method='patch', body='{"validity_status": "repealed"}'):
+        return getattr(self.client, method)(self.url, data=body, content_type='application/json')
+
+    def _status(self):
+        self.chunk.refresh_from_db()
+        return self.chunk.metadata['validity_status']
+
+    def test_every_admin_api_rejects_session_cookie(self):
+        from chatbot import urls
+        self.client.force_login(self.admin)
+        patterns = [p for p in urls.urlpatterns
+                    if str(p.pattern).startswith(('api/admin/', 'api/query/')) and p.name != 'admin_login_api']
+        self.assertGreaterEqual(len(patterns), 11)
+        for p in patterns:
+            url = '/' + re.sub(r'<[^>]+>', '1', str(p.pattern))
+            with self.subTest(api=p.name):
+                codes = {self.client.generic(m, url, '{}', content_type='application/json').status_code
+                         for m in ('GET', 'POST', 'PUT', 'PATCH', 'DELETE')}
+                self.assertIn(401, codes)
+                self.assertLessEqual(codes, {401, 405})
+
+    def test_cookie_cannot_change_chunk(self):
+        self.client.force_login(self.admin)
+        self.assertEqual(self._send().status_code, 401)
+        self.assertEqual(self._status(), 'active')
+
+    def test_bearer_still_works_and_staff_is_required(self):
+        from django.contrib.auth.models import User
+        api_login(self.client, self.admin)
+        self.assertEqual(self._send().status_code, 200)
+        self.assertEqual(self._status(), 'repealed')
+        api_login(self.client, User.objects.create_user('thuong', password='pw-test-123'))
+        self.assertEqual(self._send().status_code, 403)
+
+    def test_staff_cookie_does_not_help_a_normal_user_token(self):
+        from django.contrib.auth.models import User
+        self.client.force_login(self.admin)
+        api_login(self.client, User.objects.create_user('thuong', password='pw-test-123'))
+        self.assertEqual(self._send().status_code, 403)
+        self.assertEqual(self._status(), 'active')
+
+    def test_chunk_validity_is_patch_only_and_needs_json_object(self):
+        api_login(self.client, self.admin)
+        for method in ('post', 'put', 'delete'):
+            self.assertEqual(self._send(method).status_code, 405, method)
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+        for body in ('không phải json', '[1]', '"x"'):
+            self.assertEqual(self._send(body=body).status_code, 400, body)
+        self.assertEqual(self._status(), 'active')
