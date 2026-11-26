@@ -44,7 +44,7 @@ from core.procedure_content import (
 )
 from core.intent import detect_smalltalk, _REPLIES
 from core.query_prep import prepare_first_turn_query
-from core.law_scope import apply_law_scope, out_of_scope_law, scope_refusal_text
+from core.law_scope import LAW_NAMES, apply_law_scope, out_of_scope_law, scope_refusal_text
 from chatbot.models import ChatSession, ChatMessage, Citation, Feedback
 
 logger = logging.getLogger(__name__)
@@ -1407,15 +1407,19 @@ def feedback_create_api(request):
 
 @csrf_exempt
 def _inspector_doc_fields(chunk) -> dict:
-    """Thông tin hiệu lực của văn bản gốc để Inspector gắn nhãn từng chunk (thủ tục thì để trống)."""
+    """Thông tin hiệu lực của văn bản gốc để Inspector gắn nhãn từng chunk (thủ tục thì để trống),
+    kèm luật nếu đoạn thuộc phần ngoài phạm vi 5 luật liên quan (core/law_scope.py)."""
     doc = chunk.legal_document
+    law = out_of_scope_law(chunk)
+    scope = {'out_of_scope_law': law, 'out_of_scope_law_name': LAW_NAMES.get(law, '') if law else ''}
     if doc is None:
-        return {'doc_status': None, 'doc_status_label': '', 'replaced_by_number': '', 'char_count': len(chunk.content or '')}
+        return {'doc_status': None, 'doc_status_label': '', 'replaced_by_number': '', 'char_count': len(chunk.content or ''), **scope}
     return {
         'doc_status': doc.status,
         'doc_status_label': doc.get_status_display(),
         'replaced_by_number': doc.replaced_by.document_number if doc.replaced_by_id else '',
         'char_count': len(chunk.content or ''),
+        **scope,
     }
 
 
@@ -1628,6 +1632,24 @@ def query_api(request):
 
     total_duration = round((time.time() - start_time) * 1000, 1)
 
+    # Phạm vi 5 luật: chỉ báo trang chat sẽ làm gì với câu này, không bỏ đoạn nào khỏi kết quả soi.
+    # Cùng ngữ cảnh như API 2: đạt ngưỡng (không rerank: >= 0,40), >= 50% điểm cao nhất, tối đa 5 đoạn.
+    if rerank_output:
+        passed = [(c, float(s)) for c, s in rerank_output if float(s) >= threshold]
+    else:
+        passed = [(c, float(s)) for c, s in initial_results[:top_k] if float(s) >= 0.40]
+    top_score = max((s for _, s in passed), default=0.0)
+    window = [it for it in passed if it[1] >= top_score * getattr(settings, 'CITATION_DISPLAY_RATIO', 0.50)]
+    window = window[:getattr(settings, 'CITATION_DISPLAY_MAX', 5)]
+    kept, scope_laws = apply_law_scope(window)
+    kept_ids = {c.id for c, _ in kept}
+    law_scope = {
+        'refused': bool(scope_laws) and not kept,
+        'laws': scope_laws,
+        'law_names': [LAW_NAMES.get(n, n) for n in scope_laws],
+        'dropped_chunk_ids': [c.id for c, _ in window if c.id not in kept_ids],
+    }
+
     # Khóa theo Bảng 3.3: rewritten_q, initial_chunks, reranked_chunks, llm_answer
     return JsonResponse({
         'success': True,
@@ -1643,6 +1665,7 @@ def query_api(request):
         'used_sources': used_sources,
         'confidence_threshold': threshold,
         'context_chunk_ids': [c.id for c in context_chunks],
+        'law_scope': law_scope,
         'prompt_payload': prompt_payload,
         'system_instruction': LEGAL_SYSTEM_PROMPT,
         'timing': {

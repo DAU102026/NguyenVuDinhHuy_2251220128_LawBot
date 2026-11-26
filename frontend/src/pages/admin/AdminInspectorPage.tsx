@@ -361,6 +361,12 @@ export function AdminInspectorPage() {
                   <span>{ran.rerank ? 'Model: BAAI/bge-reranker-v2-m3 · Cross-Encoder' : 'Reranker đang tắt: dùng thẳng điểm tầng 1'}</span>
                   <span className="text-right">Độ khớp theo ngữ nghĩa trọng tâm</span>
                 </div>
+                {result.law_scope?.refused && (
+                  <p className="bg-[#ffdea6]/60 px-4 py-2 text-xs leading-5 text-law-ink" role="status">
+                    Ở trang chat, câu này sẽ bị từ chối: toàn bộ ngữ cảnh thuộc phần ngoài phạm vi của {result.law_scope.law_names.join(', ')}.
+                    Câu trả lời Gemini bên dưới chỉ để soi, người dân không nhận được.
+                  </p>
+                )}
                 {!result.reranked_chunks.length && <p className="p-4 text-sm text-law-muted">Không có đoạn nào sau rerank.</p>}
                 {result.reranked_chunks.map((c, i) => {
                   const key = `r${c.id}`;
@@ -399,6 +405,15 @@ export function AdminInspectorPage() {
                         <span className="flex flex-wrap items-center gap-1">
                           {cited.has(c.id) && <span className="rounded-sm bg-law-navy px-1 text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-white">Được Gemini trích dẫn</span>}
                           {low && <span className="rounded-sm bg-[#ffdea6] px-1 text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-amber">Dưới ngưỡng</span>}
+                          {c.out_of_scope_law && (
+                            <span
+                              className="rounded-sm bg-[#ffdea6] px-1 text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-amber"
+                              title="Phần của luật này không gắn với thủ tục trong kho (phạm vi 5 luật liên quan)"
+                            >
+                              Ngoài phạm vi 5 luật · {c.out_of_scope_law_name || c.out_of_scope_law}
+                              {result.law_scope?.dropped_chunk_ids.includes(c.id) && ' · bị bỏ khi trả lời người dân'}
+                            </span>
+                          )}
                           <StatusChip c={c} />
                           {ran.rerank && c.rerank_score != null && (
                             <span className="text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-muted" title="Điểm rerank trừ điểm tầng 1">
