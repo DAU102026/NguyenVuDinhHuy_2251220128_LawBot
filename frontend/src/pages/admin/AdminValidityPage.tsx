@@ -15,6 +15,7 @@ import iconPageNext from '../../assets/figma/icon-page-next.svg';
 import iconProvenance from '../../assets/figma/icon-provenance.svg';
 import iconClose from '../../assets/figma/icon-close.svg';
 import iconExternalSm from '../../assets/figma/icon-external-sm.svg';
+import { downloadCsv } from '../../utils/csv';
 
 // Rà soát & cập nhật hiệu lực (Figma 58:3052): API 22 danh sách, API 16 cập nhật trạng thái / ngày rà soát / văn bản thay thế
 const PAGE_SIZE = 10;
@@ -117,13 +118,7 @@ export function AdminValidityPage() {
         return [d.document_number, d.title, d.document_type, d.domain, d.status_display, d.replaced_by_number || '', ddmmyyyy(d.last_checked_iso), n ?? '', isOverdue(d) ? 'Có' : 'Không'];
       }),
     ];
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `lawbot-ra-soat-hieu-luc-${todayIso()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(rows, `lawbot-ra-soat-hieu-luc-${todayIso()}.csv`);
   };
 
   const showOverdue = () => {
