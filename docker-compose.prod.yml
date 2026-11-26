@@ -10,6 +10,7 @@ x-prod-env: &prod-env
   CORS_ALLOWED_ORIGINS: https://${DOMAIN}
   SESSION_COOKIE_SECURE: "True"
   CSRF_COOKIE_SECURE: "True"
+  TRUST_X_FORWARDED_PROTO: "True"   # Caddy ghi đè X-Forwarded-Proto; nginx chuyển tiếp nguyên giá trị
 
 services:
   web:
