@@ -100,6 +100,20 @@ CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.getenv('CSRF_TRUSTED_ORIGINS', '')
 # Để False khi chạy http://localhost, nếu không trình duyệt sẽ không gửi cookie và không đăng nhập được.
 SESSION_COOKIE_SECURE = os.getenv('SESSION_COOKIE_SECURE', 'False').lower() in ('true', '1', 't')
 CSRF_COOKIE_SECURE = os.getenv('CSRF_COOKIE_SECURE', 'False').lower() in ('true', '1', 't')
+# Trên máy chủ, HTTPS kết thúc ở Caddy; Django chỉ thấy http từ nginx. Tin X-Forwarded-Proto để request.is_secure()
+# đúng (Django kiểm tra Referer của form admin khi là HTTPS). Chỉ bật khi đứng sau proxy tự ghi header này
+# (Caddy ghi đè giá trị người dùng gửi), nếu không người dùng tự khai là HTTPS được. docker-compose.prod.yml đặt True.
+if os.getenv('TRUST_X_FORWARDED_PROTO', 'False').lower() in ('true', '1', 't'):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+# Bộ đếm giới hạn tần suất (BR-04) và khóa đăng nhập sai nằm trong cache bộ nhớ của worker. Mặc định Django chỉ giữ
+# 300 khóa rồi xóa ngẫu nhiên 1/3, nên nhiều IP gửi cùng lúc có thể làm mất bộ đếm và vượt được giới hạn.
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'OPTIONS': {'MAX_ENTRIES': 20000},
+    }
+}
 from corsheaders.defaults import default_headers  # noqa: E402
 CORS_ALLOW_HEADERS = (*default_headers, 'x-session-token')
 CORS_EXPOSE_HEADERS = ['Retry-After']

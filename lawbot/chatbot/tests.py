@@ -1969,3 +1969,35 @@ class ChatPostOnlyTests(TestCase):
             self.assertEqual(res.status_code, 200)
             b''.join(res.streaming_content)
         self.assertEqual(mock_retrieve.call_count, 2)
+
+
+class ProxyAndCacheSettingsTests(TestCase):
+    def test_rate_limit_counter_survives_many_other_keys(self):
+        from chatbot.views import hit_rate_limit
+        cache.clear()
+        for _ in range(3):
+            hit_rate_limit('rl:req_rate:203.0.113.9', 30, 60)
+        cache.set_many({f'rl:req_rate:10.0.{i // 250}.{i % 250}': 1 for i in range(2000)})
+        self.assertEqual(cache.get('rl:req_rate:203.0.113.9'), 3)
+
+    def test_forwarded_proto_is_ignored_unless_trusted(self):
+        from django.test import RequestFactory, override_settings
+        req = RequestFactory().get('/', HTTP_X_FORWARDED_PROTO='https')
+        self.assertIsNone(getattr(settings, 'SECURE_PROXY_SSL_HEADER', None))
+        self.assertFalse(req.is_secure())
+        with override_settings(SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO', 'https')):
+            self.assertTrue(req.is_secure())
+
+    def test_trust_flag_is_read_from_environment(self):
+        import subprocess
+        import sys
+        code = ('import django, os; django.setup(); from django.conf import settings; '
+                'print(getattr(settings, "SECURE_PROXY_SSL_HEADER", None))')
+        for flag, want in (('True', "('HTTP_X_FORWARDED_PROTO', 'https')"), ('False', 'None'), (None, 'None')):
+            env = {k: v for k, v in __import__('os').environ.items() if k != 'TRUST_X_FORWARDED_PROTO'}
+            env.update({'DJANGO_SETTINGS_MODULE': 'config.settings', 'DJANGO_SECRET_KEY': 'x'})
+            if flag:
+                env['TRUST_X_FORWARDED_PROTO'] = flag
+            out = subprocess.run([sys.executable, '-c', code], env=env, cwd=settings.BASE_DIR,
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(out.stdout.strip().splitlines()[-1], want, (flag, out.stderr[-500:]))
