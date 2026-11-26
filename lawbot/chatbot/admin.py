@@ -244,7 +244,7 @@ class ChatMessageAdmin(admin.ModelAdmin):
             '<tr><td style="padding:4px; font-weight:600;">4. LLM Generation:</td><td style="padding:4px;">{} ms</td></tr>'
             '<tr style="border-top:1px solid #cbd5e1; font-weight:bold; color:#d97706;"><td style="padding:4px;">TỔNG THỜI GIAN:</td><td style="padding:4px;">{} ms</td></tr>'
             '</table>',
-            timing.get('rewriter_ms', 0), timing.get('retriever_ms', 0), timing.get('reranker_ms', 0), timing.get('llm_ms', 0), timing.get('total_ms', 0),
+            timing.get('rewrite_ms', 0), timing.get('retriever_ms', 0), timing.get('reranker_ms', 0), timing.get('llm_ms', 0), timing.get('total_ms', 0),
         )
 
 

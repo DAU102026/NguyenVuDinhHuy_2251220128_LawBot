@@ -1829,6 +1829,11 @@ class AdminEscapeTests(TestCase):
         self.assertIn('&lt;img src=x onerror=1&gt;', html)
         self.assertIn('1234 ms', html)
 
+    def test_message_page_shows_rewrite_time(self):
+        msg = self._message(timing={'rewrite_ms': 1234.5, 'retriever_ms': 1, 'reranker_ms': 2, 'llm_ms': 3, 'total_ms': 1240.5})
+        html = self._page('chatbot_chatmessage_change', msg.pk)
+        self.assertRegex(html, r'Query Rewriter:</td><td[^>]*>1234\.5 ms')
+
     def test_core_admin_escapes_procedure_and_document(self):
         from core.models import Procedure
         Procedure.objects.create(procedure_code='T1', name='khac', category='Hộ tịch', level='<u>cap</u>')
