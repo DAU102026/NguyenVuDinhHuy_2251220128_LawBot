@@ -1855,3 +1855,92 @@ class AdminEscapeTests(TestCase):
         res = self.client.post(f'/api/chat/sessions/{sid}/', data=json.dumps({'title': '<i>Hộ</i> tịch'}),
                                content_type='application/json', HTTP_X_SESSION_TOKEN=tok)
         self.assertEqual(res.json()['session']['title'], 'Hộ tịch')
+
+
+class FiveLawScopeTests(TestCase):
+    """Phạm vi 5 luật liên quan (core/law_scope.py, ý kiến thầy 25/11/2026)."""
+
+    def setUp(self):
+        cache.clear()
+        mk = lambda num, title: LegalDocument.objects.create(document_number=num, title=title, document_type='Luật', status='active')
+        nha_o, nuoi, dat = mk('27/2023/QH15', 'Luật Nhà ở'), mk('52/2010/QH12', 'Luật Nuôi con nuôi'), mk('31/2024/QH15', 'Luật Đất đai')
+        ch = lambda doc, ref, text, **meta: DocumentChunk.objects.create(legal_document=doc, reference=ref, content=text, metadata=meta)
+        self.d9 = ch(nha_o, 'Điều 9, Khoản 2', 'NOIDUNG_D9 cấp Giấy chứng nhận khi mua bán nhà ở có thời hạn')
+        self.d166 = ch(nha_o, 'Điều 166', 'NOIDUNG_D166 xử lý mua bán nhà ở có thời hạn')
+        self.d4 = ch(nha_o, 'Điều 4', 'NOIDUNG_D4 chính sách phát triển nhà ở', article='4')
+        self.nuoi = ch(nuoi, 'Điều 14', 'NOIDUNG_NUOI điều kiện người nhận nuôi con nuôi')
+        self.dat = ch(dat, 'Điều 148, Khoản 1', 'NOIDUNG_DAT cấp Giấy chứng nhận quyền sở hữu tài sản')
+
+    def test_article_rules(self):
+        from core.law_scope import out_of_scope_law, apply_law_scope
+        self.assertIsNone(out_of_scope_law(self.d9))
+        self.assertEqual(out_of_scope_law(self.d166), '27/2023/QH15')
+        self.assertEqual(out_of_scope_law(self.d4), '27/2023/QH15')
+        self.assertEqual(out_of_scope_law(self.nuoi), '52/2010/QH12')
+        self.assertIsNone(out_of_scope_law(self.dat))                       # luật khác: không giới hạn
+        self.d166.metadata = {'article': '9'}
+        self.assertIsNone(out_of_scope_law(self.d166))                      # ưu tiên metadata.article
+        kept, laws = apply_law_scope([(self.d9, .9), (self.d4, .8), (self.dat, .7)])
+        self.assertEqual(([c for c, _ in kept], laws), ([self.d9, self.dat], ['27/2023/QH15']))
+        self.assertEqual(apply_law_scope([(self.nuoi, .9)]), ([], ['52/2010/QH12']))
+
+    def _ask(self, q, use_rewrite=False):
+        res = self.client.post('/api/chat/stream/', data=json.dumps({'q': q, 'use_rewrite': use_rewrite}),
+                               content_type='application/json')
+        return b''.join(res.streaming_content).decode('utf-8')
+
+    @patch('chatbot.views.ask_gemini_stream')
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_out_of_scope_context_is_refused_without_substitute(self, mock_ret, mock_rr, mock_llm):
+        mock_ret.return_value = [(self.nuoi, .8), (self.dat, .5)]
+        # Đoạn Luật Đất đai qua ngưỡng 0,20 nhưng dưới 50% điểm cao nhất: không được lấy thế chỗ
+        mock_rr.return_value = [(self.nuoi, .91), (self.dat, .34)]
+        with patch('core.llm.restore_vietnamese_query', return_value='Người nhận nuôi con nuôi cần điều kiện gì?') as rw:
+            body = self._ask('nguoi nhan nuoi con nuoi can dk gi', use_rewrite=True)   # gõ tắt, không dấu
+        rw.assert_called_once()
+        mock_llm.assert_not_called()
+        self.assertIn('Luật Nuôi con nuôi', body)
+        self.assertIn('"is_refused": true', body)
+        msg = ChatMessage.objects.get(role='assistant')
+        self.assertTrue(msg.is_unanswered)
+        self.assertEqual(msg.sources, [])
+
+    @patch('chatbot.views.ask_gemini_stream', return_value=iter(['Theo [1] ...']))
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_mixed_context_drops_only_out_of_scope_chunks(self, mock_ret, mock_rr, mock_llm):
+        mock_ret.return_value = [(self.d166, .8), (self.d9, .8), (self.dat, .7)]
+        mock_rr.return_value = [(self.d166, .999), (self.d9, .998), (self.dat, .95)]
+        body = self._ask('Mua bán nhà ở có thời hạn thì bên mua được cấp Giấy chứng nhận thế nào?')
+        call = mock_llm.call_args
+        prompt = ' '.join(str(v) for v in [*call.args, *call.kwargs.values()])
+        self.assertIn('NOIDUNG_D9', prompt)
+        self.assertIn('NOIDUNG_DAT', prompt)
+        self.assertNotIn('NOIDUNG_D166', prompt)
+        self.assertNotIn('Điều 166', body)
+        self.assertAlmostEqual(ChatMessage.objects.get(role='assistant').confidence_score, 0.998, places=3)
+
+    @patch('chatbot.views.ask_gemini_stream', return_value=iter(['Theo [1] ...']))
+    @patch('chatbot.views.resolve_cross_reference_chunks')
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_cross_reference_cannot_pull_back_out_of_scope_chunk(self, mock_ret, mock_rr, mock_xref, mock_llm):
+        DocumentChunk.objects.filter(pk=self.d9.pk).update(metadata={'cross_references': [{'article': '166'}]})
+        self.d9.refresh_from_db()
+        mock_ret.return_value = [(self.d9, .8)]
+        mock_rr.return_value = [(self.d9, .99)]
+        mock_xref.return_value = [self.d166, self.dat]
+        self._ask('Giấy chứng nhận quyền sở hữu nhà ở được cấp thế nào?')
+        call = mock_llm.call_args
+        prompt = ' '.join(str(v) for v in [*call.args, *call.kwargs.values()])
+        self.assertNotIn('NOIDUNG_D166', prompt)
+        self.assertIn('NOIDUNG_DAT', prompt)
+
+    def test_benchmark_runner_uses_same_rule(self):
+        from core.benchmark_eval import scope_ranked
+        self.assertEqual(scope_ranked([(self.nuoi, .91), (self.dat, .34)]), ([], ['52/2010/QH12']))
+        kept, laws = scope_ranked([(self.d166, .999), (self.d9, .998), (self.dat, .95), (self.d4, .1)])
+        self.assertEqual([c for c, _ in kept], [self.d9, self.dat, self.d4])   # dưới ngưỡng: không xét
+        self.assertEqual(laws, ['27/2023/QH15'])
+        self.assertEqual(scope_ranked([(self.dat, .1)]), ([(self.dat, .1)], []))

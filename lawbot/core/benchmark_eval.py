@@ -39,6 +39,26 @@ def call_llm_paced(query: str, context_text: str) -> Dict[str, Any]:
         _last_llm_call = time.monotonic()
 
 
+def scope_ranked(reranked, threshold: float = None, ratio: float = 0.50, max_n: int = 5):
+    """
+    Áp phạm vi 5 luật (core/law_scope.py) lên Top-5 đã xếp hạng, như API 2: xét ngữ cảnh (>= ngưỡng, >= 50% điểm cao
+    nhất); toàn đoạn ngoài phạm vi thì trả danh sách rỗng (từ chối), còn lại bỏ các đoạn ngoài phạm vi khỏi danh sách.
+    Trả (danh sách còn lại, các luật bị loại).
+    """
+    from core.law_scope import apply_law_scope
+    threshold = RELEVANCE_THRESHOLD if threshold is None else threshold
+    passed = [it for it in reranked if float(it[1]) >= threshold]
+    if not passed:
+        return reranked, []
+    top = max(float(s) for _, s in passed)
+    window = [it for it in passed if float(it[1]) >= top * ratio][:max_n]
+    kept, laws = apply_law_scope(window)
+    if laws and not kept:
+        return [], laws
+    drop = {id(c) for c, _ in window} - {id(c) for c, _ in kept}
+    return [it for it in reranked if id(it[0]) not in drop], laws
+
+
 def normalize_str(s: str) -> str:
     if not s:
         return ""
@@ -143,6 +163,8 @@ def evaluate_single_case(test_case: Dict[str, Any], mode: str = 'retrieval') -> 
     t2_start = time.time()
     reranked = rerank(query, candidates, top_n=5)
     t2_ms = round((time.time() - t2_start) * 1000, 1)
+    # Phạm vi 5 luật, cùng quy tắc với API 2 (chat_stream_api)
+    reranked, scope_laws = scope_ranked(reranked)
 
     max_score = float(reranked[0][1]) if reranked else 0.0
 
