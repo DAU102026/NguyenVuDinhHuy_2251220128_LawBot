@@ -10,6 +10,7 @@ import statConfidence from '../../assets/figma/stat-confidence.svg';
 import iconCalendar from '../../assets/figma/icon-calendar.svg';
 import iconDownload from '../../assets/figma/icon-download.svg';
 import iconArrowNavy from '../../assets/figma/icon-arrow-navy.svg';
+import { downloadCsv, type CsvCell } from '../../utils/csv';
 
 // Thống kê & đo lường hiệu quả (Figma 58:1521). Mọi số liệu lấy từ API 21 theo kỳ đã chọn.
 const PERIODS = [
@@ -56,7 +57,7 @@ export function AdminStatsPage() {
 
   const exportCsv = () => {
     if (!a || !stats) return;
-    const rows: (string | number)[][] = [
+    const rows: CsvCell[][] = [
       ['LawBot AI - Thống kê', `${a.period.from} - ${a.period.to}`],
       [],
       ['Chỉ số', 'Giá trị'],
@@ -76,14 +77,7 @@ export function AdminStatsPage() {
       ['Lĩnh vực (theo căn cứ trích dẫn)', 'Số câu', 'Tỷ trọng (%)'],
       ...a.domains.map((d) => [d.name, d.count, d.pct]),
     ];
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-    // BOM để Excel đọc đúng tiếng Việt
-    const url = URL.createObjectURL(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `lawbot-thong-ke-${days}-ngay.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(rows, `lawbot-thong-ke-${days}-ngay.csv`);
   };
 
   return (

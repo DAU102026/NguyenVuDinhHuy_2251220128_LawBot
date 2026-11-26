@@ -7,6 +7,7 @@ import iconDownload from '../../assets/figma/icon-download.svg';
 import iconPagePrev from '../../assets/figma/icon-page-prev.svg';
 import iconPageNext from '../../assets/figma/icon-page-next.svg';
 import iconProvenance from '../../assets/figma/icon-provenance.svg';
+import { downloadCsv } from '../../utils/csv';
 
 // Câu hỏi chưa trả lời được (Figma 58:1939), API 20: câu bị từ chối vì điểm tin cậy < ngưỡng (BR-02)
 // hoặc Gemini không phản hồi. Quản trị viên bổ sung dữ liệu rồi đánh dấu đã xử lý.
@@ -141,13 +142,7 @@ export function AdminQuestionsPage() {
         i.feedback_comment, i.is_resolved ? 'Đã xử lý' : 'Chờ xử lý', i.session_id,
       ]),
     ];
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'lawbot-cau-hoi-chua-tra-loi.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(rows, 'lawbot-cau-hoi-chua-tra-loi.csv');
   };
 
   const selectCls = 'rounded bg-white px-3 py-2 text-xs font-medium text-law-ink ring-1 ring-law-border/50 focus:outline-none focus:ring-law-blue/50';
