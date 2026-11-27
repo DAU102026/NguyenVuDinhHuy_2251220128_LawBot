@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import type { Message } from '../types';
 import { ChatMessageItem } from './ChatMessage';
 import { ScopePicker } from './ScopePicker';
@@ -98,6 +98,14 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   const lastScrollTop = useRef(0);
   const contentRef = useRef<HTMLDivElement>(null);
   const prevCount = useRef(messages.length);
+  const isEmptyRef = useRef(messages.length === 0);
+
+  // Về màn chào (phiên mới) thì đưa khung về đầu. Layout effect: cập nhật ref trước khi ResizeObserver chạy
+  // ở lần vẽ đầu có tin nhắn, để câu hỏi đầu tiên vẫn được bám đáy
+  useLayoutEffect(() => {
+    isEmptyRef.current = messages.length === 0;
+    if (isEmptyRef.current && scrollContainerRef.current) scrollContainerRef.current.scrollTop = 0;
+  }, [messages.length]);
 
   useEffect(() => {
     if (messages.length > prevCount.current) stickToBottom.current = true; // vừa gửi câu hỏi mới
@@ -143,6 +151,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     const content = contentRef.current;
     if (!el || !content || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
+      // Màn chào (chưa có tin nhắn) luôn đứng ở đầu: font nạp xong làm màn chào cao thêm, nếu bám đáy thì
+      // trên điện thoại sẽ cuộn mất nhãn đầu trang dưới header
+      if (isEmptyRef.current) return;
       // Đang chạy hoạt ảnh nút cuộn xuống thì để hoạt ảnh tự tới đích
       if (stickToBottom.current && !pullAnim.current) el.scrollTop = el.scrollHeight;
     });
@@ -228,8 +239,9 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 </ul>
               </div>
 
-              <div className="mt-8 flex flex-wrap items-center gap-2">
+              <div className="mt-8 flex flex-col items-start gap-2">
                 <span className="text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-subtle">Chế độ tra cứu nhanh:</span>
+                <div className="flex flex-wrap gap-2">
                 {QUICK_SCOPES.map((scope) => (
                   <button
                     key={scope}
@@ -242,6 +254,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                     <span className="text-xs font-medium leading-4 tracking-[0.24px] text-law-muted">{scope}</span>
                   </button>
                 ))}
+                </div>
               </div>
             </div>
           ) : (

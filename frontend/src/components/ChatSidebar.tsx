@@ -77,6 +77,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
           </button>
           <button
             type="button"
+            data-sidebar-collapse
             onClick={onToggle}
             className="rounded p-2 hover:bg-law-hover transition-colors"
             aria-label="Thu gọn thanh bên"
@@ -168,8 +169,9 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
 
           {/* Chủ đề thường gặp */}
           <section aria-label="Chủ đề thường gặp" className="pt-2">
-            <div className="flex items-center gap-1.5 px-1 pb-1">
-              <span className="size-1.5 rounded-xl bg-law-amber" aria-hidden="true" />
+            {/* Chấm vàng thẳng cột với biểu tượng ?, chữ tiêu đề thẳng cột với chữ câu hỏi */}
+            <div className="flex items-center gap-3 pb-1 pl-[13px]">
+              <span className="size-1.5 shrink-0 rounded-xl bg-law-amber" aria-hidden="true" />
               <h2 className="text-xs font-medium leading-4 tracking-[0.3px] text-law-muted">Chủ đề thường gặp</h2>
             </div>
             <ul className="flex flex-col gap-1">
@@ -178,9 +180,10 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectSuggestion(q)}
-                    className="flex w-full items-start gap-2 rounded p-2 text-left hover:bg-law-hover/60 transition-colors"
+                    className="flex w-full items-start gap-2 rounded px-2.5 py-2 text-left hover:bg-law-hover/60 transition-colors"
                   >
-                    <img src={iconHelp} alt="" width={12.5} height={14.5} className="shrink-0" />
+                    {/* mt-px: biểu tượng cao 14,5px, dòng chữ 16,5px; đẩy xuống 1px cho giữa dòng đầu */}
+                    <img src={iconHelp} alt="" width={12.5} height={14.5} className="mt-px shrink-0" />
                     <span className="text-xs leading-[16.5px] text-law-muted">{q}</span>
                   </button>
                 </li>

@@ -127,15 +127,19 @@ export function ScopePicker({ value, onChange, disabled }: { value: Scope; onCha
 
       {/* Gợi ý lần đầu: giới thiệu tính năng chọn lĩnh vực */}
       {showTip && !open && (
-        <div role="note" className="absolute bottom-full left-0 z-30 mb-2 w-64 rounded-lg bg-law-navy p-3 text-xs leading-5 text-white shadow-lg max-md:left-auto max-md:right-0">
-          <span className="mr-1 rounded-sm bg-law-amber px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.4px] text-law-ink">Mới</span>
-          Bấm vào đây để chọn lĩnh vực (Hộ tịch, Đất đai, Lao động – BHXH). Câu trả lời sẽ chỉ dựa trên văn bản của lĩnh vực đó.
-          <div className="mt-2 text-right">
+        // Máy tính: bên phải nút, mép dưới neo theo đáy nút (không thò xuống khỏi khung soạn câu hỏi, màn laptop
+        // thấp 720–768px không bị cắt); nút "Đã hiểu" cùng hàng với chữ cho bong bóng thấp, không che chữ gợi ý ô nhập
+        <div role="note" className="absolute bottom-full z-30 mb-2 w-64 rounded-lg bg-law-navy p-3 text-xs leading-5 text-white shadow-lg max-md:right-0 md:bottom-0 md:left-full md:mb-0 md:ml-3 md:flex md:w-[22rem] md:items-end md:gap-3">
+          <p className="md:flex-1">
+            <span className="mr-1 rounded-sm bg-law-amber px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.4px] text-law-ink">Mới</span>
+            Bấm vào đây để chọn lĩnh vực (Hộ tịch, Đất đai, Lao động – BHXH). Câu trả lời sẽ chỉ dựa trên văn bản của lĩnh vực đó.
+          </p>
+          <div className="mt-2 text-right md:mt-0 md:shrink-0">
             <button type="button" onClick={dismissTip} className="rounded-sm bg-white/15 px-2 py-0.5 font-medium hover:bg-white/25">
               Đã hiểu
             </button>
           </div>
-          <span className="absolute -bottom-1 left-6 size-2 rotate-45 bg-law-navy max-md:left-auto max-md:right-3" aria-hidden="true" />
+          <span className="absolute size-2 rotate-45 bg-law-navy max-md:-bottom-1 max-md:right-3 md:-left-1 md:bottom-2" aria-hidden="true" />
         </div>
       )}
 
