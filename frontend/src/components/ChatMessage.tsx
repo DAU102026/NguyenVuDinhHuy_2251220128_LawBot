@@ -614,8 +614,8 @@ const BotMessage: React.FC<ChatMessageProps> = ({ message: rawMessage, onSelectC
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {message.sources!.map((src, i) => (
-              // Thẻ sau xuất hiện chậm hơn thẻ trước 70 ms (tối đa 0,5 giây)
-              <div key={`${src.id}-${src.rank ?? 'x'}`} className="citation-in grid" style={{ animationDelay: `${Math.min(i + 1, 7) * 70}ms` }}>
+              // Thẻ sau xuất hiện chậm hơn thẻ trước 110 ms (tối đa khoảng 0,8 giây)
+              <div key={`${src.id}-${src.rank ?? 'x'}`} className="citation-in grid" style={{ animationDelay: `${Math.min(i + 1, 7) * 110}ms` }}>
                 <CitationCard source={src} onClick={onSelectChunk} />
               </div>
             ))}

@@ -93,16 +93,22 @@ body {
   animation: skeleton-shimmer 1.6s ease-in-out infinite;
 }
 
-/* Căn cứ trích dẫn: hiện dần từ dưới lên, lần lượt từng thẻ (chỉ opacity và transform, chạy một lần) */
+/* Căn cứ trích dẫn: hiện dần từ dưới lên, lần lượt từng thẻ (chỉ opacity và transform, chạy một lần).
+   "backwards": chạy xong không giữ lại transform nào, để hiệu ứng nhấc thẻ khi rê chuột và nét chữ y như cũ. */
 @keyframes citation-in {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes citation-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .citation-in {
-  animation: citation-in 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation: citation-in 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
 }
+/* Người bật giảm chuyển động: chỉ hiện mờ dần, không dịch chuyển */
 @media (prefers-reduced-motion: reduce) {
-  .citation-in { animation: none; }
+  .citation-in { animation: citation-fade 0.45s ease-out backwards; }
 }
 
 /* Bảng chọn phạm vi trên điện thoại: trượt từ đáy lên, nền mờ hiện dần */
