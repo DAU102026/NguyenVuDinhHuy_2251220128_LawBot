@@ -327,13 +327,16 @@ export function App() {
             );
           },
           onSources: (data) => {
+            // Gắn số [n] Gemini thấy (vị trí 1-based trong danh sách gửi đi, kể cả đoạn dẫn chiếu) ngay từ đầu,
+            // để thẻ căn cứ giữ đúng số sau khi lọc còn các nguồn được dùng (lịch sử nạp lại đã có marker từ server)
+            const withMarker = (data.sources || []).map((src, idx) => ({ ...src, marker: src.marker ?? idx + 1 }));
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === tempBotId
                   ? {
                       ...m,
-                      sources: data.sources,
-                      all_sources: data.sources,
+                      sources: withMarker,
+                      all_sources: withMarker,
                       stage: 'answer',
                       stageStartedAt: Date.now(),
                       retrieverMs: data.timing?.retriever_ms ?? m.retrieverMs,
