@@ -602,7 +602,7 @@ const BotMessage: React.FC<ChatMessageProps> = ({ message: rawMessage, onSelectC
       {/* Căn cứ trích dẫn (Figma node 6:1382) */}
       {!message.isStreaming && hasValidSources && (
         <section aria-label="Căn cứ trích dẫn" className="flex flex-col gap-2 pt-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+          <div className="citation-in flex flex-wrap items-center justify-between gap-2 pb-1">
             <div className="flex items-center gap-1">
               <img src={iconShield} alt="" width={10.6667} height={13.3333} />
               <h4 className="text-xs font-semibold uppercase leading-4 tracking-[0.3px] text-law-ink">Căn cứ trích dẫn</h4>
@@ -613,8 +613,11 @@ const BotMessage: React.FC<ChatMessageProps> = ({ message: rawMessage, onSelectC
             </span>
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {message.sources!.map((src) => (
-              <CitationCard key={`${src.id}-${src.rank ?? 'x'}`} source={src} onClick={onSelectChunk} />
+            {message.sources!.map((src, i) => (
+              // Thẻ sau xuất hiện chậm hơn thẻ trước 70 ms (tối đa 0,5 giây)
+              <div key={`${src.id}-${src.rank ?? 'x'}`} className="citation-in grid" style={{ animationDelay: `${Math.min(i + 1, 7) * 70}ms` }}>
+                <CitationCard source={src} onClick={onSelectChunk} />
+              </div>
             ))}
           </div>
         </section>

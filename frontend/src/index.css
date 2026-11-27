@@ -93,6 +93,18 @@ body {
   animation: skeleton-shimmer 1.6s ease-in-out infinite;
 }
 
+/* Căn cứ trích dẫn: hiện dần từ dưới lên, lần lượt từng thẻ (chỉ opacity và transform, chạy một lần) */
+@keyframes citation-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.citation-in {
+  animation: citation-in 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .citation-in { animation: none; }
+}
+
 /* Bảng chọn phạm vi trên điện thoại: trượt từ đáy lên, nền mờ hiện dần */
 @keyframes sheet-up {
   from { transform: translateY(100%); }

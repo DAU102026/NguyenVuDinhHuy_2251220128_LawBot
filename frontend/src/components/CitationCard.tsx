@@ -121,7 +121,18 @@ export const CitationCard: React.FC<CitationCardProps> = ({ source, onClick }) =
         <div className="flex flex-col gap-0.5">
           {/* Điểm xếp hạng đặt cạnh tên điều khoản (trong nhãn thì thẻ hẹp bị gãy dòng) */}
           <span className="flex items-baseline justify-between gap-2">
-            <span className="text-base font-bold leading-6 tracking-[-0.4px] text-law-navy">{source.reference}</span>
+            <span className="flex min-w-0 items-start gap-1.5">
+              {/* Số [n] như chip trong câu trả lời, để đối chiếu bằng mắt; tin nhắn cũ chưa có marker thì không hiện */}
+              {typeof source.marker === 'number' && (
+                <span
+                  className="mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center self-start rounded-sm bg-law-chip px-1 text-[11px] font-semibold leading-none text-law-navy tabular-nums"
+                  title={`Nguồn [${source.marker}] trong câu trả lời`}
+                >
+                  {source.marker}
+                </span>
+              )}
+              <span className="text-base font-bold leading-6 tracking-[-0.4px] text-law-navy">{source.reference}</span>
+            </span>
             {score && (
               <span className="shrink-0 text-[10px] font-semibold tabular-nums leading-[14px] tracking-[0.4px] text-law-subtle" title="Điểm xếp hạng lại (Cross-Encoder)">
                 {score}
