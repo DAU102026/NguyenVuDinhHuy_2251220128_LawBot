@@ -54,7 +54,7 @@ export const OutOfScopeNotice: React.FC<{
       <div className="relative rounded-b-lg rounded-tr-lg bg-law-surface p-6 drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)]">
         <span className="absolute bottom-5 left-0 top-5 w-0.5 rounded-xl bg-law-navy" aria-hidden="true" />
         <div className="flex flex-col gap-4 pl-2">
-          <p className="font-serif text-xl font-medium leading-[27.5px] text-law-ink">{text}</p>
+          <p className="font-serif text-xl sm:text-justify font-medium leading-[27.5px] text-law-ink">{text}</p>
           {scopeLabel && (
             <div className="flex flex-wrap items-center gap-3 rounded-md bg-amber-50 px-3 py-2 ring-1 ring-amber-200">
               <p className="flex-1 text-xs leading-5 text-amber-900">
@@ -72,24 +72,25 @@ export const OutOfScopeNotice: React.FC<{
             </div>
           )}
           <div className="py-1"><div className="h-px bg-law-border/40" /></div>
-          <div className="flex flex-col gap-1">
-            <p className="pb-1 text-[10px] font-semibold uppercase leading-[14px] tracking-[0.5px] text-law-muted">Các nội dung pháp lý phổ biến được bảo trợ:</p>
+          <div className="flex flex-col gap-2">
+            <p className="pb-0.5 text-[10px] font-semibold uppercase leading-[14px] tracking-[0.5px] text-law-muted">Các nội dung pháp lý phổ biến được bảo trợ:</p>
             {SUPPORTED_SAMPLES.map((s) => (
               <button
                 key={s.tag}
                 type="button"
                 onClick={() => onAsk?.(s.q)}
                 disabled={!onAsk}
-                className="group flex w-full items-center justify-between gap-3 rounded bg-white p-3 text-left hover:bg-law-bg disabled:cursor-default"
+                className="group flex w-full items-center gap-3 rounded-md bg-white px-4 py-3 text-left ring-1 ring-law-border/30 transition hover:bg-law-bg hover:ring-law-blue/40 disabled:cursor-default max-sm:flex-col max-sm:items-start max-sm:gap-2"
               >
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="shrink-0 rounded-sm bg-[#dfe9f7] px-2 py-0.5 text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-muted">{s.tag}</span>
-                  <span className="text-[13px] leading-[22px] text-law-ink">{s.q}</span>
+                {/* Nhãn cùng độ rộng để các câu hỏi thẳng cột */}
+                <span className="w-[72px] shrink-0 self-start rounded-sm bg-[#dfe9f7] py-0.5 text-center text-[10px] font-semibold leading-[18px] tracking-[0.4px] text-law-muted sm:mt-0.5">
+                  {s.tag}
                 </span>
+                <span className="min-w-0 flex-1 text-[13px] sm:text-justify leading-[22px] text-law-ink">{s.q}</span>
                 {onAsk && (
-                  <span className="flex shrink-0 items-center gap-1 opacity-85 group-hover:opacity-100">
+                  <span className="flex shrink-0 items-center gap-1 whitespace-nowrap opacity-85 group-hover:opacity-100 max-sm:self-end">
                     <span className="text-xs font-semibold leading-4 tracking-[0.24px] text-law-navy">Hỏi câu này</span>
-                    <img src={iconArrowNavy} alt="" width={10.667} height={10.667} />
+                    <img src={iconArrowNavy} alt="" width={10.667} height={10.667} className="transition-transform group-hover:translate-x-0.5" />
                   </span>
                 )}
               </button>
@@ -97,8 +98,8 @@ export const OutOfScopeNotice: React.FC<{
           </div>
           <div className="flex gap-2 pt-1">
             <img src={iconInfo} alt="" width={13.333} height={15.333} className="h-[15.333px] w-[13.333px] shrink-0 self-start" />
-            <p className="text-xs leading-[19.5px] text-law-muted">
-              LawBot AI hiện được tối ưu hóa dữ liệu pháp lý chuyên sâu cho 3 nhóm thủ tục trọng điểm: Hộ tịch &amp; Nhân thân, Đất đai &amp; Nhà ở, Lao động &amp; BHXH.
+            <p className="text-xs leading-[19.5px] text-law-muted sm:text-justify">
+              LawBot AI hiện được tối ưu hóa dữ liệu pháp lý chuyên sâu cho 3 nhóm thủ tục trọng điểm: Hộ tịch &amp; Nhân thân, Đất đai (kể cả cấp Giấy chứng nhận nhà ở), Lao động &amp; BHXH.
             </p>
           </div>
         </div>
