@@ -1293,6 +1293,50 @@ class RerankerBackendTests(SimpleTestCase):
             self.reranker.rerank('q', [self._Chunk('a')])
         self.assertFalse(self.reranker._rerank_lock.locked())
 
+    def test_wait_for_turn_free_lock_takes_turn_without_waiting(self):
+        """Không ai giữ khóa: không phải chờ, rerank() trong cùng luồng dùng luôn lượt (không tự khóa lại mà treo)."""
+        fake = MagicMock()
+        fake.score.return_value = [0.0]
+        self.reranker._onnx_scorer, self.reranker._onnx_checked = fake, True
+        try:
+            self.assertEqual(list(self.reranker.wait_for_turn()), [])
+            self.assertTrue(self.reranker._rerank_lock.locked())
+            self.assertEqual(len(self.reranker.rerank('q', [self._Chunk('a')])), 1)
+        finally:
+            self.reranker.release_turn()
+        self.assertFalse(self.reranker._rerank_lock.locked())
+        self.assertEqual(self.reranker._in_line, 0)
+        self.reranker.release_turn()   # gọi lại không lỗi, không trả khóa hai lần
+        self.assertEqual(self.reranker._in_line, 0)
+
+    def test_wait_for_turn_reports_others_while_lock_busy(self):
+        """Câu khác đang giữ lượt: báo số câu khác đang xử lý, tới lượt khi câu kia trả khóa."""
+        import threading
+        giu_luot = threading.Event()
+        tra_luot = threading.Event()
+
+        def cau_dang_chay():
+            list(self.reranker.wait_for_turn())
+            giu_luot.set()
+            tra_luot.wait(10)
+            self.reranker.release_turn()
+
+        th = threading.Thread(target=cau_dang_chay)
+        th.start()
+        self.assertTrue(giu_luot.wait(10))
+        bao = []
+        try:
+            for others in self.reranker.wait_for_turn(poll_seconds=0.05):
+                bao.append(others)
+                tra_luot.set()
+            self.assertEqual(bao, [1])
+            self.assertTrue(self.reranker._rerank_lock.locked())
+        finally:
+            self.reranker.release_turn()
+            th.join(10)
+        self.assertFalse(self.reranker._rerank_lock.locked())
+        self.assertEqual(self.reranker._in_line, 0)
+
     def test_onnx_load_error_falls_back_to_torch(self):
         import tempfile
         from pathlib import Path

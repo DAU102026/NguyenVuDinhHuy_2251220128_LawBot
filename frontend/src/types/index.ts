@@ -77,6 +77,9 @@ export interface Message {
   rerankerMs?: number;
   // Số đoạn bước tìm kiếm trả về (sự kiện "progress"), hiện trong khung chờ
   candidateCount?: number;
+  // Đang chờ lượt xếp hạng lại (sự kiện "progress" stage "queue"): số câu khác máy chủ đang xử lý hoặc đang chờ.
+  // Không có giá trị là không phải chờ hoặc đã tới lượt
+  queueOthers?: number;
   // Mô hình bị ngắt giữa chừng và câu trả lời đang được sinh lại bằng mô hình dự phòng (sự kiện "reset")
   restarted?: boolean;
   // Toàn bộ nguồn đã gửi cho mô hình, đúng thứ tự [n] trong câu trả lời (chỉ có ở phiên đang mở)

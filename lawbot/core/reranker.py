@@ -34,6 +34,47 @@ _reranker_tokenizer = None
 # có khóa thì lần lượt 17, 35, 52, 69 giây, VmHWM 4,03 GB (hỏi lần lượt từng câu: 3,76 GB)
 _rerank_lock = threading.Lock()
 
+# Hàng chờ cho luồng trả lời dạng stream (góp ý lần 23 mục 3): câu phải chờ lượt thì giao diện hiện "đang chờ lượt"
+# thay vì đứng yên ở bước xếp hạng lại. _in_line đếm số câu đang chấm điểm hoặc đang chờ qua wait_for_turn().
+# _turn.held: luồng này đã giữ _rerank_lock từ wait_for_turn(), rerank() gọi sau đó trong cùng luồng dùng luôn lượt này.
+_in_line = 0
+_in_line_guard = threading.Lock()
+_turn = threading.local()
+
+
+def wait_for_turn(poll_seconds: float = 1.0):
+    """Generator: chờ tới lượt chấm điểm. Còn phải chờ thì yield số câu khác đang chấm hoặc đang chờ (mỗi khi số này
+    đổi); vòng lặp của người gọi kết thúc là luồng này đã giữ lượt. Người gọi phải gọi release_turn() trong finally."""
+    global _in_line
+    with _in_line_guard:
+        _in_line += 1
+    _turn.counted = True
+    if _rerank_lock.acquire(blocking=False):
+        _turn.held = True
+        return
+    last = None
+    while True:
+        with _in_line_guard:
+            others = _in_line - 1
+        if others != last:
+            last = others
+            yield others
+        if _rerank_lock.acquire(timeout=poll_seconds):
+            _turn.held = True
+            return
+
+
+def release_turn() -> None:
+    """Trả lượt đã lấy bằng wait_for_turn(). Gọi nhiều lần hoặc khi chưa lấy lượt cũng không sao."""
+    global _in_line
+    if getattr(_turn, 'held', False):
+        _turn.held = False
+        _rerank_lock.release()
+    if getattr(_turn, 'counted', False):
+        _turn.counted = False
+        with _in_line_guard:
+            _in_line -= 1
+
 
 def _get_reranker():
     """Lazy-load mô hình Cross-Encoder qua transformers. Chỉ tải 1 lần duy nhất."""
@@ -173,9 +214,12 @@ def rerank(
     # 3. Tạo các cặp [câu hỏi, nội dung đoạn trích]
     pairs = [[question, chunk.content] for chunk in chunk_objs]
 
-    # 4. Chấm điểm (ONNX hoặc PyTorch), lần lượt từng câu
-    with _rerank_lock:
+    # 4. Chấm điểm (ONNX hoặc PyTorch), lần lượt từng câu. Đã giữ lượt từ wait_for_turn() thì không khóa lại
+    if getattr(_turn, 'held', False):
         all_raw_scores = _score_pairs(pairs, batch_size, max_length)
+    else:
+        with _rerank_lock:
+            all_raw_scores = _score_pairs(pairs, batch_size, max_length)
 
     return _finish(chunk_objs, all_raw_scores, use_sigmoid, top_n)
 

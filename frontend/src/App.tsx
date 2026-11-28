@@ -330,9 +330,12 @@ export function App() {
           onProgress: (data) => {
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === tempBotId
-                  ? { ...m, stage: 'rerank', stageStartedAt: Date.now(), retrieverMs: data.retriever_ms, candidateCount: data.candidates }
-                  : m
+                m.id !== tempBotId
+                  ? m
+                  : data.stage === 'queue'
+                    // Chờ lượt: vẫn ở bước xếp hạng lại, giữ đồng hồ của bước, chỉ ghi số câu đang xử lý trước
+                    ? { ...m, stage: 'rerank', queueOthers: data.others ?? 0 }
+                    : { ...m, stage: 'rerank', queueOthers: undefined, stageStartedAt: Date.now(), retrieverMs: data.retriever_ms, candidateCount: data.candidates }
               )
             );
           },

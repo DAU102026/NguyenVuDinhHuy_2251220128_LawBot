@@ -226,6 +226,34 @@ class ChatbotStreamIntegrationTests(TestCase):
         # Nguồn đã lưu giữ số [n] gốc để giao diện ghép ký hiệu [1], [3] khi nạp lại lịch sử
         self.assertEqual({s['reference']: s.get('marker') for s in bot_msg.sources}, {'Điều 10': 1, 'Điều 12': 3})
 
+    @patch('chatbot.views.release_turn')
+    @patch('chatbot.views.wait_for_turn', side_effect=lambda: iter([2]))
+    @patch('chatbot.views.ask_gemini_stream')
+    @patch('chatbot.views.rerank')
+    @patch('chatbot.views.retrieve_with_scores')
+    def test_stream_reports_queue_while_waiting_for_rerank_turn(self, mock_retrieve, mock_rerank, mock_gemini,
+                                                                 _mock_wait, mock_release):
+        """Góp ý lần 23 mục 3: câu phải chờ lượt xếp hạng lại thì gửi progress 'queue' (số câu khác đang xử lý),
+        tới lượt thì gửi lại 'rerank' kèm thời gian chờ; luôn trả lượt."""
+        doc = LegalDocument.objects.create(document_number='01/2024/QH15', title='Luật Đất đai 2024',
+                                           document_type='Luật', status='active')
+        c1 = DocumentChunk.objects.create(legal_document=doc, reference='Điều 10', content='Nội dung Điều 10')
+        mock_retrieve.return_value = [(c1, 0.8)]
+        mock_rerank.return_value = [(c1, 0.90)]
+        mock_gemini.return_value = iter(['Theo Điều 10 [1], đất đai thuộc sở hữu toàn dân.'])
+
+        response = self.client.post('/api/chat/stream/', data=json.dumps({'q': 'Quy định giao đất'}),
+                                    content_type='application/json')
+        events = parse_sse_events(b''.join(response.streaming_content).decode('utf-8'))
+        progress = [d for t, d in events if t == 'progress']
+        self.assertEqual([p.get('stage') for p in progress], ['rerank', 'queue', 'rerank'])
+        self.assertEqual(progress[1].get('others'), 2)
+        self.assertIn('queue_ms', progress[2])
+        types = [t for t, _ in events]
+        self.assertLess(len(types) - 1 - types[::-1].index('progress'), types.index('sources'))
+        mock_rerank.assert_called_once()
+        self.assertTrue(mock_release.called)
+
     @patch('chatbot.views.ask_gemini_stream')
     @patch('chatbot.views.rerank')
     @patch('chatbot.views.retrieve_with_scores')
