@@ -26,7 +26,9 @@ export const CitationChip: React.FC<{
       <span
         role="tooltip"
         id={`cite-tip-${source.id}-${n}`}
-        className="pointer-events-none invisible absolute bottom-full left-1/2 z-30 mb-2 w-[min(340px,80vw)] -translate-x-[40px] rounded-lg bg-[#fcfaf5] p-3 text-left opacity-0 drop-shadow-[0_4px_10px_rgba(0,54,107,0.07)] transition-opacity duration-150 group-hover/cite:visible group-hover/cite:opacity-100 group-focus-within/cite:visible group-focus-within/cite:opacity-100"
+        // max-md:hidden: điện thoại không rê chuột được (chạm [n] đã mở toàn văn); khung ẩn kiểu invisible vẫn chiếm chỗ,
+        // [n] gần mép phải làm khung chat rộng hơn màn hình và kéo ngang được
+        className="pointer-events-none invisible absolute bottom-full left-1/2 z-30 max-md:hidden mb-2 w-[min(340px,80vw)] -translate-x-[40px] rounded-lg bg-[#fcfaf5] p-3 text-left opacity-0 drop-shadow-[0_4px_10px_rgba(0,54,107,0.07)] transition-opacity duration-150 group-hover/cite:visible group-hover/cite:opacity-100 group-focus-within/cite:visible group-focus-within/cite:opacity-100"
       >
         <span className="flex items-center gap-1 pb-1">
           <img src={iconDocExcerpt} alt="" width={10.2917} height={10.8333} />

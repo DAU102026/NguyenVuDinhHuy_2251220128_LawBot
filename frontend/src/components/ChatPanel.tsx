@@ -202,7 +202,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
   return (
     <div className="relative flex h-full min-w-0 flex-1 flex-col bg-law-bg">
-      <div ref={scrollContainerRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto">
+      {/* overflow-x-hidden: overflow-y-auto làm khung cũng cuộn ngang được nếu có phần tử thò ra; khung chat chỉ cuộn dọc */}
+      <div ref={scrollContainerRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
         <div ref={contentRef} className="mx-auto w-full max-w-[720px] px-4 pb-4 pt-8 sm:px-0">
           {isEmpty ? (
             <div className="pb-4">
@@ -284,7 +285,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       {!isEmpty && (
         <button
           type="button"
-          onClick={pullToBottom}
+          onClick={(e) => {
+            // Cuộn tới đáy thì nút ẩn (aria-hidden): chuyển focus đi trước để không giữ focus trong phần tử bị ẩn.
+            // Bàn phím: sang ô nhập để gõ tiếp; chuột/chạm: chỉ bỏ focus (không bật bàn phím ảo trên điện thoại)
+            if (e.currentTarget.matches(':focus-visible')) inputRef.current?.focus({ preventScroll: true });
+            else e.currentTarget.blur();
+            pullToBottom();
+          }}
           tabIndex={showScrollBottom ? 0 : -1}
           aria-hidden={!showScrollBottom}
           // Mép phải khung chat, ngay trên ô nhập. Lớp z-10 thấp hơn khung soạn câu hỏi (z-20) để menu chọn phạm vi

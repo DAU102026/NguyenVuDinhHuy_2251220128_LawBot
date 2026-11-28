@@ -233,9 +233,11 @@ const DocumentsSection: React.FC<{ proc: ProcedureDetailItem }> = ({ proc }) => 
         </span>
       </div>
       {lists.length ? (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        // Một nhóm thì trải hết chiều rộng, không để trống nửa phải
+        <div className={`grid grid-cols-1 gap-6 ${lists.length > 1 ? 'lg:grid-cols-2' : ''}`}>
           {lists.map((g, i) => (
-            <DocGroupCard key={g.title + i} group={g} index={i} twoLine={twoLine} />
+            // Số nhóm lẻ (3, 5...): nhóm cuối trải 2 cột thay vì để trống nửa phải
+            <DocGroupCard key={g.title + i} group={g} index={i} twoLine={twoLine} wide={lists.length > 1 && lists.length % 2 === 1 && i === lists.length - 1} />
           ))}
         </div>
       ) : (
@@ -258,7 +260,7 @@ const DocumentsSection: React.FC<{ proc: ProcedureDetailItem }> = ({ proc }) => 
   );
 };
 
-const DocGroupCard: React.FC<{ group: DocGroup; index: number; twoLine: boolean }> = ({ group, index, twoLine }) => {
+const DocGroupCard: React.FC<{ group: DocGroup; index: number; twoLine: boolean; wide?: boolean }> = ({ group, index, twoLine, wide }) => {
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [open, setOpen] = useState(false);
   const shown = open ? group.items : group.items.slice(0, ITEMS_PREVIEW);
@@ -270,7 +272,7 @@ const DocGroupCard: React.FC<{ group: DocGroup; index: number; twoLine: boolean 
       return n;
     });
   return (
-    <div className="flex h-full flex-col rounded-lg bg-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)]">
+    <div className={`flex h-full flex-col rounded-lg bg-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)] ${wide ? 'lg:col-span-2' : ''}`}>
       {/* Phần đầu cố định cao 2 dòng để các khung cùng hàng thẳng nhau; tên đầy đủ hiện khi rê chuột */}
       <div className={`flex items-center gap-3 border-b border-law-hover px-6 py-4 ${twoLine ? 'min-h-[81px]' : ''}`}>
         <span className={`flex size-6 shrink-0 items-center justify-center rounded-sm text-xs font-semibold text-white ${GROUP_COLORS[index % GROUP_COLORS.length]}`}>
@@ -356,6 +358,14 @@ const STATUS_STYLE: Record<string, string> = {
   expired: 'bg-red-700',
 };
 
+// Số cột theo số văn bản (kho có 0–6 văn bản mỗi thủ tục) để không lẻ một ô: 1 văn bản trải hết chiều rộng;
+// 2 và 4 văn bản 2 cột; 3, 5, 6 văn bản 3 cột trên màn rộng (máy tính bảng vẫn 2 cột)
+function legalGridCols(n: number): string {
+  if (n <= 1) return '';
+  if (n === 2 || n === 4) return 'md:grid-cols-2';
+  return 'md:grid-cols-2 lg:grid-cols-3';
+}
+
 const LegalSection: React.FC<{ proc: ProcedureDetailItem }> = ({ proc }) => (
   <section className="flex flex-col gap-6" aria-labelledby="can-cu">
     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -365,7 +375,7 @@ const LegalSection: React.FC<{ proc: ProcedureDetailItem }> = ({ proc }) => (
       </div>
       <span className="text-[10px] font-semibold uppercase leading-[14px] tracking-[0.5px] text-law-muted">{pad2(proc.legal_documents.length)} văn bản</span>
     </div>
-    <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
+    <ul className={`grid grid-cols-1 gap-4 ${legalGridCols(proc.legal_documents.length)}`}>
       {proc.legal_documents.map((d) => (
         <li key={d.id} className="flex flex-col rounded-lg bg-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)]">
           <div className="flex flex-1 flex-col gap-2 p-5">

@@ -91,7 +91,8 @@ export const FeedbackPanel: React.FC<{ open: boolean; onClose: () => void; sessi
             <>
               <fieldset className="flex flex-col gap-1">
                 <legend className="pb-1 text-xs font-medium uppercase leading-4 tracking-[0.6px] text-law-ink">Phạm vi góp ý</legend>
-                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Phạm vi góp ý">
+                {/* 4 chip vừa một hàng trong ngăn rộng 448px (đệm, khoảng cách, giãn chữ nhỏ hơn); màn hẹp hơn vẫn được xuống dòng */}
+                <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Phạm vi góp ý">
                   {SCOPES.map((s) => (
                     <button
                       key={s}
@@ -99,7 +100,7 @@ export const FeedbackPanel: React.FC<{ open: boolean; onClose: () => void; sessi
                       role="radio"
                       aria-checked={scope === s}
                       onClick={() => setScope(s)}
-                      className={`rounded-xl px-2.5 py-1 text-[10px] leading-[14px] tracking-[0.4px] ${
+                      className={`rounded-xl px-2 py-1 text-[10px] leading-[14px] tracking-[0.2px] ${
                         scope === s ? 'bg-law-blue font-medium text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.05)]' : 'bg-law-chip font-semibold text-law-muted hover:bg-law-hover'
                       }`}
                     >
