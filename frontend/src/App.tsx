@@ -37,6 +37,16 @@ const initialSidebarOpen = () => {
 
 export function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(initialSidebarOpen);
+  // Chuyển focus khi người dùng tự đóng/mở thanh bên bằng bàn phím hoặc chuột: nút vừa bấm sắp bị ẩn
+  // (aria-hidden hoặc inert) nên focus phải sang phía bên kia; không tự nhảy focus khi mới tải trang
+  const openSidebarBtnRef = useRef<HTMLButtonElement>(null);
+  const focusAfterToggle = useRef<'sidebar' | 'open-button' | null>(null);
+  useEffect(() => {
+    const target = focusAfterToggle.current;
+    focusAfterToggle.current = null;
+    if (target === 'sidebar') document.querySelector<HTMLButtonElement>('[data-sidebar-collapse]')?.focus();
+    if (target === 'open-button') openSidebarBtnRef.current?.focus();
+  }, [isSidebarOpen]);
   // Chỉ ghi lựa chọn trên màn rộng: trên điện thoại ngăn lịch sử luôn mặc định đóng
   useEffect(() => {
     if (isNarrow()) return;
@@ -474,7 +484,11 @@ export function App() {
 
       <ChatSidebar
         isOpen={isSidebarOpen}
-        onToggle={() => setIsSidebarOpen((prev) => !prev)}
+        onToggle={() => {
+          // Thu gọn từ nút bên trong thanh bên: trả focus về nút "Mở thanh bên"
+          if (isSidebarOpen) focusAfterToggle.current = 'open-button';
+          setIsSidebarOpen((prev) => !prev);
+        }}
         sessions={sessions}
         activeSessionId={activeSessionId}
         onSelectSession={(id) => {
@@ -506,7 +520,13 @@ export function App() {
         {/* Nút mở lại: luôn gắn sẵn để hiện dần sau khi sidebar thu xong, ẩn tức thì khi mở */}
         <button
           type="button"
-          onClick={() => setIsSidebarOpen(true)}
+          ref={openSidebarBtnRef}
+          onClick={(e) => {
+            // Bỏ focus trước khi nút bị aria-hidden (trình duyệt cảnh báo nếu phần tử ẩn vẫn giữ focus)
+            e.currentTarget.blur();
+            focusAfterToggle.current = 'sidebar';
+            setIsSidebarOpen(true);
+          }}
           tabIndex={isSidebarOpen ? -1 : 0}
           aria-hidden={isSidebarOpen}
           className={`absolute left-4 top-4 z-10 rounded p-2 hover:bg-law-hover transition-opacity max-md:hidden ease-out motion-reduce:transition-none ${

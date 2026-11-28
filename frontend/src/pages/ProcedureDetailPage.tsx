@@ -417,8 +417,9 @@ const AskBanner: React.FC<{ subject: string; onAsk: (q?: string) => void }> = ({
           <p className="text-sm leading-[22px] text-white/80">Bạn có thắc mắc cụ thể về trường hợp của mình? Chọn một câu gợi ý hoặc tự đặt câu hỏi.</p>
           <div className="flex flex-col gap-2">
             {samples.map((q) => (
-              <button key={q} type="button" onClick={() => onAsk(q)} className="line-clamp-2 rounded bg-white/10 px-4 py-2 text-left text-xs leading-[19px] hover:bg-white/20">
-                “{q}”
+              <button key={q} type="button" onClick={() => onAsk(q)} className="rounded bg-white/10 px-4 py-2 text-left text-xs leading-[19px] hover:bg-white/20">
+                {/* line-clamp ở thẻ chữ, không ở nút: đặt trên nút thì phần đệm đáy lộ nửa dòng thứ 3 */}
+                <span className="line-clamp-2">“{q}”</span>
               </button>
             ))}
           </div>
