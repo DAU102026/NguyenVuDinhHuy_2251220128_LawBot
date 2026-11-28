@@ -162,7 +162,8 @@ export interface StreamChatCallbacks {
   onRewrite?: (data: { original: string; rewritten: string | null; duration_ms: number }) => void;
   // Đã tìm kiếm xong, đang xếp hạng lại (sự kiện SSE "progress")
   // candidates: số đoạn tìm được (hiện trong khung chờ)
-  onProgress?: (data: { stage: string; retriever_ms?: number; candidates?: number }) => void;
+  // stage "queue": câu phải chờ lượt xếp hạng lại, others là số câu khác máy chủ đang xử lý hoặc đang chờ
+  onProgress?: (data: { stage: string; retriever_ms?: number; candidates?: number; others?: number }) => void;
   onSources?: (data: { sources: CitationSource[]; timing?: any }) => void;
   onToken?: (token: string) => void;
   // Mô hình bị ngắt giữa chừng, máy chủ sinh lại câu trả lời từ đầu bằng mô hình dự phòng: bỏ phần đã hiện

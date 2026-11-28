@@ -34,7 +34,7 @@ from rest_framework_simplejwt.exceptions import InvalidToken, AuthenticationFail
 
 from core.models import LegalDocument, Procedure, ProcedureStep, ProcedureDocument, DocumentChunk
 from core.retriever import retrieve_chunks, retrieve_with_scores, format_context_for_llm, RETRIEVAL_SCOPES, SCOPE_LABELS
-from core.reranker import rerank
+from core.reranker import rerank, wait_for_turn, release_turn
 from core.cross_reference import extract_cross_references, resolve_cross_reference_chunks, filter_valid_references
 from core.llm import rewrite_query_for_legal_search, rewrite_and_classify_query, ask_gemini_stream, LEGAL_SYSTEM_PROMPT, LLM_UNAVAILABLE_MESSAGE, clean_legal_markdown, llm_status, STREAM_RESET
 from core.citation_matching import extract_used_sources
@@ -674,11 +674,26 @@ def chat_stream_api(request):
         confidence_score = 0.0
 
         if use_rerank and initial_results:
-            rerank_output = rerank(
-                question=search_query,
-                chunks=initial_results,
-                top_n=top_k,
-            )
+            # Mỗi lúc chỉ một câu được xếp hạng lại (core/reranker.py). Phải chờ lượt thì báo giao diện số câu khác
+            # đang xử lý; tới lượt thì báo lại bước xếp hạng lại. Thời gian chờ không tính vào rerank_ms
+            try:
+                waited = False
+                for others in wait_for_turn():
+                    waited = True
+                    yield sse_event('progress', {'stage': 'queue', 'others': others})
+                if waited:
+                    queue_ms = round((time.time() - t2_start) * 1000, 1)
+                    logger.info('Chờ lượt xếp hạng lại %s ms: %s', queue_ms, user_query)
+                    yield sse_event('progress', {'stage': 'rerank', 'retriever_ms': t1_duration,
+                                                 'candidates': len(initial_results), 'queue_ms': queue_ms})
+                    t2_start = time.time()
+                rerank_output = rerank(
+                    question=search_query,
+                    chunks=initial_results,
+                    top_n=top_k,
+                )
+            finally:
+                release_turn()
             t2_duration = round((time.time() - t2_start) * 1000, 1)
             filtered_rerank = [item for item in rerank_output if float(item[1]) >= THRESHOLD]
             if filtered_rerank:
@@ -976,6 +991,8 @@ def chat_stream_api(request):
             for ev in _generate_events():
                 yield ev
         finally:
+            # Người dùng đóng trang lúc đang chờ hoặc đang giữ lượt xếp hạng lại: trả lượt cho câu khác
+            release_turn()
             import sys
             if 'test' not in sys.argv:
                 connection.close()

@@ -97,7 +97,13 @@ const STEP_HINTS: Record<NonNullable<Message['stage']>, (m: Message) => string[]
     'Đang bỏ qua các điều khoản đã bị bãi bỏ…',
     ...(m.scope ? [`Chỉ tìm trong lĩnh vực ${scopeLabel(m.scope)}…`] : []),
   ],
-  rerank: () => [
+  rerank: (m) => m.queueOthers != null ? [
+    // Chờ lượt (góp ý lần 23): máy chủ xếp hạng lại mỗi lần một câu
+    m.queueOthers > 0
+      ? `Máy chủ đang xử lý ${m.queueOthers} câu hỏi khác, mỗi lần một câu…`
+      : 'Máy chủ đang xử lý một yêu cầu khác…',
+    'Câu của bạn sẽ được xếp hạng ngay khi tới lượt…',
+  ] : [
     'Đang chấm mức liên quan của từng đoạn với câu hỏi…',
     'Đang so nội dung Điều, Khoản với ý bạn hỏi…',
     'Đoạn có độ tin cậy dưới 0,20 sẽ bị loại…',
@@ -175,7 +181,9 @@ const ProcessingSteps: React.FC<{ message: Message }> = ({ message }) => {
                 <span
                   className={`text-sm leading-[22px] ${state === 'waiting' ? 'text-law-subtle' : 'text-law-ink'} ${state === 'current' ? 'thinking-shimmer font-medium' : ''}`}
                 >
-                  {step.label}
+                  {step.key === 'rerank' && state === 'current' && message.queueOthers != null
+                    ? 'Đang chờ lượt xếp hạng lại'
+                    : step.label}
                 </span>
                 {state === 'current' && <ElapsedChip since={message.stageStartedAt} />}
               </span>
