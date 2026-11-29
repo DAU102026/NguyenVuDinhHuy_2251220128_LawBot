@@ -1,13 +1,14 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import logoScale from '../../assets/figma/logo-scale.svg';
-import iconUser from '../../assets/figma/icon-user.svg';
 import iconMenu from '../../assets/figma/icon-menu.svg';
 import { OPEN_HISTORY_EVENT } from '../../utils/events';
 import { ServerStatusBadge } from './ServerStatusBadge';
 
 // Header chung theo Figma (Screen 1, node 60:4862; bản điện thoại 24:3439): logo, điều hướng Tư vấn / Thủ tục,
-// trạng thái, tài khoản quản trị. Trên điện thoại điều hướng chuyển xuống thanh dưới (AppShell),
+// trạng thái máy chủ. Trên điện thoại điều hướng chuyển xuống thanh dưới (AppShell),
 // còn nút ☰ mở ngăn lịch sử tra cứu của trang Tư vấn.
+// Không có nút đăng nhập quản trị: người dân không có tài khoản, quản trị viên vào thẳng /quan-tri
+// (góp ý khi thử nghiệm với người dùng, báo cáo mục 5.3).
 const NAV_ITEMS = [
   { to: '/', label: 'Tư vấn', end: true },
   { to: '/thu-tuc', label: 'Thủ tục', end: false },
@@ -18,7 +19,8 @@ export function AppHeader() {
   return (
     <header className="sticky top-0 z-30 w-full bg-law-surface/95 backdrop-blur-md shadow-law-header">
       <div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-10">
-        <div className="flex min-w-0 items-center gap-1">
+        {/* Máy tính: hai cụm hai bên rộng bằng nhau (flex-1) để cụm tab Tư vấn | Thủ tục nằm đúng giữa màn hình */}
+        <div className="flex min-w-0 items-center gap-1 md:flex-1">
           {pathname === '/' && (
             <button
               type="button"
@@ -55,16 +57,8 @@ export function AppHeader() {
           ))}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-2 sm:gap-6">
+        <div className="flex shrink-0 items-center justify-end gap-2 sm:gap-6 md:flex-1">
           <ServerStatusBadge />
-          <Link
-            to="/quan-tri"
-            className="flex size-8 items-center justify-center rounded-xl bg-law-navy hover:bg-law-navy-hover transition-colors"
-            aria-label="Đăng nhập quản trị"
-            title="Đăng nhập quản trị"
-          >
-            <img src={iconUser} alt="" width={12} height={12} />
-          </Link>
         </div>
       </div>
     </header>
