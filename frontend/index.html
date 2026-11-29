@@ -10,7 +10,10 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Noto+Serif:ital,wght@0,400;0,600;0,700;1,400;1,600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   </head>
-  <body class="bg-law-bg text-law-ink font-sans antialiased min-h-screen overflow-x-hidden">
+  <!-- Không đặt min-h-screen ở body: trên điện thoại 100vh lớn hơn 100dvh của khung ứng dụng (AppShell) đúng bằng
+       chiều cao thanh địa chỉ, trang dài hơn màn hình và lộ khoảng trống dưới thanh điều hướng khi kéo xuống.
+       Khung ứng dụng và các trang quản trị tự đặt chiều cao của mình. -->
+  <body class="bg-law-bg text-law-ink font-sans antialiased overflow-x-hidden">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
