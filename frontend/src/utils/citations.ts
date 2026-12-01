@@ -19,3 +19,26 @@ export function buildMarkerResolver(message: Message): (n: number) => CitationSo
   }
   return () => undefined;
 }
+
+// Số hiển thị của ký hiệu [n]: sau khi lọc chỉ còn các nguồn được dùng, số gốc có thể nhảy cóc (1, 3, 4, 5).
+// Chỉ đánh lại số khi HIỂN THỊ (1, 2, 3, 4); số gốc vẫn dùng để tra nguồn, lưu lịch sử và gửi máy chủ.
+// Đang chạy chữ thì giữ số gốc (danh sách nguồn dùng chưa chốt). Nếu câu trả lời có ký hiệu không thuộc nguồn đã lưu
+// thì không đánh lại, tránh hai ký hiệu khác nhau hiện cùng một số.
+const MARKER_RE = /\[(\d+(?:\s*,\s*\d+)*)\]/g;
+
+export function buildDisplayNumber(message: Message): (n: number) => number {
+  const identity = (n: number) => n;
+  if (message.isStreaming) return identity;
+  const markers = [...new Set((message.sources || []).map((s) => s.marker).filter((m): m is number => typeof m === 'number'))]
+    .sort((a, b) => a - b);
+  if (!markers.length) return identity;
+  const map = new Map(markers.map((m, i) => [m, i + 1]));
+  const inAnswer = [...(message.content || '').matchAll(MARKER_RE)].flatMap((m) => m[1].split(',').map((x) => Number(x.trim())));
+  if (inAnswer.some((n) => !map.has(n))) return identity;
+  return (n) => map.get(n) ?? n;
+}
+
+// Đổi các ký hiệu [n] trong chữ (sao chép, xuất văn bản) sang số hiển thị
+export function renumberMarkers(text: string, display: (n: number) => number): string {
+  return text.replace(MARKER_RE, (_, nums: string) => `[${nums.split(',').map((x) => display(Number(x.trim()))).join(', ')}]`);
+}

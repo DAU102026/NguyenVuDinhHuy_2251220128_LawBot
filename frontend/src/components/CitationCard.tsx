@@ -45,10 +45,13 @@ const STYLE: Record<Variant, {
 
 interface CitationCardProps {
   source: CitationSource;
+  // Số hiển thị đã đánh lại liên tục (khớp chip trong câu trả lời); không có thì dùng số gốc source.marker
+  displayNumber?: number;
   onClick: (chunkId: number) => void;
 }
 
-export const CitationCard: React.FC<CitationCardProps> = ({ source, onClick }) => {
+export const CitationCard: React.FC<CitationCardProps> = ({ source, displayNumber, onClick }) => {
+  const shownNumber = displayNumber ?? source.marker;
   const isProcedure = source.source_type === 'procedure';
   const variant = isProcedure ? 'active' : variantOf(source);
   const st = STYLE[variant];
@@ -123,12 +126,12 @@ export const CitationCard: React.FC<CitationCardProps> = ({ source, onClick }) =
           <span className="flex items-baseline justify-between gap-2">
             <span className="flex min-w-0 items-start gap-1.5">
               {/* Số [n] như chip trong câu trả lời, để đối chiếu bằng mắt; tin nhắn cũ chưa có marker thì không hiện */}
-              {typeof source.marker === 'number' && (
+              {typeof shownNumber === 'number' && (
                 <span
                   className="mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center self-start rounded-sm bg-law-chip px-1 text-[11px] font-semibold leading-none text-law-navy tabular-nums"
-                  title={`Nguồn [${source.marker}] trong câu trả lời`}
+                  title={`Nguồn [${shownNumber}] trong câu trả lời`}
                 >
-                  {source.marker}
+                  {shownNumber}
                 </span>
               )}
               <span className="text-base font-bold leading-6 tracking-[-0.4px] text-law-navy">{source.reference}</span>

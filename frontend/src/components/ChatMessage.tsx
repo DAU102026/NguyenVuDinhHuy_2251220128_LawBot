@@ -9,7 +9,7 @@ import { FeedbackReportForm } from './FeedbackReportForm';
 import { LocalScopeNotice, OutOfScopeNotice, SystemErrorNotice, UnderstoodQueryNotice, UnresolvedCitationNotice } from './MessageNotices';
 import { submitMessageFeedback } from '../services/api';
 import { cleanLegalContent, parseServerDate } from '../utils/formatters';
-import { buildMarkerResolver } from '../utils/citations';
+import { buildDisplayNumber, buildMarkerResolver, renumberMarkers } from '../utils/citations';
 import { scopeLabel } from '../utils/scope';
 import { rehypeTypingCursor } from '../utils/typingCursor';
 import iconSentCheck from '../assets/figma/icon-sent-check.svg';
@@ -253,10 +253,14 @@ const linkMarkers = (md: string) =>
 
 // Hàm tra nguồn của chip [n], đổi theo từng tin nhắn (xem AnswerBody)
 const CitationResolverContext = React.createContext<(n: number) => CitationSource | undefined>(() => undefined);
+// Số hiển thị của chip (đánh lại liên tục 1, 2, 3… sau khi lọc nguồn; xem utils/citations.ts)
+const CitationDisplayContext = React.createContext<(n: number) => number>((n) => n);
 
 const CitationMarker: React.FC<{ n: string; onOpen: (id: number) => void }> = ({ n, onOpen }) => {
   const resolve = React.useContext(CitationResolverContext);
-  return <CitationChip n={n} source={resolve(Number(n))} onOpen={onOpen} />;
+  const display = React.useContext(CitationDisplayContext);
+  // Tra nguồn bằng số gốc, chỉ hiện số đã đánh lại
+  return <CitationChip n={String(display(Number(n)))} source={resolve(Number(n))} onOpen={onOpen} />;
 };
 
 function markdownComponents(onSelectChunk: (id: number) => void): Components {
@@ -283,9 +287,11 @@ const AnswerBody: React.FC<{ message: Message; onSelectChunk: (id: number) => vo
   // nếu tạo component mới mỗi lần, React gỡ rồi gắn lại chip [n] và khung trích lược đang hover nháy liên tục.
   // Hàm tra nguồn đổi theo tin nhắn nên truyền qua context (chip chỉ cập nhật, không bị gắn lại).
   const resolve = useMemo(() => buildMarkerResolver(message), [message]);
+  const display = useMemo(() => buildDisplayNumber(message), [message]);
   const components = useMemo(() => markdownComponents(onSelectChunk), [onSelectChunk]);
   return (
     <CitationResolverContext.Provider value={resolve}>
+    <CitationDisplayContext.Provider value={display}>
     <div className="flex flex-col gap-4 pl-1 selectable-text text-justify">
       {sections.map((sec, i) => {
         const isSummary = sec.title ? /tóm tắt/i.test(sec.title) : i === 0;
@@ -342,6 +348,7 @@ const AnswerBody: React.FC<{ message: Message; onSelectChunk: (id: number) => vo
         );
       })}
     </div>
+    </CitationDisplayContext.Provider>
     </CitationResolverContext.Provider>
   );
 };
@@ -394,6 +401,8 @@ const BotMessage: React.FC<ChatMessageProps> = ({ message: rawMessage, onSelectC
   );
   const hasContent = Boolean(message.content);
   const waiting = Boolean(message.isStreaming && !hasContent);
+  // Số hiển thị của nguồn (1, 2, 3… liên tục) cho thẻ căn cứ, sao chép và xuất văn bản
+  const display = useMemo(() => buildDisplayNumber(message), [message]);
 
   const isNotFoundAnswer = /chưa tìm thấy quy định|hệ thống chưa tìm thấy|chưa tìm thấy thông tin|không tìm thấy thông tin|không tìm thấy quy định|chưa có thông tin về vấn đề này trong tài liệu/i.test(
     message.content || '',
@@ -448,7 +457,7 @@ const BotMessage: React.FC<ChatMessageProps> = ({ message: rawMessage, onSelectC
 
   const handleCopy = () => {
     if (!message.content) return;
-    navigator.clipboard.writeText(cleanLegalContent(message.content));
+    navigator.clipboard.writeText(renumberMarkers(cleanLegalContent(message.content), display));
     setCopied(true);
     window.setTimeout(() => setCopied(false), 2000);
   };
@@ -458,11 +467,11 @@ const BotMessage: React.FC<ChatMessageProps> = ({ message: rawMessage, onSelectC
     const lines = [
       'LawBot AI - Trích lục câu trả lời (thông tin tham khảo, không thay thế tư vấn pháp lý)',
       '',
-      cleanLegalContent(message.content || ''),
+      renumberMarkers(cleanLegalContent(message.content || ''), display),
     ];
     if (hasValidSources) {
       lines.push('', 'Căn cứ trích dẫn:');
-      message.sources!.forEach((s, i) => lines.push(`${i + 1}. ${s.reference} - ${s.source_title}${s.source_number ? ` (${s.source_number})` : ''}`));
+      message.sources!.forEach((s, i) => lines.push(`${typeof s.marker === 'number' ? display(s.marker) : i + 1}. ${s.reference} - ${s.source_title}${s.source_number ? ` (${s.source_number})` : ''}`));
     }
     const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' }));
     const a = document.createElement('a');
@@ -624,7 +633,7 @@ const BotMessage: React.FC<ChatMessageProps> = ({ message: rawMessage, onSelectC
             {message.sources!.map((src, i) => (
               // Thẻ sau xuất hiện chậm hơn thẻ trước 110 ms (tối đa khoảng 0,8 giây)
               <div key={`${src.id}-${src.rank ?? 'x'}`} className="citation-in grid" style={{ animationDelay: `${Math.min(i + 1, 7) * 110}ms` }}>
-                <CitationCard source={src} onClick={onSelectChunk} />
+                <CitationCard source={src} displayNumber={typeof src.marker === 'number' ? display(src.marker) : undefined} onClick={onSelectChunk} />
               </div>
             ))}
           </div>
