@@ -122,7 +122,9 @@ export function AdminInspectorPage() {
   const total = t?.total_ms || 0;
   const threshold = result?.confidence_threshold ?? 0.2;
   const finalRank = new Map((result?.reranked_chunks || []).map((c, i) => [c.id, c.final_rank ?? i + 1]));
-  const cited = new Set((result?.used_sources || []).map((s) => s.chunk_id));
+  // Đoạn được trích -> số [n] gốc trong ngữ cảnh gửi Gemini (khớp ký hiệu trong câu trả lời bên dưới; khác thứ hạng #k khi có
+  // điều khoản dẫn chiếu chen vào ngữ cảnh). Giao diện người dân đánh lại số liên tục 1, 2, 3… nên chỉ ở đây mới thấy số gốc.
+  const cited = new Map((result?.used_sources || []).map((s) => [s.chunk_id, s.index]));
   const initialShown = result ? (showAllInitial ? result.initial_chunks : result.initial_chunks.slice(0, PREVIEW_ROWS)) : [];
   const stages = t
     ? [
@@ -403,7 +405,14 @@ export function AdminInspectorPage() {
                       <p className={`whitespace-pre-line text-justify text-sm leading-[22px] text-law-ink ${open.has(key) ? '' : 'line-clamp-2'}`}>{c.content}</p>
                       <div className="flex items-center justify-between gap-3 pt-1">
                         <span className="flex flex-wrap items-center gap-1">
-                          {cited.has(c.id) && <span className="rounded-sm bg-law-navy px-1 text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-white">Được Gemini trích dẫn</span>}
+                          {cited.has(c.id) && (
+                            <span
+                              className="rounded-sm bg-law-navy px-1 text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-white"
+                              title={`Số [${cited.get(c.id)}] trong ngữ cảnh gửi Gemini và trong câu trả lời gốc; giao diện người dân đánh lại số liên tục 1, 2, 3…`}
+                            >
+                              Được Gemini trích dẫn [{cited.get(c.id)}]
+                            </span>
+                          )}
                           {low && <span className="rounded-sm bg-[#ffdea6] px-1 text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-law-amber">Dưới ngưỡng</span>}
                           {c.out_of_scope_law && (
                             <span
@@ -430,12 +439,18 @@ export function AdminInspectorPage() {
                 {!!result.cross_references_expanded.length && (
                   <div className="flex flex-col gap-1 bg-law-bg px-4 py-3">
                     <span className="text-[10px] font-semibold uppercase leading-[14px] tracking-[0.5px] text-law-muted">Dẫn chiếu được nạp thêm vào ngữ cảnh</span>
-                    {result.cross_references_expanded.map((r) => (
-                      <span key={r.id} className="text-xs leading-5 text-law-ink">
-                        {r.reference} · {r.source_number || r.source_title}
-                        <span className="text-law-subtle"> (được dẫn từ #{finalRank.get(r.referred_by_chunk_id) ?? '?'})</span>
-                      </span>
-                    ))}
+                    {result.cross_references_expanded.map((r) => {
+                      // Số [n] của đoạn dẫn chiếu trong ngữ cảnh gửi Gemini (sau các đoạn đã xếp hạng)
+                      const pos = (result.context_chunk_ids || []).indexOf(r.id) + 1;
+                      return (
+                        <span key={r.id} className="flex flex-wrap items-center gap-1 text-xs leading-5 text-law-ink">
+                          {pos > 0 && <span className="rounded-sm bg-law-chip px-1 text-[10px] font-semibold leading-[14px] text-law-navy">[{pos}]</span>}
+                          {r.reference} · {r.source_number || r.source_title}
+                          <span className="text-law-subtle"> (được dẫn từ #{finalRank.get(r.referred_by_chunk_id) ?? '?'})</span>
+                          {cited.has(r.id) && <span className="rounded-sm bg-law-navy px-1 text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-white">Được Gemini trích dẫn</span>}
+                        </span>
+                      );
+                    })}
                   </div>
                 )}
               </section>
