@@ -43,6 +43,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Test giao diện (hàm đánh số trích dẫn...): node --test, không cần cài thư viện
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test
+
       - uses: docker/setup-buildx-action@v3
 
       - name: Build backend image

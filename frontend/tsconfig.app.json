@@ -22,5 +22,7 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  // Test chạy bằng node --test (kiểu node:test), không đóng gói vào giao diện
+  "exclude": ["src/**/*.test.ts"]
 }
